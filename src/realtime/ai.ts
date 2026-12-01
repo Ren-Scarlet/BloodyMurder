@@ -1,0 +1,646 @@
+import { random, randomOf } from '../game/random';
+import { angleDiff, blockedAt, moveBody, nearestDoor, sightBlocked, type Prop, type World } from './world';
+import { findPath, lineClear, type NavGrid } from './nav';
+import { survivorSpeed } from './entities';
+import type { NoiseEvent, Sim, Survivor } from './types';
+import { sfxAt } from './sound';
+
+/* 现场动态直接写数组：ai.ts 被 sim.ts 导入，反过来 import 会成环。 */
+let feedSeq = 10000;
+function pushSurvivorFeed(sim: Sim, text: string, kind: 'info' | 'good' | 'bad'): void {
+  feedSeq += 1;
+  sim.feed.unshift({ id: feedSeq, text, kind, life: 11 });
+  if (sim.feed.length > 6) sim.feed.length = 6;
+}
+
+/**
+ * 幸存者的实时行为。
+ *
+ * 回合制里他们是「一回合走一格」的节点；这里每个人有一个身体、一条视线、
+ * 一个会累的腿。四种性格的差异不再是权重表，而是**同一套状态机上的不同阈值**：
+ *
+ *   好奇型  — 听到动静就往那边走，看见血也敢凑近
+ *   报警型  — 一旦确认你的存在，第一反应是跑去打电话
+ *   逃避型  — 恐惧一高就找柜子，柜子比命重要
+ *   谨慎型  — 没有特殊偏好，按「远离—躲藏—求援」的通用顺序来
+ */
+
+const VISION = 330;
+const VISION_HALF_ANGLE = 1.15;
+const CLOSE_SENSE = 78;
+
+const STATE_LABEL: Record<Survivor['state'], string> = {
+  idle: '发呆',
+  patrol: '巡逻',
+  investigate: '查看动静',
+  search: '搜索',
+  chase: '逃跑',
+  flee: '逃跑',
+  hide: '躲藏',
+  call: '报警',
+  armed: '拿起了武器',
+  escape: '撤离',
+  rescue: '救人',
+  downed: '倒地',
+  dead: '',
+};
+
+export const stateLabel = (s: Survivor) => STATE_LABEL[s.state];
+
+/** 这名幸存者现在能不能看见杀手。 */
+export function canSeeKiller(sim: Sim, s: Survivor): boolean {
+  if (s.health === 'downed' || s.health === 'dead' || s.hidden) return false;
+  const p = sim.player;
+  const dx = p.x - s.x;
+  const dy = p.y - s.y;
+  const dist = Math.hypot(dx, dy);
+
+  let range = VISION;
+  if (p.crouching) range *= 0.62;
+  if (p.undetectable) range = 0;
+  if (p.stealth) range *= 0.4;
+  if (s.health === 'injured') range *= 0.9;
+
+  if (dist > range) {
+    // 贴脸时不用看也能感觉到
+    if (dist > CLOSE_SENSE) return false;
+  } else {
+    const toKiller = Math.atan2(dy, dx);
+    const behind = Math.abs(angleDiff(toKiller, s.angle)) > VISION_HALF_ANGLE;
+    if (behind && dist > CLOSE_SENSE) return false;
+  }
+  return !sightBlocked(sim.world, s.x, s.y, p.x, p.y);
+}
+
+function emitNoise(sim: Sim, x: number, y: number, power: number, source: NoiseEvent['source']) {
+  sim.noises.push({ x, y, power, life: 1.6, source });
+  if (sim.noises.length > 40) sim.noises.shift();
+}
+
+export function scream(sim: Sim, s: Survivor, text = '啊——！') {
+  if (s.screamCooldown > 0) return;
+  s.screamCooldown = 2.4;
+  s.dialogue = text;
+  s.dialogueTimer = 2;
+  emitNoise(sim, s.x, s.y, 90, 'scream');
+  sfxAt(s.gender === 'female' ? 'voiceFScream' : 'voiceMScream', sim, s.x, s.y, 0.85);
+}
+
+/**
+ * 幸存者不会傻站在门前：撞上关着的门就推开。
+ * 这一下会响——杀手听得见「有人从这扇门跑了」，这正是门存在的意义。
+ */
+function pushDoor(sim: Sim, s: Survivor) {
+  const door = nearestDoor(sim.world, s.x, s.y, 52);
+  if (!door || door.state !== 'closed') return;
+  door.state = 'open';
+  door.closed = 0;
+  emitNoise(sim, s.x, s.y, 58, 'walk');
+  sfxAt('cabinet', sim, s.x, s.y, 0.7);
+}
+
+function setState(s: Survivor, state: Survivor['state'], timer = 0) {
+  if (s.state === state) return;
+  s.state = state;
+  s.stateTimer = timer;
+  s.path = [];
+  s.pathGoal = null;
+  s.pathTimer = 0;
+}
+
+function pickRoomAway(sim: Sim, s: Survivor): { x: number; y: number } {
+  const p = sim.player;
+  const rooms = sim.world.rooms
+    .filter((room) => room.id !== sim.world.exit.id)
+    .map((room) => ({ room, d: Math.hypot(room.cx - p.x, room.cy - p.y) }))
+    .sort((a, b) => b.d - a.d);
+  const pick = rooms[Math.min(rooms.length - 1, Math.floor(random() * 3))];
+  const room = pick ? pick.room : sim.world.rooms[0];
+  const pad = 50;
+  return {
+    x: room.x + pad + random() * Math.max(0, room.w - pad * 2),
+    y: room.y + pad + random() * Math.max(0, room.h - pad * 2),
+  };
+}
+
+function nearestLocker(sim: Sim, s: Survivor) {
+  const lockers = sim.world.props.filter((p) => p.kind === 'locker' && !p.broken);
+  if (!lockers.length) return null;
+  return lockers.sort(
+    (a, b) => Math.hypot(a.x + a.w / 2 - s.x, a.y + a.h / 2 - s.y) - Math.hypot(b.x + b.w / 2 - s.x, b.y + b.h / 2 - s.y),
+  )[0];
+}
+
+function nearestPhone(sim: Sim, s: Survivor) {
+  const phones = sim.world.props.filter((p) => p.kind === 'phone');
+  if (!phones.length) return null;
+  return phones.sort(
+    (a, b) => Math.hypot(a.x + a.w / 2 - s.x, a.y + a.h / 2 - s.y) - Math.hypot(b.x + b.w / 2 - s.x, b.y + b.h / 2 - s.y),
+  )[0];
+}
+
+function nearestWeapon(sim: Sim, s: Survivor) {
+  const racks = sim.world.props.filter((p) => p.kind === 'weapon');
+  if (!racks.length) return null;
+  return racks.sort(
+    (a, b) => Math.hypot(a.x + a.w / 2 - s.x, a.y + a.h / 2 - s.y) - Math.hypot(b.x + b.w / 2 - s.x, b.y + b.h / 2 - s.y),
+  )[0];
+}
+
+function walkTo(sim: Sim, grid: NavGrid, s: Survivor, target: { x: number; y: number }, dt: number, speedScale = 1): boolean {
+  const dx = target.x - s.x;
+  const dy = target.y - s.y;
+  if (Math.hypot(dx, dy) < 10) return true;
+
+  s.repathTimer -= dt;
+  const needsPath =
+    !s.path.length ||
+    s.repathTimer <= 0 ||
+    !s.pathGoal ||
+    Math.hypot(s.pathGoal.x - target.x, s.pathGoal.y - target.y) > 40;
+
+  if (needsPath) {
+    s.path = lineClear(sim.world, s.x, s.y, target.x, target.y, s.r)
+      ? [{ ...target }]
+      : findPath(sim.world, grid, s, target, s.r + 2);
+    s.pathGoal = { ...target };
+    s.repathTimer = s.state === 'flee' || s.state === 'escape' ? 0.45 : 0.9;
+  }
+
+  while (s.path.length && Math.hypot(s.path[0].x - s.x, s.path[0].y - s.y) < 12) s.path.shift();
+  if (!s.path.length) return false;
+
+  const next = s.path[0];
+  const angle = Math.atan2(next.y - s.y, next.x - s.x);
+  s.angle = angle;
+  const speed = survivorSpeed(s) * speedScale;
+  const before = { x: s.x, y: s.y };
+  moveBody(sim.world, s, Math.cos(angle) * speed * dt, Math.sin(angle) * speed * dt);
+  const moved = Math.hypot(s.x - before.x, s.y - before.y);
+  if (moved < 0.4) {
+    pushDoor(sim, s);
+    s.repathTimer = 0;
+    if (random() < 0.02) s.path = [];
+  }
+  return false;
+}
+
+function updateRoom(sim: Sim, s: Survivor) {
+  for (const room of sim.world.rooms) {
+    if (s.x >= room.x && s.x <= room.x + room.w && s.y >= room.y && s.y <= room.y + room.h) {
+      s.room = room;
+      return;
+    }
+  }
+}
+
+/** 主更新：感知 → 决策 → 移动 → 互动。 */
+export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number) {
+  if (s.health === 'dead') return;
+
+  s.screamCooldown = Math.max(0, s.screamCooldown - dt);
+  s.slowTimer = Math.max(0, s.slowTimer - dt);
+  s.stunTimer = Math.max(0, s.stunTimer - dt);
+  s.sprintBurst = Math.max(0, s.sprintBurst - dt);
+  s.dialogueTimer = Math.max(0, s.dialogueTimer - dt);
+  s.lastSeenAge += dt;
+  updateRoom(sim, s);
+
+  if (s.health === 'downed') {
+    s.bleedout -= dt;
+    s.rescueProgress = Math.max(0, s.rescueProgress - dt * 0.4);
+    if (s.bleedout <= 0) {
+      s.health = 'dead';
+      s.state = 'dead';
+      sim.kills += 1;
+      sim.bpKills += 1;
+      sim.bloodPoints += 500;
+      sim.floats.push({ x: s.x, y: s.y, text: '失血身亡', life: 1.6, color: '#c66a52' });
+      checkContract(sim);
+    }
+    return;
+  }
+
+  if (s.stunTimer > 0) return;
+
+  if (s.bleedTimer > 0) {
+    s.bleedTimer -= dt;
+    if (s.bleedTimer <= 0) {
+      s.hp -= 1;
+      s.bleedTimer = 3;
+      if (s.hp <= 0) downSurvivor(sim, s);
+    }
+  }
+
+  const p = sim.player;
+  const distToKiller = Math.hypot(p.x - s.x, p.y - s.y);
+  const sees = canSeeKiller(sim, s);
+
+  /* ------------------------------ 感知 ------------------------------ */
+  if (sees) {
+    s.alert = Math.min(100, s.alert + 70 * dt);
+    s.fear = Math.min(100, s.fear + (s.archetype === 'avoidant' ? 34 : 22) * dt);
+    s.lastSeen = { x: p.x, y: p.y };
+    s.lastSeenAge = 0;
+    sim.alarm = Math.min(100, sim.alarm + (s.archetype === 'alarmist' ? 9 : 5) * dt);
+    sim.detected = true;
+    if (s.state === 'patrol' || s.state === 'idle' || s.state === 'search' || s.state === 'investigate') {
+      scream(sim, s, randomOf(['他在那！', '跑！', '别过来！', '快走！']));
+      s.sprintBurst = 1.4;
+      setState(s, 'flee');
+    }
+  } else {
+    s.alert = Math.max(0, s.alert - 16 * dt);
+    if (s.lastSeenAge > 3.2 && (s.state === 'flee' || s.state === 'chase')) {
+      s.state = 'investigate';
+      s.stateTimer = 3;
+      s.path = [];
+      s.pathGoal = null;
+    }
+  }
+
+  // 听觉：最近的一次噪音够响就过去看看
+  if (!sees && (s.state === 'patrol' || s.state === 'idle' || s.state === 'search')) {
+    let best: NoiseEvent | null = null;
+    let bestScore = 0;
+    for (const n of sim.noises) {
+      const d = Math.hypot(n.x - s.x, n.y - s.y);
+      const hearing = n.power * (s.archetype === 'curious' ? 4.6 : 3.4);
+      if (d < hearing && n.power > 20) {
+        const score = hearing - d;
+        if (score > bestScore) {
+          bestScore = score;
+          best = n;
+        }
+      }
+    }
+    if (best) {
+      s.noise = { x: best.x, y: best.y };
+      if (s.archetype === 'curious' || best.power > 70) {
+        setState(s, 'investigate', 6);
+        s.dialogue = randomOf(['什么声音？', '谁在那儿？', '有人吗？']);
+        s.dialogueTimer = 2.2;
+      } else {
+        s.alert = Math.min(100, s.alert + 18);
+      }
+    }
+  }
+
+  /* ------------------------------ 决策 ------------------------------ */
+  const exitGate = sim.world.gate;
+  const shouldEscape = sim.alarm >= 60 || sim.exitOpen;
+
+  switch (s.state) {
+    case 'idle':
+    case 'patrol': {
+      if (shouldEscape || s.fear > 78) {
+        setState(s, 'escape');
+        break;
+      }
+      if (s.archetype === 'alarmist' && s.alert > 45) {
+        const phone = nearestPhone(sim, s);
+        if (phone) {
+          setState(s, 'call');
+          s.pathGoal = null;
+          break;
+        }
+      }
+      if (s.archetype === 'avoidant' && s.fear > 58) {
+        const locker = nearestLocker(sim, s);
+        if (locker) {
+          setState(s, 'hide');
+          s.pathGoal = null;
+          break;
+        }
+      }
+      if (s.armedTimer <= 0 && s.alert > 70 && !s.armed && s.threat) {
+        const rack = nearestWeapon(sim, s);
+        if (rack && Math.hypot(rack.x - s.x, rack.y - s.y) < 260) {
+          setState(s, 'armed');
+          s.pathGoal = null;
+          break;
+        }
+      }
+      if (s.waitTimer > 0) {
+        s.waitTimer -= dt;
+        break;
+      }
+      const target = s.patrol[s.patrolIndex % s.patrol.length];
+      if (walkTo(sim, grid, s, target, dt, 0.72)) {
+        s.patrolIndex += 1;
+        s.waitTimer = 1.4 + random() * 2.6;
+        // 巡逻顺便换一个目标点，别像钟摆一样来回
+        if (random() < 0.35 && s.patrol.length) {
+          s.patrol[s.patrolIndex % s.patrol.length] = {
+            x: s.room.x + 50 + random() * Math.max(0, s.room.w - 100),
+            y: s.room.y + 50 + random() * Math.max(0, s.room.h - 100),
+          };
+        }
+        s.footstep += 1;
+        if (s.footstep % 2 === 0 && !s.sneaky) emitNoise(sim, s.x, s.y, 16, 'walk');
+      }
+      break;
+    }
+
+    case 'investigate': {
+      const target = s.noise ?? s.lastSeen;
+      if (!target) {
+        setState(s, 'patrol');
+        break;
+      }
+      if (walkTo(sim, grid, s, target, dt, 0.9)) {
+        setState(s, 'search', 4.5);
+      }
+      s.stateTimer -= dt;
+      if (s.stateTimer <= 0 && s.stateTimer !== 0) setState(s, 'patrol');
+      break;
+    }
+
+    case 'search': {
+      s.stateTimer -= dt;
+      s.angle += dt * 1.4;
+      if (s.stateTimer <= 0) {
+        s.noise = null;
+        setState(s, 'patrol');
+      }
+      break;
+    }
+
+    case 'flee': {
+      if (s.archetype === 'avoidant' && s.fear > 62 && s.lastSeenAge > 1.2) {
+        const locker = nearestLocker(sim, s);
+        if (locker && Math.hypot(locker.x - s.x, locker.y - s.y) < 460) {
+          setState(s, 'hide');
+          s.pathGoal = null;
+          break;
+        }
+      }
+      if (shouldEscape) {
+        setState(s, 'escape');
+        break;
+      }
+
+      /* ---------------------- 逃跑时顺手放板 ---------------------- */
+      // 原版最要紧的反制：被追的人跑过备用木板时把它拽下来，板横在路中间，
+      // 杀手要么绕路、要么按 E 砸碎；要是贴得太近，还会被落板砸晕一下。
+      if (!s.armed && distToKiller < 430 && p.stunned <= 0) {
+        let board: Prop | null = null;
+        let boardDist = 64;
+        for (const prop of sim.world.props) {
+          if (prop.kind !== 'pallet' || prop.broken || prop.down) continue;
+          const d = Math.hypot(prop.x + prop.w / 2 - s.x, prop.y + prop.h / 2 - s.y);
+          if (d < boardDist) {
+            boardDist = d;
+            board = prop;
+          }
+        }
+        if (board) {
+          const cx = board.x + board.w / 2;
+          const cy = board.y + board.h / 2;
+          // 人正好踩在板框里时先别放，否则下一帧自己会被自己放的板卡住
+          const inBoard =
+            s.x > board.x - s.r && s.x < board.x + board.w + s.r &&
+            s.y > board.y - s.r && s.y < board.y + board.h + s.r;
+          if (!inBoard) {
+            board.down = true;
+            sim.navDirty = true;
+            sfxAt('palletDrop', sim, cx, cy, 0.9);
+            emitNoise(sim, cx, cy, 96, 'pallet');
+            sim.floats.push({ x: cx, y: cy - 14, text: '木板落地', life: 1.5, color: '#d9a05a' });
+
+            const horizontal = board.w >= board.h;
+            const across = horizontal
+              ? (p.y - cy) * (s.y - cy) < 0
+              : (p.x - cx) * (s.x - cx) < 0;
+            const killerNear = Math.hypot(p.x - cx, p.y - cy) < 122;
+            if (across && killerNear && !p.undetectable) {
+              p.stunned = 1.5;
+              p.attackCooldown = Math.max(p.attackCooldown, 1.5);
+              sfxAt('palletStun', sim, cx, cy, 1);
+              sim.floats.push({ x: p.x, y: p.y - 24, text: '被落板砸晕', life: 1.8, color: '#d76a5c' });
+              scream(sim, s, '别过来！');
+              pushSurvivorFeed(sim, `${s.name} 放下木板把你砸晕了`, 'bad');
+            } else {
+              pushSurvivorFeed(sim, `${s.name} 放下木板挡住了去路`, 'bad');
+            }
+            // 放下板就继续逃，别站在原地欣赏自己的作品
+            s.path = [];
+            s.repathTimer = 0;
+          }
+        }
+      }
+
+      if (!s.path.length || s.repathTimer <= 0) {
+        const away = pickRoomAway(sim, s);
+        s.path = findPath(sim.world, grid, s, away, s.r + 2);
+        s.pathGoal = away;
+        s.repathTimer = 0.8;
+      }
+      while (s.path.length && Math.hypot(s.path[0].x - s.x, s.path[0].y - s.y) < 14) s.path.shift();
+      if (s.path.length) {
+        const next = s.path[0];
+        const angle = Math.atan2(next.y - s.y, next.x - s.x);
+        s.angle = angle;
+        const before = { x: s.x, y: s.y };
+        moveBody(sim.world, s, Math.cos(angle) * survivorSpeed(s) * dt, Math.sin(angle) * survivorSpeed(s) * dt);
+        if (Math.hypot(s.x - before.x, s.y - before.y) < 0.4) pushDoor(sim, s);
+      }
+      if (s.stateTimer > 0) s.stateTimer -= dt;
+      // 跑到足够远就停下来喘气
+      if (distToKiller > 560 && s.lastSeenAge > 4) setState(s, 'patrol');
+      break;
+    }
+
+    case 'hide': {
+      const locker = nearestLocker(sim, s);
+      if (!locker) {
+        setState(s, 'patrol');
+        break;
+      }
+      const lx = locker.x + locker.w / 2;
+      const ly = locker.y + locker.h / 2;
+      if (walkTo(sim, grid, s, { x: lx, y: ly }, dt, 1)) {
+        s.hidden = true;
+        s.hidePropId = locker.id;
+        s.x = lx;
+        s.y = ly;
+      }
+      // 杀手走了就出来
+      if (s.hidden && distToKiller > 320 && s.lastSeenAge > 3) {
+        s.hidden = false;
+        s.hidePropId = null;
+        s.fear = Math.max(0, s.fear - 20);
+        setState(s, 'patrol');
+      }
+      break;
+    }
+
+    case 'call': {
+      const phone = nearestPhone(sim, s);
+      if (!phone) {
+        setState(s, 'patrol');
+        break;
+      }
+      const target = { x: phone.x + phone.w / 2, y: phone.y + phone.h / 2 };
+      if (walkTo(sim, grid, s, target, dt, 1)) {
+        if (s.callProgress <= 0) sfxAt('phone', sim, s.x, s.y, 0.85);
+        s.callProgress += dt;
+        s.angle = Math.atan2(s.y - target.y, s.x - target.x);
+        s.dialogue = `报警中 ${Math.floor((s.callProgress / 6) * 100)}%`;
+        s.dialogueTimer = 0.4;
+        if (s.callProgress >= 6) {
+          sim.alarm = Math.min(100, sim.alarm + 30);
+          sim.floats.push({ x: s.x, y: s.y, text: '报警成功 +30 警报', life: 2.4, color: '#e0b063' });
+          s.callProgress = 0;
+          s.fear = Math.min(100, s.fear + 20);
+          emitNoise(sim, s.x, s.y, 70, 'scream');
+          setState(s, 'flee');
+        }
+      }
+      break;
+    }
+
+    case 'armed': {
+      const rack = nearestWeapon(sim, s);
+      if (!rack) {
+        setState(s, 'patrol');
+        break;
+      }
+      const target = { x: rack.x + rack.w / 2, y: rack.y + rack.h / 2 };
+      if (walkTo(sim, grid, s, target, dt, 1)) {
+        s.armed = true;
+        s.armedTimer = 26;
+        s.dialogue = '手里有东西就不一样了。';
+        s.dialogueTimer = 2.4;
+        setState(s, 'flee');
+      }
+      break;
+    }
+
+    case 'escape': {
+      if (walkTo(sim, grid, s, { x: exitGate.x + exitGate.w / 2, y: exitGate.y + exitGate.h / 2 }, dt, 1)) {
+        s.escapeProgress += dt;
+        if (s.escapeProgress >= 5) {
+          s.health = 'dead';
+          s.state = 'dead';
+          sim.escaped += 1;
+          sim.floats.push({ x: s.x, y: s.y, text: '逃离成功', life: 2.2, color: '#7fb0c9' });
+          checkContract(sim);
+        }
+      }
+      break;
+    }
+
+    case 'rescue': {
+      const target = sim.survivors.find(
+        (o) => o.id !== s.id && o.health === 'downed' && Math.hypot(o.x - s.x, o.y - s.y) < 500,
+      );
+      if (!target) {
+        setState(s, 'patrol');
+        break;
+      }
+      if (walkTo(sim, grid, s, { x: target.x, y: target.y }, dt, 1)) {
+        target.rescueProgress += dt;
+        s.angle = Math.atan2(target.y - s.y, target.x - s.x);
+        if (target.rescueProgress >= 3.5) {
+          target.health = 'injured';
+          target.hp = 2;
+          target.bleedout = 0;
+          target.state = 'flee';
+          target.stunTimer = 0;
+          sim.floats.push({ x: target.x, y: target.y, text: '被救起', life: 1.8, color: '#8fbf8a' });
+          setState(s, 'flee');
+        }
+      }
+      break;
+    }
+
+    default:
+      setState(s, 'patrol');
+      break;
+  }
+
+  /* ---------------------- 勇敢的人会反扑 ---------------------- */
+  if (s.armed && s.armedTimer > 0 && distToKiller < 74 && p.stunned <= 0 && !p.undetectable) {
+    s.armedTimer -= dt;
+    if (s.armedTimer <= 0) {
+      s.armed = false;
+      p.stunned = 0.9;
+      sim.player.attackCooldown = Math.max(sim.player.attackCooldown, 0.9);
+      sim.floats.push({ x: p.x, y: p.y, text: '被击晕', life: 1.4, color: '#d76a5c' });
+      emitNoise(sim, s.x, s.y, 80, 'pallet');
+      scream(sim, s, '滚开！');
+      setState(s, 'flee');
+    }
+  }
+
+  // 救援倒地同伴：谨慎型和逃避型会去拉人
+  if (
+    (s.archetype === 'steady' || s.archetype === 'avoidant') &&
+    (s.state === 'patrol' || s.state === 'investigate') &&
+    sim.survivors.some((o) => o.health === 'downed' && Math.hypot(o.x - s.x, o.y - s.y) < 300) &&
+    !sees
+  ) {
+    setState(s, 'rescue');
+  }
+
+  if (s.flashTimer > 0) s.flashTimer -= dt;
+}
+
+/** 被打：受伤 / 倒地。 */
+export function downSurvivor(sim: Sim, s: Survivor) {
+  s.health = 'downed';
+  s.state = 'downed';
+  s.hp = 0;
+  s.bleedout = 30;
+  s.hidden = false;
+  s.hidePropId = null;
+  s.path = [];
+  s.stunTimer = 0;
+  sim.floats.push({ x: s.x, y: s.y, text: '倒地', life: 1.4, color: '#c66a52' });
+  scream(sim, s, '不……不要……');
+  checkContract(sim);
+}
+
+export function damageSurvivor(sim: Sim, s: Survivor, amount: number) {
+  if (s.health === 'dead' || s.health === 'downed') return;
+  s.hp = Math.max(0, s.hp - amount);
+  s.flashTimer = 0.35;
+  s.sprintBurst = 1.2;
+  if (s.hp <= 0) {
+    downSurvivor(sim, s);
+    return;
+  }
+  if (s.hp <= 2) s.health = 'injured';
+  scream(sim, s, randomOf(['呃啊！', '好痛！', '救我……']));
+  setState(s, 'flee');
+  s.fear = Math.min(100, s.fear + 25);
+  s.alert = 100;
+}
+
+export function checkContract(sim: Sim) {
+  const c = sim.contract;
+  if (c.kind === 'kill_count') c.progress = sim.kills;
+  if (c.kind === 'executions') c.progress = sim.executions;
+  if (c.kind === 'marked_kill') c.progress = sim.survivors.some((s) => s.marked && s.health === 'dead') ? 1 : 0;
+  if (sim.status !== 'playing') return;
+  if (c.progress >= c.target) {
+    sim.exitOpen = true;
+    sim.hint = '契约完成 · 前往出口撤离';
+  }
+  const alive = sim.survivors.filter((s) => s.health !== 'dead').length;
+  if (alive === 0) {
+    sim.status = 'won';
+    sim.bloodPoints += 1500;
+  }
+  if (sim.escaped >= Math.max(2, Math.ceil(sim.survivors.length * 0.5))) {
+    sim.status = 'lost';
+    sim.loseReason = '太多人跑掉了';
+    sim.alarm = 100;
+  }
+}
+
+export function emitKillerNoise(sim: Sim, power: number, source: NoiseEvent['source']) {
+  emitNoise(sim, sim.player.x, sim.player.y, power, source);
+  if (blockedAt(sim.world, sim.player.x, sim.player.y, 1)) return;
+}

@@ -1,0 +1,625 @@
+import {
+  angleDiff,
+  doorSlab,
+  moveBody,
+  nearestDoor,
+  roomAtPoint,
+  type Door,
+  type PowerCircuit,
+  type Prop,
+  type World,
+} from './world';
+import { findPath, lineClear, type NavGrid } from './nav';
+import { damageSurvivor, downSurvivor, updateSurvivor, checkContract, emitKillerNoise } from './ai';
+import { powerSpeedBonus, updatePowers, usePower, useUlt } from './powers';
+import type { Sim, Survivor } from './types';
+import type { RealtimeAbility } from './abilities';
+import { sfx, sfxAt } from './sound';
+
+export interface InputState {
+  up: boolean;
+  down: boolean;
+  left: boolean;
+  right: boolean;
+  sprint: boolean;
+  crouch: boolean;
+  /** 鼠标在世界坐标里的位置。 */
+  aimX: number;
+  aimY: number;
+  attack: boolean;
+  power: boolean;
+  powerHeld: boolean;
+  ult: boolean;
+  interact: boolean;
+  cards: boolean[];
+}
+
+export const emptyInput = (): InputState => ({
+  up: false,
+  down: false,
+  left: false,
+  right: false,
+  sprint: false,
+  crouch: false,
+  aimX: 0,
+  aimY: 0,
+  attack: false,
+  power: false,
+  powerHeld: false,
+  ult: false,
+  interact: false,
+  cards: [false, false, false, false],
+});
+
+const ATTACK_RANGE = 74;
+const ATTACK_ARC = 0.85;
+const EXECUTE_TIME = 2.3;
+
+/** 现场动态：一条带时间的文字，让「刚才怎么了」有地方交代。 */
+let feedSeq = 0;
+export function pushFeed(sim: Sim, text: string, kind: 'info' | 'good' | 'bad' = 'info') {
+  feedSeq += 1;
+  sim.feed.unshift({ id: feedSeq, text, kind, life: 11 });
+  if (sim.feed.length > 6) sim.feed.length = 6;
+}
+
+const roomNameOf = (world: World, id: string) => world.roomById.get(id as never)?.name ?? '隔壁';
+
+/* ------------------------------ 门 ------------------------------ */
+
+/** 玩家正对、够得着的那扇门。挥刀破门和 E 开门都用它选目标。 */
+export function doorInFront(sim: Sim, range = 88, arc = 1.05): Door | null {
+  const p = sim.player;
+  let best: Door | null = null;
+  let bestScore = Infinity;
+  for (const door of sim.world.doors) {
+    if (door.state === 'broken') continue;
+    const d = Math.hypot(door.x + door.w / 2 - p.x, door.y + door.h / 2 - p.y);
+    if (d > range) continue;
+    const to = Math.atan2(door.y + door.h / 2 - p.y, door.x + door.w / 2 - p.x);
+    const off = Math.abs(angleDiff(to, p.angle));
+    if (off > arc) continue;
+    const score = off * 40 + d;
+    if (score < bestScore) {
+      bestScore = score;
+      best = door;
+    }
+  }
+  return best;
+}
+
+export function doorLabel(door: Door): string {
+  if (door.state === 'locked') return '电子门锁';
+  if (door.state === 'closed') return door.hp < door.maxHp ? '破损的木门' : '关着的木门';
+  return '敞开的门';
+}
+
+/** 挥刀劈门：木门两刀、带电子锁的三刀（第一刀劈的是锁）。 */
+function hitDoor(sim: Sim, door: Door) {
+  const cx = door.x + door.w / 2;
+  const cy = door.y + door.h / 2;
+  sfxAt('smash', sim, cx, cy, 0.9);
+  emitKillerNoise(sim, 92, 'pallet');
+  door.hp -= 1;
+  if (door.state === 'locked') {
+    // 第一刀只是把锁劈坏，门还立着；但「锁着」在寻路里是硬障碍，得重算
+    door.state = 'closed';
+    door.circuit = null;
+    sim.navDirty = true;
+    sim.floats.push({ x: cx, y: cy - 12, text: '门锁被劈坏', life: 1.4, color: '#d9a05a' });
+    if (door.hp <= 0) door.hp = 1;
+    return;
+  }
+  if (door.hp > 0) return;
+  door.state = 'broken';
+  door.closed = 0;
+  sim.bloodPoints += 130;
+  sim.floats.push({ x: cx, y: cy - 12, text: '门被劈开 +130', life: 1.6, color: '#c9a35c' });
+  pushFeed(sim, `你劈开了通往「${roomNameOf(sim.world, door.a === sim.player.room.id ? door.b : door.a)}」的门`, 'good');
+}
+
+/** 杀手按 E：开门 / 关门。关着的门是挺好的战术——但推开会响。 */
+function toggleDoor(sim: Sim, door: Door) {
+  const cx = door.x + door.w / 2;
+  const cy = door.y + door.h / 2;
+  if (door.state === 'locked') {
+    sim.toast = '电子门锁锁着：劈开它，或者去砸掉对应的电闸';
+    sim.toastTimer = 2;
+    return;
+  }
+  if (door.state === 'closed') {
+    door.state = 'open';
+    door.closed = 0;
+    sfxAt('cabinet', sim, cx, cy, 0.7);
+    emitKillerNoise(sim, 46, 'walk');
+  } else {
+    door.state = 'closed';
+    door.closed = 1;
+    sfxAt('click', sim, cx, cy, 0.8);
+  }
+}
+
+/* ------------------------------ 电闸 ------------------------------ */
+
+function nearestBreaker(sim: Sim, maxDist = 92): PowerCircuit | null {
+  const p = sim.player;
+  let best: PowerCircuit | null = null;
+  let bestDist = maxDist;
+  for (const circuit of sim.world.circuits) {
+    if (circuit.broken) continue;
+    const cx = circuit.breaker.x + circuit.breaker.w / 2;
+    const cy = circuit.breaker.y + circuit.breaker.h / 2;
+    const d = Math.hypot(cx - p.x, cy - p.y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = circuit;
+    }
+  }
+  return best;
+}
+
+/** 砸电闸：这一片的电子锁全部失效，灯也黑了。 */
+function sabotageBreaker(sim: Sim, circuit: PowerCircuit) {
+  circuit.broken = true;
+  sim.bloodPoints += 200;
+  sim.navDirty = true;
+  for (const door of sim.world.doors) {
+    if (door.circuit !== circuit.id) continue;
+    door.circuit = null;
+    if (door.state === 'locked') door.state = 'closed';
+  }
+  sfx('breaker', 0.9);
+  sfxAt('spark', sim, circuit.breaker.x, circuit.breaker.y, 0.9);
+  emitKillerNoise(sim, 100, 'power');
+  sim.floats.push({
+    x: circuit.breaker.x + 13,
+    y: circuit.breaker.y - 8,
+    text: '电闸已毁 · 门锁解除 +200',
+    life: 2.4,
+    color: '#8fbf8a',
+  });
+  pushFeed(sim, `${circuit.name}被砸毁：${circuit.rooms.map((r) => roomNameOf(sim.world, r)).join('、')} 断电，电子锁失效`, 'good');
+}
+
+/* ------------------------------ 互动 ------------------------------ */
+
+export type Interaction =
+  | { kind: 'exit' | 'none' }
+  | { kind: 'execute'; target: Survivor }
+  | { kind: 'breaker'; circuit: PowerCircuit }
+  | { kind: 'door'; door: Door }
+  | { kind: 'locker'; prop: Prop; inside: Survivor | null }
+  | { kind: 'pallet'; prop: Prop };
+
+/** 当前按 E 会做什么。HUD 的提示条和真正的交互共用这一份判断，不会说一套做一套。 */
+export function nearestInteraction(sim: Sim): Interaction {
+  const p = sim.player;
+
+  if (sim.exitOpen) {
+    const gate = sim.world.gate;
+    if (p.x > gate.x && p.x < gate.x + gate.w && p.y > gate.y && p.y < gate.y + gate.h) {
+      return { kind: 'exit' };
+    }
+  }
+
+  const downed = sim.survivors
+    .filter((s) => s.health === 'downed')
+    .map((s) => ({ s, d: Math.hypot(s.x - p.x, s.y - p.y) }))
+    .filter((item) => item.d < 82)
+    .sort((a, b) => a.d - b.d)[0];
+  if (downed) return { kind: 'execute', target: downed.s };
+
+  /**
+   * 其它互动不再按「柜子 > 木板 > 门」的固定优先级挑，而是**谁近又谁正对着**：
+   * 门旁边就是衣柜的房间里，如果按优先级来，玩家永远开不了那扇门。
+   */
+  let best: Interaction = { kind: 'none' };
+  let bestScore = Infinity;
+  const consider = (kind: Interaction, x: number, y: number, limit: number) => {
+    const d = Math.hypot(x - p.x, y - p.y);
+    if (d > limit) return;
+    const to = Math.atan2(y - p.y, x - p.x);
+    // 正对着的东西算近一点：站在柜子前面就别去开背后的门
+    const score = d * (1 - 0.3 * Math.cos(angleDiff(to, p.angle)));
+    if (score < bestScore) {
+      bestScore = score;
+      best = kind;
+    }
+  };
+
+  for (const circuit of sim.world.circuits) {
+    if (circuit.broken) continue;
+    consider(
+      { kind: 'breaker', circuit },
+      circuit.breaker.x + circuit.breaker.w / 2,
+      circuit.breaker.y + circuit.breaker.h / 2,
+      92,
+    );
+  }
+
+  for (const prop of sim.world.props) {
+    if (prop.broken) continue;
+    if (prop.kind === 'locker') {
+      const inside = sim.survivors.find((s) => s.hidden && s.hidePropId === prop.id) ?? null;
+      consider({ kind: 'locker', prop, inside }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
+    } else if (prop.kind === 'pallet' && prop.down) {
+      // 立着的备用板不挡路，也砸不着——只有被人放下来之后才算障碍
+      consider({ kind: 'pallet', prop }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
+    }
+  }
+
+  for (const door of sim.world.doors) {
+    if (door.state === 'broken') continue;
+    consider({ kind: 'door', door }, door.x + door.w / 2, door.y + door.h / 2, 100);
+  }
+
+  return best;
+}
+
+/** HUD 用的一行提示。 */
+export function interactionHint(sim: Sim): string {
+  const it = nearestInteraction(sim);
+  switch (it.kind) {
+    case 'exit':
+      return 'E 撤离';
+    case 'execute':
+      return `E 处决 ${it.target.name}`;
+    case 'breaker':
+      return it.circuit.broken ? '' : 'E 砸毁电闸 · 解除电子锁';
+    case 'door':
+      return it.door.state === 'locked' ? '左键 劈门锁 / E 无效' : `E ${it.door.state === 'closed' ? '开门' : '关门'}`;
+    case 'locker':
+      return it.inside ? 'E 打开衣柜 · 里面有人' : 'E 打开衣柜';
+    case 'pallet':
+      return 'E 砸碎木板';
+    default:
+      return '';
+  }
+}
+
+function interact(sim: Sim) {
+  const p = sim.player;
+
+  // 正在处决：E 不再做别的
+  if (p.executeTimer > 0) return;
+
+  const it = nearestInteraction(sim);
+  switch (it.kind) {
+    case 'exit': {
+      sim.status = 'won';
+      sim.bloodPoints += 1200;
+      return;
+    }
+    case 'execute': {
+      p.executeTimer = EXECUTE_TIME;
+      p.executeTarget = it.target.id;
+      sfxAt('execute', sim, it.target.x, it.target.y, 0.9);
+      return;
+    }
+    case 'breaker': {
+      sabotageBreaker(sim, it.circuit);
+      return;
+    }
+    case 'door': {
+      toggleDoor(sim, it.door);
+      return;
+    }
+    case 'locker': {
+      const cx = it.prop.x + it.prop.w / 2;
+      const cy = it.prop.y + it.prop.h / 2;
+      if (it.inside) {
+        const inside = it.inside;
+        inside.hidden = false;
+        inside.hidePropId = null;
+        inside.state = 'flee';
+        inside.stunTimer = 1.2;
+        sim.bloodPoints += 180;
+        sim.floats.push({ x: cx, y: cy - 20, text: '找到人了 +180', life: 1.6, color: '#d9b06a' });
+        sfxAt('cabinet', sim, cx, cy, 0.9);
+        sfxAt('survivorFound', sim, cx, cy, 0.9);
+        emitKillerNoise(sim, 80, 'power');
+        pushFeed(sim, `${inside.name} 从衣柜里被揪了出来`, 'good');
+      } else {
+        sim.toast = '柜子是空的';
+        sim.toastTimer = 1.2;
+        sfxAt('cabinet', sim, cx, cy, 0.6);
+      }
+      return;
+    }
+    case 'pallet': {
+      const cx = it.prop.x + it.prop.w / 2;
+      const cy = it.prop.y + it.prop.h / 2;
+      it.prop.broken = true;
+      sim.navDirty = true; // 障碍没了，寻路网格要重算
+      sim.bloodPoints += 80;
+      sim.floats.push({ x: cx, y: cy, text: '木板被砸碎 +80', life: 1.4, color: '#c9a35c' });
+      sfxAt('barricadeSmash', sim, cx, cy, 0.9);
+      emitKillerNoise(sim, 95, 'pallet');
+      pushFeed(sim, '你砸碎了挡路的木板', 'good');
+      return;
+    }
+    default: {
+      sim.toast = sim.exitOpen ? '站到出口大门里按 E 撤离' : '这里没有可以互动的东西';
+      sim.toastTimer = 1.4;
+    }
+  }
+}
+
+function attack(sim: Sim) {
+  const p = sim.player;
+  if (p.attackCooldown > 0 || p.stunned > 0 || p.executeTimer > 0) return;
+  p.attackCooldown = 0.6;
+  p.swingTimer = 0.24;
+  p.swingDir = p.angle;
+  p.swingHit = false;
+
+  let hitSomething = false;
+  // 挥空也有声音：刀风本身就是给玩家的反馈
+  sfxAt('wipe', sim, p.x, p.y, hitSomething ? 0.6 : 0.8);
+
+  for (const s of sim.survivors) {
+    if (s.health === 'dead' || s.health === 'downed' || s.hidden) continue;
+    const dist = Math.hypot(s.x - p.x, s.y - p.y);
+    if (dist > ATTACK_RANGE + s.r) continue;
+    if (Math.abs(angleDiff(Math.atan2(s.y - p.y, s.x - p.x), p.angle)) > ATTACK_ARC) continue;
+    hitSomething = true;
+    sfxAt('survivorImpact', sim, s.x, s.y, 0.95);
+    sfxAt(s.gender === 'female' ? 'voiceFHit' : 'voiceMHit', sim, s.x, s.y, 0.9);
+
+    const instaDown = sim.player.ultTimer > 0 || (s.marked && s.flashTimer > 0);
+    if (instaDown) {
+      s.marked = false;
+      downSurvivor(sim, s);
+      sim.floats.push({ x: s.x, y: s.y - 26, text: '一击倒地', life: 1.6, color: '#d9524a' });
+      sim.bloodPoints += 400;
+      sim.bpHits += 1;
+      pushFeed(sim, `${s.name} 被一击击倒`, 'good');
+      break;
+    }
+
+    damageSurvivor(sim, s, 2 + p.damageBonus);
+    p.damageBonus = 0;
+    sim.bloodPoints += 120;
+    sim.bpHits += 1;
+    break;
+  }
+
+  // 没砍到人，就看看刀前面是不是一扇门
+  if (!hitSomething) {
+    const door = doorInFront(sim);
+    if (door) {
+      hitSomething = true;
+      hitDoor(sim, door);
+    }
+  }
+
+  if (!hitSomething) p.attackCooldown = 0.72;
+  emitKillerNoise(sim, hitSomething ? 70 : 34, 'attack');
+  checkContract(sim);
+}
+
+
+function updateExecute(sim: Sim, dt: number) {
+  const p = sim.player;
+  if (p.executeTimer <= 0) return;
+  const target = sim.survivors.find((s) => s.id === p.executeTarget);
+  if (!target || target.health !== 'downed') {
+    p.executeTimer = 0;
+    p.executeTarget = null;
+    return;
+  }
+  if (Math.hypot(target.x - p.x, target.y - p.y) > 96) {
+    p.executeTimer = 0;
+    p.executeTarget = null;
+    sim.toast = '处决被打断了';
+    sim.toastTimer = 1.4;
+    return;
+  }
+  p.executeTimer -= dt;
+  if (p.executeTimer <= 0) {
+    target.health = 'dead';
+    target.state = 'dead';
+    sim.executions += 1;
+    sim.kills += 1;
+    sim.bpExecutions += 1;
+    sim.bpKills += 1;
+    sim.bloodPoints += 900;
+    sfxAt('kill', sim, target.x, target.y, 1);
+    sfxAt(target.gender === 'female' ? 'voiceFScream' : 'voiceMScream', sim, target.x, target.y, 1);
+    sim.floats.push({ x: target.x, y: target.y - 20, text: '处决 +900', life: 2, color: '#c2453c' });
+    pushFeed(sim, `${target.name} 被处决`, 'good');
+    p.executeTarget = null;
+    checkContract(sim);
+  }
+  void dt;
+}
+
+function updatePlayer(sim: Sim, input: InputState, dt: number) {
+  const p = sim.player;
+  p.attackCooldown = Math.max(0, p.attackCooldown - dt);
+  p.swingTimer = Math.max(0, p.swingTimer - dt);
+  p.stunned = Math.max(0, p.stunned - dt);
+  p.speedBuff = Math.max(0, p.speedBuff - dt);
+  p.visionBuff = Math.max(0, p.visionBuff - dt);
+  p.revealAll = Math.max(0, p.revealAll - dt);
+  p.bloodSight = Math.max(0, p.bloodSight - dt);
+
+  p.angle = Math.atan2(input.aimY - p.y, input.aimX - p.x);
+  p.crouching = input.crouch;
+  p.powerHold = input.powerHeld;
+
+  if (p.executeTimer > 0) {
+    p.moving = false;
+    return;
+  }
+  if (p.stunned > 0) {
+    p.moving = false;
+    return;
+  }
+
+  let dx = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+  let dy = (input.down ? 1 : 0) - (input.up ? 1 : 0);
+  const mag = Math.hypot(dx, dy);
+  if (mag > 0) {
+    dx /= mag;
+    dy /= mag;
+  }
+  p.moving = mag > 0;
+
+  const canSprint = input.sprint && p.stamina > 4 && !p.crouching;
+  p.sprinting = canSprint && p.moving;
+
+  let speed = sim.killer.speed;
+  speed *= powerSpeedBonus(sim);
+  if (p.crouching) speed *= 0.54;
+  else if (p.sprinting) speed *= 1.62;
+  if (p.speedBuff > 0) speed *= 1.12;
+
+  if (p.moving) {
+    moveBody(sim.world, p, dx * speed * dt, dy * speed * dt);
+    p.footstep += dt * (p.sprinting ? 3.4 : p.crouching ? 1.1 : 2.1);
+    const interval = p.crouching ? 0.7 : p.sprinting ? 0.32 : 0.46;
+    if (p.footstep >= interval) {
+      p.footstep = 0;
+      const power = p.crouching ? 6 : p.sprinting ? 80 : 30;
+      emitKillerNoise(sim, power, p.sprinting ? 'sprint' : 'walk');
+    }
+  }
+
+  if (p.sprinting) p.stamina = Math.max(0, p.stamina - 26 * dt);
+  else p.stamina = Math.min(100, p.stamina + 17 * dt);
+
+  const room = roomAtPoint(sim.world, p.x, p.y);
+  if (room) p.room = room;
+
+  sim.interactHint = interactionHint(sim);
+
+  if (input.attack) attack(sim);
+  if (input.power) usePower(sim, { x: input.aimX, y: input.aimY });
+  if (input.ult) useUlt(sim);
+  if (input.interact) interact(sim);
+}
+
+/** 幸存者也不能一直叠在一个人身上。 */
+function separate(sim: Sim) {
+  for (let i = 0; i < sim.survivors.length; i += 1) {
+    const a = sim.survivors[i];
+    if (a.health === 'dead' || a.hidden) continue;
+    for (let j = i + 1; j < sim.survivors.length; j += 1) {
+      const b = sim.survivors[j];
+      if (b.health === 'dead' || b.hidden) continue;
+      const dx = b.x - a.x;
+      const dy = b.y - a.y;
+      const d = Math.hypot(dx, dy);
+      const min = a.r + b.r;
+      if (d > 0.001 && d < min) {
+        const push = (min - d) / 2;
+        const ux = dx / d;
+        const uy = dy / d;
+        a.x -= ux * push;
+        a.y -= uy * push;
+        b.x += ux * push;
+        b.y += uy * push;
+      }
+    }
+  }
+}
+
+export function step(
+  sim: Sim,
+  grid: NavGrid,
+  input: InputState,
+  abilities: RealtimeAbility[],
+  dt: number,
+) {
+  if (sim.status !== 'playing') {
+    sim.resultShown += dt;
+    return;
+  }
+  sim.time += dt;
+  sim.detected = false;
+
+  updatePlayer(sim, input, dt);
+  updatePowers(sim, dt);
+  updateExecute(sim, dt);
+
+  // 卡牌：按下就结算冷却
+  for (let i = 0; i < abilities.length; i += 1) {
+    sim.cardCooldowns[i] = Math.max(0, (sim.cardCooldowns[i] ?? 0) - dt);
+    if (input.cards[i] && sim.cardCooldowns[i] <= 0) {
+      abilities[i].apply(sim);
+      sim.cardCooldowns[i] = abilities[i].cooldown;
+      sim.toast = `${abilities[i].name}：${abilities[i].desc}`;
+      sim.toastTimer = 2.4;
+      sfx('pickup', 0.55);
+      pushFeed(sim, `打出「${abilities[i].name}」`, 'good');
+    }
+  }
+
+  for (const s of sim.survivors) updateSurvivor(sim, grid, s, dt);
+  separate(sim);
+
+  // 噪音衰减
+  for (const n of sim.noises) n.life -= dt;
+  sim.noises = sim.noises.filter((n) => n.life > 0);
+
+  // 血迹
+  for (const s of sim.survivors) {
+    if (s.health === 'injured' && Math.random() < dt * 3) {
+      sim.blood.push({ x: s.x + (Math.random() - 0.5) * 12, y: s.y + (Math.random() - 0.5) * 12, life: 40, max: 40 });
+      if (sim.blood.length > 260) sim.blood.shift();
+    }
+  }
+  for (const b of sim.blood) b.life -= dt * 0.2;
+
+  // 警报降温
+  if (!sim.detected) sim.alarm = Math.max(0, sim.alarm - 2.6 * dt);
+
+  // 漂浮字
+  for (const f of sim.floats) {
+    f.life -= dt;
+    f.y -= dt * 18;
+  }
+  sim.floats = sim.floats.filter((f) => f.life > 0);
+
+  // 现场动态：慢慢淡出，别一直占着屏幕
+  for (const line of sim.feed) line.life -= dt;
+  if (sim.feed.length && sim.feed[sim.feed.length - 1].life <= 0) {
+    sim.feed = sim.feed.filter((line) => line.life > 0);
+  }
+
+  sim.toastTimer = Math.max(0, sim.toastTimer - dt);
+
+  // 站在出口里的人会自己跑掉，这里只做全局收尾判定
+  checkContract(sim);
+  if (sim.status === 'playing' && sim.time > 480) {
+    sim.status = 'lost';
+    sim.loseReason = '天亮了';
+  }
+  if (
+    sim.status === 'playing' &&
+    sim.exitOpen &&
+    sim.player.x > sim.world.gate.x &&
+    sim.player.x < sim.world.gate.x + sim.world.gate.w &&
+    sim.player.y > sim.world.gate.y &&
+    sim.player.y < sim.world.gate.y + sim.world.gate.h
+  ) {
+    sim.hint = '按 E 撤离';
+  }
+}
+
+export function nearestDowned(sim: Sim): Survivor | null {
+  const p = sim.player;
+  const list = sim.survivors
+    .filter((s) => s.health === 'downed')
+    .map((s) => ({ s, d: Math.hypot(s.x - p.x, s.y - p.y) }))
+    .sort((a, b) => a.d - b.d);
+  return list.length && list[0].d < 100 ? list[0].s : null;
+}
+
+export function pathPreview(sim: Sim, grid: NavGrid, target: { x: number; y: number }) {
+  return findPath(sim.world, grid, sim.player, target, sim.player.r + 2);
+}
+
+export const clearSight = (sim: Sim, a: { x: number; y: number }, b: { x: number; y: number }) =>
+  lineClear(sim.world as World, a.x, a.y, b.x, b.y, 1);

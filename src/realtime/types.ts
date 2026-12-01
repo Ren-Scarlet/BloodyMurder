@@ -1,0 +1,262 @@
+import type { SurvivorArchetypeId } from '../game/types';
+import type { World, WorldRoom } from './world';
+
+export type Health = 'healthy' | 'injured' | 'downed' | 'dead';
+
+export type SurvivorState =
+  | 'idle'
+  | 'patrol'
+  | 'investigate'
+  | 'search'
+  | 'chase'
+  | 'flee'
+  | 'hide'
+  | 'call'
+  | 'armed'
+  | 'escape'
+  | 'rescue'
+  | 'downed'
+  | 'dead';
+
+export interface Vec {
+  x: number;
+  y: number;
+}
+
+export interface Survivor {
+  id: string;
+  name: string;
+  gender: 'female' | 'male';
+  portrait: string;
+  archetype: SurvivorArchetypeId;
+  threat?: string;
+
+  x: number;
+  y: number;
+  r: number;
+  angle: number;
+
+  hp: number;
+  health: Health;
+  alert: number;
+  fear: number;
+
+  state: SurvivorState;
+  stateTimer: number;
+  path: Vec[];
+  pathGoal: Vec | null;
+  pathTimer: number;
+  repathTimer: number;
+
+  room: WorldRoom;
+  patrol: Vec[];
+  patrolIndex: number;
+  waitTimer: number;
+
+  noise: Vec | null;
+  lastSeen: Vec | null;
+  lastSeenAge: number;
+
+  callProgress: number;
+  escapeProgress: number;
+  bleedout: number;
+  rescueProgress: number;
+
+  hidden: boolean;
+  hidePropId: string | null;
+  armed: boolean;
+  armedTimer: number;
+
+  marked: boolean;
+  highValue: boolean;
+  bloodSacrifice: boolean;
+  sneaky: boolean;
+
+  slowTimer: number;
+  stunTimer: number;
+  bleedTimer: number;
+  screamCooldown: number;
+  dialogue: string;
+  dialogueTimer: number;
+  footstep: number;
+  flashTimer: number;
+  sprintBurst: number;
+}
+
+export type PowerId =
+  | 'trapper_trap'
+  | 'nurse_blink'
+  | 'huntress_axe'
+  | 'myers_stalk'
+  | 'sadako_teleport'
+  | 'ghost_stalk';
+
+export interface KillerConfig {
+  name: string;
+  title: string;
+  icon: string;
+  portrait: string;
+  school: 'supernatural' | 'grounded';
+  powerId: PowerId;
+  powerName: string;
+  powerHint: string;
+  ultName: string;
+  ultHint: string;
+  speed: number;
+  /** 恐惧半径（px）。 */
+  terror: number;
+}
+
+export interface Player {
+  x: number;
+  y: number;
+  r: number;
+  angle: number;
+  speed: number;
+
+  stamina: number;
+  footstep: number;
+  sprinting: boolean;
+  crouching: boolean;
+  moving: boolean;
+
+  attackTimer: number;
+  attackCooldown: number;
+  swingTimer: number;
+  swingDir: number;
+  swingHit: boolean;
+  damageBonus: number;
+
+  powerTimer: number;
+  powerCharges: number;
+  powerActive: number;
+  ultTimer: number;
+
+  stunned: number;
+  executeTimer: number;
+  executeTarget: string | null;
+  carryId: string | null;
+
+  stealth: boolean;
+  undetectable: boolean;
+  stalkMeter: number;
+  exposedReady: number;
+  speedBuff: number;
+  visionBuff: number;
+  revealAll: number;
+  bloodSight: number;
+  /** 力量键是否按住：迈尔斯的尾随、鬼面的盯人都需要持续按键。 */
+  powerHold: boolean;
+  /** 计时类的引导（鬼面标记）。 */
+  holdTimer: number;
+  holdTarget: string | null;
+  /** 飞斧回收计时。 */
+  hideTimer: number;
+
+  room: WorldRoom;
+}
+
+export interface Trap {
+  id: string;
+  x: number;
+  y: number;
+  armed: boolean;
+  triggeredBy: string | null;
+}
+
+export interface Hatchet {
+  id: string;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  spin: number;
+  life: number;
+}
+
+export interface NoiseEvent {
+  x: number;
+  y: number;
+  power: number;
+  life: number;
+  source: 'walk' | 'sprint' | 'attack' | 'scream' | 'trap' | 'power' | 'pallet';
+}
+
+export interface BloodMark {
+  x: number;
+  y: number;
+  life: number;
+  max: number;
+}
+
+export interface FloatText {
+  x: number;
+  y: number;
+  text: string;
+  life: number;
+  color: string;
+}
+
+/** 现场动态：原版右侧那条情报流，实时版用它替代「看不见就得猜」。 */
+export interface FeedLine {
+  id: number;
+  text: string;
+  kind: 'info' | 'good' | 'bad';
+  life: number;
+}
+
+export type ContractKind = 'kill_count' | 'marked_kill' | 'executions';
+
+export interface Contract {
+  kind: ContractKind;
+  target: number;
+  progress: number;
+  label: string;
+}
+
+export interface Sim {
+  world: World;
+  killer: KillerConfig;
+  player: Player;
+  survivors: Survivor[];
+  traps: Trap[];
+  hatchets: Hatchet[];
+  noises: NoiseEvent[];
+  blood: BloodMark[];
+  floats: FloatText[];
+  feed: FeedLine[];
+
+  time: number;
+  alarm: number;
+  detected: boolean;
+  contract: Contract;
+  kills: number;
+  executions: number;
+  bloodPoints: number;
+  bpHits: number;
+  bpKills: number;
+  bpExecutions: number;
+  escaped: number;
+
+  status: 'playing' | 'won' | 'lost';
+  loseReason: string;
+  resultShown: number;
+
+  powerCooldown: number;
+  ultCooldown: number;
+  /** 本次冷却的总时长，HUD 用它算进度条；每次释放力量/大招时同步写入。 */
+  powerCooldownMax: number;
+  ultCooldownMax: number;
+  powerLabel: string;
+  ultLabel: string;
+  toast: string;
+  toastTimer: number;
+  exitOpen: boolean;
+  hint: string;
+  /** 当前能按 E 做的事：门 / 电闸 / 柜子 / 木板 / 处决 / 撤离。 */
+  interactHint: string;
+  /** 电子锁被解开后寻路需要重建。 */
+  navDirty: boolean;
+  /** 四张卡各自的冷却剩余。 */
+  cardCooldowns: number[];
+}

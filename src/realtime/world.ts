@@ -1,0 +1,703 @@
+import {
+  CABINET_ROOMS,
+  ENTRY_ROOM,
+  EXIT_ROOM,
+  OBSTACLE_ROOMS,
+  PHONE_ROOMS,
+  ROOMS,
+  WEAPON_ROOMS,
+} from '../game/rooms';
+import type { RoomId } from '../game/types';
+
+/**
+ * 实时模式的物理空间。
+ *
+ * 回合制里的房间只是图上的一个节点；这里要把它变成真正能走过去的地方。
+ * 好在地图生成器（rooms.ts 的 buildLayout）本来就是用 BSP 把建筑切成互不重叠的
+ * 整数格矩形，门只出现在物理共边的房间之间——这份数据直接就是一张平面图。
+ *
+ * 于是：房间格 → 世界像素，共边且互为邻居 → 开门洞，共边但不是邻居 → 实墙。
+ */
+
+/**
+ * 一个地图格对应的世界像素。
+ *
+ * 回合制里 1 格就是 1 个房间节点；实时模式下 1 格必须够走几步，
+ * 否则 150px/s 的人会一步跨过一整间屋。16×12 格 × 110 ≈ 1760×1320，
+ * 和参考实现的 1800×1180 是同一个量级，追击和绕圈才有意义。
+ */
+export const UNIT = 110;
+/** 墙体厚度。 */
+export const WALL = 14;
+/** 房间地板边缘到墙内的安全内缩。 */
+export const INSET = 32;
+/** 门洞宽度范围。 */
+const DOOR_MIN = 68;
+const DOOR_MAX = 116;
+
+export interface Rect {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+export type PropKind = 'furniture' | 'locker' | 'phone' | 'weapon' | 'pallet';
+
+/**
+ * 门的状态。
+ *
+ * 原作的房间之间是有门的：木门可以撞开（1 AP），电子门锁要先切断对应区域电力，
+ * 或者硬撞。实时版把这些都做成实物——门是挡人、挡视线、会响的东西，
+ * 而不是墙上的一个装饰洞。
+ */
+export type DoorState = 'open' | 'closed' | 'locked' | 'broken';
+
+export interface Door {
+  id: string;
+  /** 门洞在世界里的矩形（含墙厚）。 */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  side: 'n' | 's' | 'e' | 'w';
+  /** 门两侧的房间。 */
+  a: RoomId;
+  b: RoomId;
+  state: DoorState;
+  hp: number;
+  maxHp: number;
+  /** 开合动画：1 = 完全关闭，0 = 完全打开。 */
+  closed: number;
+  /** 电子锁所属回路；普通木门为 null。 */
+  circuit: string | null;
+  /** 门轴在左半还是右半，纯粹为了画出来不一样。 */
+  flip: boolean;
+}
+
+/** 一条配电回路：板上的电闸控制它，毁掉电闸这片的电子锁与照明一起失效。 */
+export interface PowerCircuit {
+  id: string;
+  name: string;
+  room: RoomId;
+  breaker: Rect;
+  broken: boolean;
+  /** 断电后变暗的房间。 */
+  rooms: RoomId[];
+}
+
+export interface Prop extends Rect {
+  id: string;
+  kind: PropKind;
+  name: string;
+  room: RoomId;
+  /** 高家具挡视线；矮家具只挡路。 */
+  tall: boolean;
+  /** 木板可以被杀手砸掉。 */
+  broken: boolean;
+  /** 木板是否已经放下来挡路。没放下之前只是靠墙的备用板，不参与碰撞与寻路。 */
+  down: boolean;
+  hp: number;
+}
+
+export interface WorldRoom {
+  id: RoomId;
+  name: string;
+  desc: string;
+  /** 世界像素矩形，不含墙。 */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  cx: number;
+  cy: number;
+  neighbors: RoomId[];
+}
+
+export interface World {
+  rooms: WorldRoom[];
+  roomById: Map<RoomId, WorldRoom>;
+  walls: Rect[];
+  doors: Door[];
+  circuits: PowerCircuit[];
+  props: Prop[];
+  width: number;
+  height: number;
+  entry: WorldRoom;
+  exit: WorldRoom;
+  /** 出口大门区域，站进去按住 E 撤离。 */
+  gate: Rect;
+}
+
+const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
+
+/** 稳定哈希：同一张图每次生成的家具位置一致。 */
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
+
+/** 某个格子属于哪间房（BSP 保证不重叠，线性查表足够快）。 */
+function roomAtCell(rooms: WorldRoom[], col: number, row: number, unit: number): WorldRoom | null {
+  for (const room of rooms) {
+    const c = Math.round(room.x / unit);
+    const r = Math.round(room.y / unit);
+    if (col >= c && col < c + Math.round(room.w / unit) && row >= r && row < r + Math.round(room.h / unit)) {
+      return room;
+    }
+  }
+  return null;
+}
+
+interface EdgeHit {
+  room: WorldRoom | null;
+  /** 与当前房间共边的长度（格）。 */
+  overlap: number;
+  /** 对方房间在这条共享边上的起点（格）。 */
+  start: number;
+}
+
+function neighborAcross(
+  rooms: WorldRoom[],
+  room: WorldRoom,
+  side: 'n' | 's' | 'e' | 'w',
+  unit: number,
+): EdgeHit {
+  const col = Math.round(room.x / unit);
+  const row = Math.round(room.y / unit);
+  const cols = Math.round(room.w / unit);
+  const rows = Math.round(room.h / unit);
+
+  if (side === 'n' || side === 's') {
+    const probe = side === 'n' ? row - 1 : row + rows;
+    let best: EdgeHit = { room: null, overlap: 0, start: 0 };
+    for (let c = col; c < col + cols; c += 1) {
+      const found = roomAtCell(rooms, c, probe, unit);
+      if (!found) continue;
+      // 计算这一段连续重叠的长度
+      let len = 0;
+      let cursor = c;
+      while (cursor < col + cols && roomAtCell(rooms, cursor, probe, unit) === found) {
+        len += 1;
+        cursor += 1;
+      }
+      if (len > best.overlap) best = { room: found, overlap: len, start: c };
+      c = cursor - 1;
+    }
+    return best;
+  }
+
+  const probe = side === 'w' ? col - 1 : col + cols;
+  let best: EdgeHit = { room: null, overlap: 0, start: 0 };
+  for (let r = row; r < row + rows; r += 1) {
+    const found = roomAtCell(rooms, probe, r, unit);
+    if (!found) continue;
+    let len = 0;
+    let cursor = r;
+    while (cursor < row + rows && roomAtCell(rooms, probe, cursor, unit) === found) {
+      len += 1;
+      cursor += 1;
+    }
+    if (len > best.overlap) best = { room: found, overlap: len, start: r };
+    r = cursor - 1;
+  }
+  return best;
+}
+
+export function buildWorld(): World {
+  const rooms: WorldRoom[] = ROOMS.map((room) => ({
+    id: room.id,
+    name: room.name,
+    desc: room.desc,
+    x: room.cell.left * UNIT,
+    y: room.cell.top * UNIT,
+    w: room.cell.width * UNIT,
+    h: room.cell.height * UNIT,
+    cx: 0,
+    cy: 0,
+    neighbors: [...room.neighbors],
+  }));
+  rooms.forEach((room) => {
+    room.cx = room.x + room.w / 2;
+    room.cy = room.y + room.h / 2;
+  });
+
+  const roomById = new Map(rooms.map((room) => [room.id, room]));
+  const walls: Rect[] = [];
+  const doors: Door[] = [];
+  const doorKeys = new Set<string>();
+  const seen = new Set<string>();
+  const pushWall = (x: number, y: number, w: number, h: number) => {
+    if (w <= 0.5 || h <= 0.5) return;
+    const key = `${Math.round(x)},${Math.round(y)},${Math.round(w)},${Math.round(h)}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    walls.push({ x, y, w, h });
+  };
+
+  /**
+   * 一条边最多开一个门洞：从「与邻居共边的那一段」里取中间 35%（夹在 68–116px），
+   * 剩下的部分补成实墙。共边但不是门邻居的边整段是实墙——所以没有门的墙是走不过去的。
+   */
+  const fillEdge = (room: WorldRoom, side: 'n' | 's' | 'e' | 'w', hit: EdgeHit) => {
+    const horizontal = side === 'n' || side === 's';
+    const lineX = side === 'w' ? room.x : room.x + room.w;
+    const lineY = side === 'n' ? room.y : room.y + room.h;
+    const from = horizontal ? room.x : room.y;
+    const to = horizontal ? room.x + room.w : room.y + room.h;
+
+    const isDoor = Boolean(hit.room && room.neighbors.includes(hit.room.id));
+    if (!isDoor) {
+      if (horizontal) pushWall(from, lineY - WALL / 2, to - from, WALL);
+      else pushWall(lineX - WALL / 2, from, WALL, to - from);
+      return;
+    }
+
+    const overlapPx = hit.overlap * UNIT;
+    const overlapFrom = hit.start * UNIT;
+    const doorPx = clamp(overlapPx * 0.35, DOOR_MIN, DOOR_MAX);
+    const doorFrom = overlapFrom + (overlapPx - doorPx) / 2;
+    const doorTo = doorFrom + doorPx;
+
+    if (horizontal) {
+      pushWall(from, lineY - WALL / 2, doorFrom - from, WALL);
+      pushWall(doorTo, lineY - WALL / 2, to - doorTo, WALL);
+    } else {
+      pushWall(lineX - WALL / 2, from, WALL, doorFrom - from);
+      pushWall(lineX - WALL / 2, doorTo, WALL, to - doorTo);
+    }
+
+    // 门洞同时也是「门」。两边房间看到的几何完全一致，用房间对做去重键。
+    const other = hit.room!;
+    const key = [room.id, other.id].sort().join('|');
+    if (doorKeys.has(key)) return;
+    doorKeys.add(key);
+    const rect: Rect = horizontal
+      ? { x: doorFrom, y: lineY - WALL / 2, w: doorPx, h: WALL }
+      : { x: lineX - WALL / 2, y: doorFrom, w: WALL, h: doorPx };
+    // 开局一半的门是关着的：关着的门挡人、挡视线，推开会响——这正是「听见有人进屋」的来源。
+    const h = hash(`door:${key}`);
+    doors.push({
+      id: `door-${doors.length}`,
+      x: rect.x,
+      y: rect.y,
+      w: rect.w,
+      h: rect.h,
+      side,
+      a: room.id,
+      b: other.id,
+      state: h > 0.55 ? 'closed' : 'open',
+      hp: 2,
+      maxHp: 2,
+      closed: h > 0.55 ? 1 : 0,
+      circuit: null,
+      flip: hash(`flip:${key}`) > 0.5,
+    });
+  };
+
+  for (const room of rooms) {
+    for (const side of ['n', 's', 'e', 'w'] as const) {
+      fillEdge(room, side, neighborAcross(rooms, room, side, UNIT));
+    }
+  }
+
+  /* ------------------------------ 电子门锁与配电 ------------------------------ */
+
+  /**
+   * 并不是每扇木门都上锁：那样地图会变成迷宫。规则是——
+   * 只锁「两边都还有别的路」的门（每侧至少两扇门），并且不超过两扇。
+   * 这样被锁住的人永远绕得出去，锁只改变路线，不会把人关死在里面。
+   */
+  const perRoom = new Map<RoomId, number>();
+  for (const door of doors) {
+    perRoom.set(door.a, (perRoom.get(door.a) ?? 0) + 1);
+    perRoom.set(door.b, (perRoom.get(door.b) ?? 0) + 1);
+  }
+  const candidates = doors
+    .filter(
+      (door) =>
+        (perRoom.get(door.a) ?? 0) >= 2 &&
+        (perRoom.get(door.b) ?? 0) >= 2 &&
+        door.a !== EXIT_ROOM &&
+        door.b !== EXIT_ROOM,
+    )
+    .sort((x, y) => hash(`lock:${x.a}${x.b}`) - hash(`lock:${y.a}${y.b}`));
+
+  const circuits: PowerCircuit[] = [];
+  const lockedPerRoom = new Set<RoomId>();
+  for (const door of candidates.slice(0, 2)) {
+    // 一间房最多锁一扇门：两扇都锁上就真的把人关死在里面了
+    if (lockedPerRoom.has(door.a) || lockedPerRoom.has(door.b)) continue;
+    const roomId = (perRoom.get(door.a) ?? 0) >= (perRoom.get(door.b) ?? 0) ? door.a : door.b;
+    const room = roomById.get(roomId);
+    if (!room) continue;
+    lockedPerRoom.add(door.a);
+    lockedPerRoom.add(door.b);
+    const id = `c${circuits.length}`;
+    door.state = 'locked';
+    door.hp = 3;
+    door.maxHp = 3;
+    door.closed = 1;
+    door.circuit = id;
+    circuits.push({
+      id,
+      name: `${room.name}配电箱`,
+      room: roomId,
+      breaker: {
+        x: room.cx - 13,
+        y: room.y + 9,
+        w: 26,
+        h: 42,
+      },
+      broken: false,
+      rooms: [roomId, door.a === roomId ? door.b : door.a],
+    });
+  }
+
+  /* ------------------------------ 家具与可交互物 ------------------------------ */
+
+  const props: Prop[] = [];
+  let propSeq = 0;
+  const addProp = (p: Omit<Prop, 'id' | 'broken' | 'hp' | 'down'> & { hp?: number }) => {
+    propSeq += 1;
+    props.push({
+      ...p,
+      id: `p${propSeq}`,
+      broken: false,
+      down: false,
+      hp: p.hp ?? (p.kind === 'pallet' ? 2 : 99),
+    });
+  };
+
+  const FURNITURE: Record<string, string[]> = {
+    bedroom: ['床', '床头柜'],
+    nursery: ['婴儿床', '玩具箱'],
+    bathroom: ['浴缸', '洗手台'],
+    study: ['书桌', '书架'],
+    dining: ['长桌', '餐椅'],
+    storage: ['货架', '木箱'],
+    hall: ['长桌', '衣帽架'],
+    corridor: ['边柜'],
+    conservatory: ['花架', '花盆'],
+    kitchen: ['操作台', '冰箱'],
+    basement: ['旧沙发', '煤箱'],
+    laundry: ['洗衣机', '晾衣架'],
+    garage: ['工具台', '油桶'],
+    foyer: ['鞋柜', '衣帽架'],
+    library: ['书架', '矮桌'],
+    wine: ['酒架', '木桶'],
+    guestroom: ['床', '衣柜'],
+    workshop: ['工作台', '铁架'],
+    stairwell: ['工具箱'],
+    chapel: ['长凳', '烛台'],
+    balcony: ['围栏桌'],
+    attic: ['旧箱', '木架'],
+    exit: ['门禁柜'],
+  };
+
+  for (const room of rooms) {
+    const names = FURNITURE[room.id] ?? ['杂物'];
+    // 每间屋子只摆 2 件家具时，房间大得像个空仓库。
+    // 密度提上来之后才有「住过人的屋子」的样子，同时也多了可绕的障碍。
+    const count = room.w * room.h > UNIT * UNIT * 6 ? 5 : 3;
+    for (let i = 0; i < count; i += 1) {
+      const h1 = hash(`${room.id}:f${i}`);
+      const h2 = hash(`${room.id}:g${i}`);
+      const name = names[i % names.length];
+      const wide = 0.5 + h1 * 0.35;
+      const w = clamp(room.w * (0.13 + h2 * 0.1), 26, room.w * 0.34);
+      const h = clamp(room.h * (0.13 + h1 * 0.1) * wide, 22, room.h * 0.34);
+      // 家具靠四角摆，中间留出走道。
+      // 之前是全房间均匀随机，结果每间屋子都像刚搬完家——家具浮在空地上，不像住过人的地方，
+      // 而且四散的大件会把追逐路线切碎。靠角之后，屋子有「墙边一圈、中间空场」的真实格局。
+      let x: number;
+      let y: number;
+      if (i < 4) {
+        const onLeft = i % 2 === 0;
+        const onTop = i < 2;
+        x = onLeft ? room.x + INSET : room.x + room.w - INSET - w;
+        y = onTop ? room.y + INSET : room.y + room.h - INSET - h;
+        // 轻微抖动，免得四个角摆得像图钉
+        x += (h2 - 0.5) * 26;
+        y += (h1 - 0.5) * 26;
+      } else {
+        // 第五件是岛式家具：放在房间中偏一点，给追逐时留一条要绕的路
+        x = room.cx - w / 2 + (h2 - 0.5) * room.w * 0.16;
+        y = room.cy - h / 2 + (h1 - 0.5) * room.h * 0.16;
+      }
+      x = clamp(x, room.x + 8, room.x + room.w - w - 8);
+      y = clamp(y, room.y + 8, room.y + room.h - h - 8);
+      addProp({
+        x,
+        y,
+        w,
+        h,
+        kind: 'furniture',
+        name,
+        room: room.id,
+        tall: h2 > 0.45,
+      });
+    }
+  }
+
+  for (const room of rooms) {
+    const put = (kind: PropKind, name: string, tall: boolean, seed: string) => {
+      const h1 = hash(`${room.id}:${seed}:x`);
+      const h2 = hash(`${room.id}:${seed}:y`);
+      const size = kind === 'locker' ? 34 : 30;
+      const x = room.x + INSET + h1 * Math.max(0, room.w - INSET * 2 - size);
+      const y = room.y + INSET + h2 * Math.max(0, room.h - INSET * 2 - size);
+      addProp({ x, y, w: size, h: size, kind, name, room: room.id, tall });
+      return { x, y, w: size, h: size };
+    };
+
+    if (CABINET_ROOMS.includes(room.id)) put('locker', '衣柜', true, 'locker');
+    if (PHONE_ROOMS.includes(room.id)) put('phone', '电话', false, 'phone');
+    if (WEAPON_ROOMS.includes(room.id)) put('weapon', '武器架', false, 'weapon');
+    if (OBSTACLE_ROOMS.includes(room.id)) {
+      // 木板放在房间中心偏一点，被追的人会绕过来放下它。
+      addProp({
+        x: room.cx - 46,
+        y: room.cy - 9,
+        w: 92,
+        h: 18,
+        kind: 'pallet',
+        name: '木板',
+        room: room.id,
+        tall: false,
+      });
+    }
+  }
+
+  const exit = roomById.get(EXIT_ROOM) ?? rooms[0];
+  const entry = roomById.get(ENTRY_ROOM) ?? rooms[0];
+  const gate: Rect = {
+    x: exit.x + exit.w / 2 - 52,
+    y: exit.y + exit.h / 2 - 30,
+    w: 104,
+    h: 60,
+  };
+
+  const width = Math.max(...rooms.map((r) => r.x + r.w));
+  const height = Math.max(...rooms.map((r) => r.y + r.h));
+
+  return { rooms, roomById, walls, doors, circuits, props, width, height, entry, exit, gate };
+}
+
+/* ---------------------------------- 碰撞 ---------------------------------- */
+
+export function circleHitsRect(x: number, y: number, r: number, rect: Rect): boolean {
+  const cx = clamp(x, rect.x, rect.x + rect.w);
+  const cy = clamp(y, rect.y, rect.y + rect.h);
+  const dx = x - cx;
+  const dy = y - cy;
+  return dx * dx + dy * dy < r * r;
+}
+
+export function pointInRect(x: number, y: number, rect: Rect): boolean {
+  return x > rect.x && x < rect.x + rect.w && y > rect.y && y < rect.y + rect.h;
+}
+
+/** 实体是否被挡：墙永远挡，门看状态，家具按是否可破坏决定。 */
+export type BlockMode = 'body' | 'sight' | 'nav';
+
+/** 关着的门当一块比墙略厚的板，免得身体从门缝里挤过去。 */
+export function doorSlab(door: Door): Rect {
+  const pad = 7;
+  if (door.side === 'n' || door.side === 's') {
+    return { x: door.x, y: door.y - pad, w: door.w, h: door.h + pad * 2 };
+  }
+  return { x: door.x - pad, y: door.y, w: door.w + pad * 2, h: door.h };
+}
+
+/**
+ * 门在这一层语义下是否挡路。
+ *
+ * `nav` 是给寻路用的：关着的木门能推开，所以算通；只有电子锁才是真障碍。
+ * 其余两层按实物判断。
+ */
+export function doorBlocks(door: Door, mode: BlockMode): boolean {
+  if (door.state === 'broken' || door.state === 'open') return false;
+  if (mode === 'nav') return door.state === 'locked';
+  return true;
+}
+
+export function blockedAt(world: World, x: number, y: number, r: number, mode: BlockMode = 'body'): boolean {
+  for (const wall of world.walls) {
+    if (circleHitsRect(x, y, r, wall)) return true;
+  }
+  for (const door of world.doors) {
+    if (doorBlocks(door, mode) && circleHitsRect(x, y, r, doorSlab(door))) return true;
+  }
+  for (const prop of world.props) {
+    if (prop.broken) continue;
+    // 还没放下的木板只是靠墙的一块料，谁都能从上面走过去
+    if (prop.kind === 'pallet' && !prop.down) continue;
+    if (mode === 'sight' && !prop.tall) continue;
+    if (circleHitsRect(x, y, r, prop)) return true;
+  }
+  return false;
+}
+
+/**
+ * 射线与矩形的交点距离；没打中返回 Infinity。起点在矩形内视为打不中。
+ *
+ * `far = true` 时返回「穿出矩形的距离」而不是「进入的距离」——墙和门是实体，
+ * 光要照到它们的面上，而不是停在迎面那条看不见的线上。墙有厚度，停在背面
+ * 也不会漏到隔壁房间。
+ */
+function rayRect(
+  ox: number,
+  oy: number,
+  dx: number,
+  dy: number,
+  rect: Rect,
+  maxT: number,
+  far = false,
+): number {
+  let t0 = 0;
+  let t1 = maxT;
+  if (Math.abs(dx) < 1e-9) {
+    if (ox < rect.x || ox > rect.x + rect.w) return Infinity;
+  } else {
+    const inv = 1 / dx;
+    let ta = (rect.x - ox) * inv;
+    let tb = (rect.x + rect.w - ox) * inv;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return Infinity;
+  }
+  if (Math.abs(dy) < 1e-9) {
+    if (oy < rect.y || oy > rect.y + rect.h) return Infinity;
+  } else {
+    const inv = 1 / dy;
+    let ta = (rect.y - oy) * inv;
+    let tb = (rect.y + rect.h - oy) * inv;
+    if (ta > tb) [ta, tb] = [tb, ta];
+    t0 = Math.max(t0, ta);
+    t1 = Math.min(t1, tb);
+    if (t0 > t1) return Infinity;
+  }
+  if (t0 <= 0.5) return Infinity;
+  return far ? t1 : t0;
+}
+
+/**
+ * 朝某个方向最远能看/走多远。
+ *
+ * 视野锥就是这样求出来的：以玩家为原点打一圈射线，每根被墙、关着的门或高家具
+ * 截断，端点连起来就是真正可见的区域。这样「站在走廊里能看见隔壁房间」的
+ * 穿墙视野自然消失，而不是靠房间矩形硬裁。
+ */
+export function castRay(world: World, ox: number, oy: number, angle: number, maxDist: number): number {
+  const dx = Math.cos(angle);
+  const dy = Math.sin(angle);
+  let best = maxDist;
+  for (const wall of world.walls) {
+    const t = rayRect(ox, oy, dx, dy, wall, best, true);
+    if (t < best) best = t;
+  }
+  for (const door of world.doors) {
+    if (!doorBlocks(door, 'sight')) continue;
+    const t = rayRect(ox, oy, dx, dy, doorSlab(door), best, true);
+    if (t < best) best = t;
+  }
+  for (const prop of world.props) {
+    if (prop.broken || !prop.tall) continue;
+    const t = rayRect(ox, oy, dx, dy, prop, best, true);
+    if (t < best) best = t;
+  }
+  return best;
+}
+
+/** 离某点最近的门（带朝向判定，避免隔着墙开关门）。 */
+export function nearestDoor(world: World, x: number, y: number, maxDist = 62): Door | null {
+  let best: Door | null = null;
+  let bestDist = maxDist;
+  for (const door of world.doors) {
+    const cx = door.x + door.w / 2;
+    const cy = door.y + door.h / 2;
+    const d = Math.hypot(cx - x, cy - y);
+    if (d < bestDist) {
+      bestDist = d;
+      best = door;
+    }
+  }
+  return best;
+}
+
+/** 分步移动，撞墙时沿表面滑动——不然贴墙走会一直卡住。 */
+export function moveBody(
+  world: World,
+  body: { x: number; y: number; r: number },
+  dx: number,
+  dy: number,
+): { moved: number } {
+  const length = Math.hypot(dx, dy);
+  if (length < 0.0001) return { moved: 0 };
+  const steps = Math.max(1, Math.ceil(length / 4));
+  const sx = dx / steps;
+  const sy = dy / steps;
+  let moved = 0;
+  for (let i = 0; i < steps; i += 1) {
+    if (!blockedAt(world, body.x + sx, body.y + sy, body.r)) {
+      body.x += sx;
+      body.y += sy;
+      moved += Math.hypot(sx, sy);
+      continue;
+    }
+    let slid = false;
+    if (Math.abs(sx) > 0.0001 && !blockedAt(world, body.x + sx, body.y, body.r)) {
+      body.x += sx;
+      moved += Math.abs(sx);
+      slid = true;
+    }
+    if (Math.abs(sy) > 0.0001 && !blockedAt(world, body.x, body.y + sy, body.r)) {
+      body.y += sy;
+      moved += Math.abs(sy);
+      slid = true;
+    }
+    if (!slid) break;
+  }
+  return { moved };
+}
+
+/** 视线是否被墙、关着的门或高家具挡住。 */
+export function sightBlocked(world: World, ax: number, ay: number, bx: number, by: number): boolean {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const dist = Math.hypot(dx, dy);
+  const steps = Math.ceil(dist / 9);
+  for (let i = 1; i < steps; i += 1) {
+    const t = i / steps;
+    const x = ax + dx * t;
+    const y = ay + dy * t;
+    for (const wall of world.walls) {
+      if (pointInRect(x, y, wall)) return true;
+    }
+    for (const door of world.doors) {
+      if (!doorBlocks(door, 'sight')) continue;
+      if (pointInRect(x, y, doorSlab(door))) return true;
+    }
+    for (const prop of world.props) {
+      if (prop.broken || !prop.tall) continue;
+      if (pointInRect(x, y, prop)) return true;
+    }
+  }
+  return false;
+}
+
+export function roomAtPoint(world: World, x: number, y: number): WorldRoom | null {
+  for (const room of world.rooms) {
+    if (x >= room.x && x <= room.x + room.w && y >= room.y && y <= room.y + room.h) return room;
+  }
+  return null;
+}
+
+export const angleDiff = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+export const distOf = (ax: number, ay: number, bx: number, by: number) => Math.hypot(ax - bx, ay - by);

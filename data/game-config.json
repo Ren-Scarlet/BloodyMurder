@@ -1,0 +1,23 @@
+{
+  "cards": {
+    "thanatophobia": {
+      "name": "死亡恐惧",
+      "type": "skill",
+      "flavor": "尸体也在数着数。",
+      "precheck": null,
+      "cost": 2,
+      "desc": "快速，每有一个受伤、倒地或已死亡的人类，全场恐惧 +3。",
+      "noAction": true,
+      "ops": [
+        {
+          "op": "fearWave",
+          "amount": 6
+        }
+      ]
+    }
+  },
+  "powers": {},
+  "customCards": [],
+  "deletedCards": [],
+  "addons": {}
+}

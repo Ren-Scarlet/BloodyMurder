@@ -1,0 +1,80 @@
+name: Build isolated NPC lab preview
+
+on:
+  push:
+    branches: [feature/survivor-archetypes]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: npc-lab-preview-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout production source
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: production
+
+      - name: Checkout NPC lab source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/survivor-archetypes
+          path: npc-lab
+
+      - name: Stage special-execution audio from production library
+        run: |
+          mkdir -p npc-lab/public/assets/audio
+          cp production/public/assets/audio/点击地图中执行特殊数据的音效.ogg npc-lab/public/assets/audio/
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            production/package-lock.json
+            npc-lab/package-lock.json
+
+      - name: Validate and build production source
+        run: |
+          npm ci --prefix production
+          npm run check --prefix production
+          npm run build --prefix production
+
+      - name: Validate and build NPC lab
+        run: |
+          npm ci --prefix npc-lab
+          npm run check --prefix npc-lab
+          npm run build --prefix npc-lab
+
+      - name: Assemble production site with isolated NPC lab
+        run: |
+          mkdir -p dist/npc-lab-preview
+          cp -a production/dist/. dist/
+          cp -a npc-lab/dist/. dist/npc-lab-preview/
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

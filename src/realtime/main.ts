@@ -1,0 +1,596 @@
+import './realtime.css';
+import { buildLayout } from '../game/rooms';
+import { HUNTING_GROUNDS } from '../game/maps';
+import { loadSave, writeSave } from '../game/save';
+import { isMuted, playSfx, toggleMute, unlockAudio } from '../ui/audio';
+import { killerConfigs, createSim } from './entities';
+import { cardImage } from '../game/assetMap';
+import { artSrc, preloadArt } from './art';
+import { buildWorld, type World } from './world';
+import { buildNav, type NavGrid } from './nav';
+import { Renderer } from './render';
+import { emptyInput, step, type InputState } from './sim';
+import { abilitiesFor, type RealtimeAbility } from './abilities';
+import type { KillerConfig, Sim } from './types';
+import {
+  createSoundDirector,
+  playMenuMusic,
+  startHuntMusic,
+  stopMusic,
+  updateSound,
+  type SoundDirector,
+} from './sound';
+
+/**
+ * 实时猎杀模式入口。
+ *
+ * 大厅 → 选杀手 / 选地图 / 配四张牌 → 进入猎场。
+ * 操作是参考实现那一套：WASD 走、鼠标转向、Shift 冲刺、Ctrl 蹲、左键挥刀、
+ * F 力量、Q 大招、E 互动、1–4 出牌。
+ */
+
+type Screen = 'menu' | 'play' | 'result';
+
+interface AppState {
+  screen: Screen;
+  killer: KillerConfig;
+  groundIndex: number;
+  deck: string[];
+  sim: Sim | null;
+  world: World | null;
+  grid: NavGrid | null;
+  abilities: RealtimeAbility[];
+  input: InputState;
+  renderer: Renderer;
+  sound: SoundDirector;
+  lastTime: number;
+  credits: number;
+  wins: number;
+  paused: boolean;
+}
+
+const KILLERS = killerConfigs();
+
+const app = document.getElementById('rt-app');
+if (!app) throw new Error('缺少 #rt-app 容器');
+
+app.innerHTML = `
+  <canvas id="rt-canvas"></canvas>
+
+  <div id="hud" class="rt-hud" hidden>
+    <div class="rt-topbar">
+      <div class="rt-hud-killer">
+        <i class="rt-hud-face" id="hud-killer-face"></i>
+        <div class="rt-hud-killer-copy">
+          <b id="hud-killer">杀手</b>
+          <span id="hud-killer-title">称号</span>
+          <em id="hud-contract">契约</em>
+        </div>
+      </div>
+
+      <div class="rt-hud-center">
+        <div class="rt-threat">
+          <span id="hud-detect">未被发现</span>
+          <b><i id="hud-alarm">0</i><small>/100 警报</small></b>
+        </div>
+        <div class="rt-alarmbar"><i id="hud-alarm-bar"></i></div>
+        <div class="rt-objective"><span id="hud-progress">0 / 0</span><span id="hud-clock">00:00</span><em id="hud-stance">正常</em></div>
+      </div>
+
+      <div class="rt-hud-roster">
+        <div class="rt-roster-head"><span id="hud-alive-count">6</span> 人仍在屋里</div>
+        <div class="rt-roster-list" id="hud-alive"></div>
+        <button class="rt-mute" id="hud-mute" title="开关音效与背景音乐">音效 开</button>
+      </div>
+    </div>
+
+    <div class="rt-feed" id="hud-feed"></div>
+
+    <div class="rt-bottom">
+      <div class="rt-meters">
+        <div class="rt-meter"><b id="hud-blood">0</b><small>本局血点</small></div>
+        <div class="rt-meter"><b id="hud-kills">0</b><small>击杀</small></div>
+        <div class="rt-meter"><b id="hud-escaped">0</b><small>逃离</small></div>
+        <div class="rt-stamina"><i id="hud-stamina-bar"></i><small>体力</small></div>
+      </div>
+
+      <div class="rt-skills">
+        <div class="rt-skill" id="hud-power">
+          <b>F</b>
+          <span id="hud-power-name">力量</span>
+          <em id="hud-power-state">就绪</em>
+          <i class="rt-skill-cd" id="hud-power-cd"></i>
+        </div>
+        <div class="rt-skill ult" id="hud-ult">
+          <b>Q</b>
+          <span id="hud-ult-name">大招</span>
+          <em id="hud-ult-state">就绪</em>
+          <i class="rt-skill-cd" id="hud-ult-cd"></i>
+        </div>
+        <div class="rt-slots" id="hud-slots"></div>
+      </div>
+
+      <div class="rt-keys">WASD 移动 · 鼠标转向 · 左键 挥刀/劈门 · Shift 冲刺 · Ctrl 蹲伏 · F 力量 · Q 大招 · E 互动 · 1–4 出牌 · R 重开</div>
+    </div>
+
+    <div class="rt-interact" id="hud-interact" hidden></div>
+    <div class="rt-toast" id="hud-toast"></div>
+    <div class="rt-channel" id="hud-channel" hidden><i></i><span>处决中</span></div>
+    <div class="rt-crosshair" id="hud-crosshair"></div>
+  </div>
+
+  <div id="menu" class="rt-overlay">
+    <div class="rt-menu">
+      <header>
+        <h1>暗夜杀机 <span>· 实时猎杀</span></h1>
+        <p>你只有一圈视野。听声音，跟着血走，在他们跑出去之前结束这一切。</p>
+      </header>
+
+      <section>
+        <h2>选择杀手</h2>
+        <div class="rt-killer-grid" id="killer-grid"></div>
+      </section>
+
+      <section>
+        <h2>选择猎场</h2>
+        <div class="rt-map-grid" id="map-grid"></div>
+      </section>
+
+      <section>
+        <h2>携带卡牌 <small>卡牌在实时里是冷却技能，按 1–4 使用</small></h2>
+        <div class="rt-deck" id="deck-grid"></div>
+      </section>
+
+      <footer>
+        <div class="rt-blood">血点 <b id="menu-credits">0</b></div>
+        <button id="start-btn" class="rt-primary">进入猎场</button>
+      </footer>
+    </div>
+  </div>
+
+  <div id="result" class="rt-overlay rt-result" hidden>
+    <div class="rt-menu rt-narrow">
+      <h1 id="result-title">任务完成</h1>
+      <p id="result-text"></p>
+      <ul id="result-stats"></ul>
+      <footer>
+        <button id="again-btn" class="rt-primary">再来一局</button>
+        <button id="menu-btn" class="rt-ghost">返回大厅</button>
+      </footer>
+    </div>
+  </div>
+`;
+
+const $ = <T extends HTMLElement>(id: string): T => {
+  const el = document.getElementById(id);
+  if (!el) throw new Error(`缺少元素 #${id}`);
+  return el as T;
+};
+
+const canvas = $<HTMLCanvasElement>('rt-canvas');
+const save = loadSave();
+
+const state: AppState = {
+  screen: 'menu',
+  killer: KILLERS[0],
+  groundIndex: 0,
+  deck: (save.deck ?? []).slice(0, 8),
+  sim: null,
+  world: null,
+  grid: null,
+  abilities: [],
+  input: emptyInput(),
+  renderer: new Renderer(canvas),
+  sound: createSoundDirector(),
+  lastTime: performance.now(),
+  credits: save.credits ?? 0,
+  wins: save.wins ?? 0,
+  paused: false,
+};
+
+// 调试钩子：仅用于本地冒烟测试读状态，不参与游戏逻辑。
+(window as unknown as { __rt: AppState }).__rt = state;
+
+/* ------------------------------- 大厅渲染 ------------------------------- */
+
+function renderMenu() {
+  $('menu-credits').textContent = String(Math.round(state.credits));
+
+  // 菜单也要用真美术：杀手立绘、猎场缩略图、卡牌图标。
+  // 只有文字的卡片和游戏里的实景完全是两个世界，进来第一眼就不像同一个游戏。
+  const killerGrid = $('killer-grid');
+  killerGrid.innerHTML = KILLERS.map(
+    (k, i) => `
+    <button class="rt-card rt-killer ${k.name === state.killer.name ? 'is-on' : ''}" data-killer="${i}">
+      <i class="rt-killer-art" style="background-image:url('${artSrc(k.portrait)}')"></i>
+      <span class="rt-killer-body">
+        <b>${k.name}</b>
+        <span>${k.title}</span>
+        <em>${k.powerName}</em>
+      </span>
+    </button>`,
+  ).join('');
+
+  const mapGrid = $('map-grid');
+  mapGrid.innerHTML = HUNTING_GROUNDS.map(
+    (g, i) => `
+    <button class="rt-card rt-map ${i === state.groundIndex ? 'is-on' : ''}" data-map="${i}">
+      <i class="rt-map-art" style="background-image:url('${artSrc(`assets/maps/${g.file}`)}')"></i>
+      <span class="rt-map-body">
+        <b>${g.name}</b>
+        <span>${g.ruleName}</span>
+      </span>
+    </button>`,
+  ).join('');
+
+  const pool = [...new Set(state.deck)];
+  const deckGrid = $('deck-grid');
+  deckGrid.innerHTML = pool
+    .slice(0, 12)
+    .map(
+      (id) => {
+        const icon = cardImage(id);
+        return `<button class="rt-chip ${state.deck.indexOf(id) < 4 ? 'is-on' : ''}" data-card="${id}">
+        ${icon ? `<img src="${artSrc(icon)}" alt="" onerror="this.remove()">` : ''}${cardName(id)}
+      </button>`;
+      },
+    )
+    .join('');
+}
+
+function cardName(id: string): string {
+  const map: Record<string, string> = {};
+  for (const ability of abilitiesFor([id])) map[id] = ability.name;
+  return map[id] ?? id;
+}
+
+app.addEventListener('click', (event) => {
+  const target = event.target as HTMLElement;
+  const killerBtn = target.closest<HTMLElement>('[data-killer]');
+  if (killerBtn) {
+    state.killer = KILLERS[Number(killerBtn.dataset.killer)];
+    playSfx('killerPick');
+    renderMenu();
+    return;
+  }
+  const mapBtn = target.closest<HTMLElement>('[data-map]');
+  if (mapBtn) {
+    state.groundIndex = Number(mapBtn.dataset.map);
+    playSfx('click');
+    renderMenu();
+    return;
+  }
+  const cardBtn = target.closest<HTMLElement>('[data-card]');
+  if (cardBtn) {
+    const id = cardBtn.dataset.card!;
+    const at = state.deck.indexOf(id);
+    if (at >= 0 && at < 4) state.deck.splice(at, 1);
+    else if (at >= 0) {
+      state.deck.splice(at, 1);
+      state.deck.unshift(id);
+    } else {
+      state.deck.unshift(id);
+    }
+    playSfx('click');
+    renderMenu();
+  }
+});
+
+/* ------------------------------- 开局 ------------------------------- */
+
+function startGame() {
+  const ground = HUNTING_GROUNDS[state.groundIndex];
+  buildLayout(ground.layoutStyle, ground.id);
+  const world = buildWorld();
+  const grid = buildNav(world);
+  const sim = createSim(world, state.killer);
+  const deck = (state.deck.length ? state.deck : ['unbreakable', 'hell', 'relentless', 'dark_eyes']).slice(0, 4);
+
+  // 立绘先预热：不然进对局的头半秒全是占位圆，像没加载完
+  preloadArt([sim.killer.portrait, ...sim.survivors.map((s) => s.portrait)]);
+
+  state.world = world;
+  state.grid = grid;
+  state.sim = sim;
+  state.abilities = abilitiesFor(deck);
+  state.input = emptyInput();
+  state.screen = 'play';
+
+  $('menu').hidden = true;
+  $('result').hidden = true;
+  $('hud').hidden = false;
+  state.renderer.resetMemory();
+  state.renderer.snapCamera(sim);
+
+  $('hud-contract').textContent = sim.contract.label;
+  $('hud-killer').textContent = sim.killer.name;
+  // 有些杀手的称号本来就叫「捕兽夹 / 夜幕」，和力量名一模一样，别拼两遍
+  $('hud-killer-title').textContent = sim.killer.title === sim.killer.powerName
+    ? `${sim.killer.title} · ${sim.killer.school === 'supernatural' ? '超自然系' : '实体系'}`
+    : `${sim.killer.title} · ${sim.killer.powerName}`;
+  const face = $('hud-killer-face');
+  face.style.backgroundImage = `url('${artSrc(sim.killer.portrait)}')`;
+  $('hud-power-name').textContent = sim.killer.powerName;
+  $('hud-ult-name').textContent = sim.killer.ultName;
+  $('hud-slots').innerHTML = state.abilities
+    .map(
+      (a, i) => `<div class="rt-slot" data-slot="${i}" title="${a.name}：${a.desc}">
+        <b>${i + 1}</b><span>${a.name}</span><i class="rt-cd"></i>
+      </div>`,
+    )
+    .join('');
+  $('hud-alive').innerHTML = sim.survivors
+    .map(
+      (s) => `<div class="rt-face" data-sid="${s.id}" title="${s.name}">
+        <img src="${s.portrait}" alt="" onerror="this.style.display='none'">
+      </div>`,
+    )
+    .join('');
+  $('hud-feed').innerHTML = '';
+  $('hud-mute').textContent = isMuted() ? '音效 关' : '音效 开';
+
+  unlockAudio();
+  state.sound = createSoundDirector();
+  startHuntMusic(sim, state.sound);
+  playSfx('enterMap');
+}
+
+function endGame(won: boolean) {
+  const sim = state.sim;
+  if (!sim) return;
+  $('result').hidden = false;
+  $('result-title').textContent = won ? '猎杀完成' : '任务失败';
+  $('result-text').textContent = won
+    ? '你走出那扇门时，屋子里已经安静了。'
+    : sim.loseReason || '太多人跑掉了，剩下的夜晚不再属于你。';
+  // 先把血点写进存档，再渲染结算——否则「血浆总量」显示的是上一局的数字。
+  const next = loadSave();
+  next.credits = Math.round((next.credits ?? 0) + sim.bloodPoints);
+  if (won) next.wins = (next.wins ?? 0) + 1;
+  writeSave(next);
+  state.credits = next.credits;
+
+  $('result-stats').innerHTML = `
+    <li>血点 <b>+${Math.round(sim.bloodPoints)}</b></li>
+    <li>击杀 <b>${sim.kills}</b> · 处决 <b>${sim.executions}</b></li>
+    <li>逃离 <b>${sim.escaped}</b> · 用时 <b>${Math.round(sim.time)}s</b></li>
+    <li>血浆总量 <b>${Math.round(state.credits)}</b></li>
+  `;
+  state.screen = 'result';
+  state.paused = true;
+  stopMusic();
+  playSfx(won ? 'win' : 'lose');
+}
+
+$<HTMLButtonElement>('start-btn').addEventListener('click', startGame);
+$<HTMLButtonElement>('again-btn').addEventListener('click', () => {
+  $('result').hidden = true;
+  state.paused = false;
+  startGame();
+});
+$<HTMLButtonElement>('menu-btn').addEventListener('click', () => {
+  $('result').hidden = true;
+  $('hud').hidden = true;
+  $('menu').hidden = false;
+  state.screen = 'menu';
+  state.paused = false;
+  state.sim = null;
+  playMenuMusic();
+  renderMenu();
+});
+
+$<HTMLButtonElement>('hud-mute').addEventListener('click', () => {
+  const muted = toggleMute();
+  $('hud-mute').textContent = muted ? '音效 关' : '音效 开';
+  if (!muted) playSfx('click');
+});
+
+// 浏览器要求先有一次用户交互才允许播放声音；第一次点哪儿都算。
+window.addEventListener('pointerdown', () => unlockAudio(), { once: true });
+
+/* ------------------------------- 输入 ------------------------------- */
+
+const keys = new Set<string>();
+const pressed = new Set<string>();
+let mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
+let attackPressed = false;
+
+window.addEventListener('keydown', (event) => {
+  const key = event.key.toLowerCase();
+  if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
+  if (state.screen === 'play' && ['w', 'a', 's', 'd'].includes(key)) event.preventDefault();
+  if (!keys.has(key)) pressed.add(key);
+  keys.add(key);
+  if (key === 'r' && state.screen === 'play') {
+    state.paused = false;
+    $('result').hidden = true;
+    startGame();
+  }
+});
+
+window.addEventListener('keyup', (event) => {
+  keys.delete(event.key.toLowerCase());
+});
+
+window.addEventListener('blur', () => {
+  keys.clear();
+  pressed.clear();
+});
+
+canvas.addEventListener('mousemove', (event) => {
+  mouse = { x: event.clientX, y: event.clientY };
+  const cross = document.getElementById('hud-crosshair');
+  if (cross) cross.style.transform = `translate(${mouse.x}px, ${mouse.y}px)`;
+});
+
+canvas.addEventListener('mousedown', (event) => {
+  if (event.button === 0) attackPressed = true;
+  mouse = { x: event.clientX, y: event.clientY };
+});
+canvas.addEventListener('contextmenu', (event) => event.preventDefault());
+
+function readInput(): InputState {
+  const input = state.input;
+  const aim = state.renderer.toWorld(mouse.x, mouse.y);
+  input.up = keys.has('w') || keys.has('arrowup');
+  input.down = keys.has('s') || keys.has('arrowdown');
+  input.left = keys.has('a') || keys.has('arrowleft');
+  input.right = keys.has('d') || keys.has('arrowright');
+  input.sprint = keys.has('shift');
+  input.crouch = keys.has('control');
+  input.aimX = aim.x;
+  input.aimY = aim.y;
+  input.attack = attackPressed;
+  input.power = pressed.has('f');
+  input.powerHeld = keys.has('f');
+  input.ult = pressed.has('q');
+  input.interact = pressed.has('e');
+  input.cards = [
+    pressed.has('1'),
+    pressed.has('2'),
+    pressed.has('3'),
+    pressed.has('4'),
+  ];
+  attackPressed = false;
+  pressed.clear();
+  return input;
+}
+
+/* ------------------------------- 主循环 ------------------------------- */
+
+function updateHud(sim: Sim) {
+  $('hud-progress').textContent = `契约 ${Math.min(sim.contract.progress, sim.contract.target)} / ${sim.contract.target}`;
+  const alarmBar = $('hud-alarm-bar');
+  alarmBar.style.width = `${Math.round(sim.alarm)}%`;
+  alarmBar.style.background = sim.alarm > 60 ? '#c2453c' : '#b08a52';
+  $('hud-alarm').textContent = String(Math.round(sim.alarm));
+
+  $('hud-detect').textContent = sim.detected ? '有人看见你了' : '未被发现';
+  $('hud-detect').style.color = sim.detected ? '#e0755c' : '#cfd6cd';
+  $('hud-stance').textContent = sim.player.executeTimer > 0
+    ? '处决中'
+    : sim.player.crouching
+      ? '蹲伏'
+      : sim.player.sprinting
+        ? '冲刺'
+        : sim.player.stealth
+          ? '潜行'
+          : sim.player.moving
+            ? '行走'
+            : '静止';
+  $('hud-stamina-bar').style.width = `${Math.round(sim.player.stamina)}%`;
+
+  $('hud-blood').textContent = String(Math.round(sim.bloodPoints));
+  $('hud-kills').textContent = String(sim.kills);
+  $('hud-escaped').textContent = String(sim.escaped);
+  const alive = sim.survivors.filter((s) => s.health !== 'dead').length;
+  $('hud-alive-count').textContent = String(alive);
+
+  const powerState = $('hud-power-state');
+  const powerBox = $('hud-power');
+  if (sim.killer.powerId === 'myers_stalk') {
+    powerState.textContent = `恶意 ${Math.round(sim.player.stalkMeter)}%`;
+    powerBox.classList.toggle('is-cool', false);
+    powerBox.classList.toggle('is-ready', sim.player.stalkMeter >= 100);
+  } else if (sim.killer.powerId === 'trapper_trap' || sim.killer.powerId === 'huntress_axe') {
+    powerState.textContent = sim.powerCooldown > 0 ? `${sim.powerCooldown.toFixed(1)}s` : `就绪 · 剩 ${sim.player.powerCharges}`;
+    powerBox.classList.toggle('is-cool', sim.powerCooldown > 0 || sim.player.powerCharges <= 0);
+  } else {
+    powerState.textContent = sim.powerCooldown > 0 ? `${sim.powerCooldown.toFixed(1)}s` : '就绪';
+    powerBox.classList.toggle('is-cool', sim.powerCooldown > 0);
+  }
+  powerBox.classList.toggle('is-on', sim.player.stealth || sim.player.ultTimer > 0);
+  $('hud-power-cd').style.height = `${Math.min(100, (sim.powerCooldown / Math.max(0.01, sim.powerCooldownMax)) * 100)}%`;
+  $('hud-ult-state').textContent = sim.ultCooldown > 0 ? `${Math.ceil(sim.ultCooldown)}s` : '就绪';
+  $('hud-ult').classList.toggle('is-cool', sim.ultCooldown > 0);
+  $('hud-ult-cd').style.height = `${Math.min(100, (sim.ultCooldown / Math.max(0.01, sim.ultCooldownMax)) * 100)}%`;
+
+  const mins = Math.floor(sim.time / 60);
+  const secs = Math.floor(sim.time % 60);
+  $('hud-clock').textContent = `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+
+  const slots = document.querySelectorAll<HTMLElement>('.rt-slot');
+  slots.forEach((slot, i) => {
+    const cd = sim.cardCooldowns[i] ?? 0;
+    const fill = slot.querySelector<HTMLElement>('.rt-cd');
+    if (fill) fill.style.height = `${Math.min(100, (cd / Math.max(1, state.abilities[i].cooldown)) * 100)}%`;
+    slot.classList.toggle('is-ready', cd <= 0);
+  });
+
+  document.querySelectorAll<HTMLElement>('.rt-face').forEach((face) => {
+    const s = sim.survivors.find((item) => item.id === face.dataset.sid);
+    if (!s) return;
+    face.classList.toggle('is-dead', s.health === 'dead');
+    face.classList.toggle('is-down', s.health === 'downed');
+    face.classList.toggle('is-hurt', s.health === 'injured');
+    face.classList.toggle('is-mad', s.state === 'flee' && s.health !== 'dead');
+    const near = Math.hypot(s.x - sim.player.x, s.y - sim.player.y) < 520 && s.health !== 'dead';
+    face.classList.toggle('is-near', near);
+  });
+
+  const hint = $('hud-interact');
+  if (sim.interactHint) {
+    hint.hidden = false;
+    hint.textContent = sim.interactHint;
+  } else if (sim.exitOpen) {
+    hint.hidden = false;
+    hint.textContent = '出口已经打开 · 去大门撤离';
+  } else {
+    hint.hidden = true;
+  }
+
+  const feed = $('hud-feed');
+  feed.innerHTML = sim.feed
+    .map((line) => `<div class="rt-feed-line ${line.kind}" style="opacity:${Math.min(1, line.life / 2.5)}">${line.text}</div>`)
+    .join('');
+
+  const toast = $('hud-toast');
+  if (sim.toastTimer > 0) {
+    toast.textContent = sim.toast;
+    toast.style.opacity = '1';
+  } else {
+    toast.style.opacity = '0';
+  }
+
+  const channel = $('hud-channel');
+  if (sim.player.executeTimer > 0) {
+    channel.hidden = false;
+    const bar = channel.querySelector('i');
+    if (bar) bar.style.width = `${Math.round((1 - sim.player.executeTimer / 2.3) * 100)}%`;
+  } else {
+    channel.hidden = true;
+  }
+}
+
+function frame(now: number) {
+  const dt = Math.min((now - state.lastTime) / 1000, 0.05);
+  state.lastTime = now;
+
+  if (state.screen === 'play' && state.sim && state.grid && !state.paused) {
+    // 电闸被砸开后电子锁失效，寻路网格要跟着重算
+    if (state.sim.navDirty) {
+      state.grid = buildNav(state.sim.world);
+      state.sim.navDirty = false;
+    }
+    const input = readInput();
+    step(state.sim, state.grid, input, state.abilities, dt);
+    updateSound(state.sim, state.sound, dt);
+    state.renderer.follow(state.sim, dt);
+    state.renderer.draw(state.sim);
+    updateHud(state.sim);
+    if (state.sim.status !== 'playing' && state.sim.resultShown > 0.6) {
+      endGame(state.sim.status === 'won');
+    }
+  }
+
+  requestAnimationFrame(frame);
+}
+
+window.addEventListener('resize', () => {
+  state.renderer.resize();
+});
+
+state.renderer.resize();
+renderMenu();
+playMenuMusic();
+requestAnimationFrame(frame);

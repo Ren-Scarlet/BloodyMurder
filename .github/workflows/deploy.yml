@@ -1,0 +1,115 @@
+# 2026-12-01：预览分支语法修复后重新执行全站校验与 Pages 部署。
+# 正式站、整合测试版与独立手机预览共用 Pages 部署。
+# 根目录始终来自 main；/preview/ 固定来自 test/integrated-preview；
+# 每次更新本部署配置都会重新检查并发布整合测试分支的最新内容。
+# 2026-12-01：修复开局大厅主电闸与电子锁可达性。
+# /mobile-preview/ 固定来自手机重构分支。测试版不会覆盖正式站文件。
+
+name: Build and deploy GitHub Pages
+
+on:
+  push:
+    branches: [main, test/integrated-preview]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: github-pages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout production source (PR head or main)
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || 'main' }}
+          path: production
+
+      - name: Checkout integrated test preview source
+        uses: actions/checkout@v4
+        with:
+          ref: test/integrated-preview
+          path: preview-source
+
+      - name: Checkout mobile preview source
+        uses: actions/checkout@v4
+        with:
+          ref: feature/mobile-ui-standalone
+          path: mobile-source
+
+      - name: Checkout shared special-execution audio from main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          path: shared-audio
+
+      - name: Stage special-execution audio for production build
+        run: |
+          mkdir -p production/public/assets/audio
+          cp shared-audio/public/assets/audio/点击地图中执行特殊数据的音效.ogg production/public/assets/audio/
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: |
+            production/package-lock.json
+            preview-source/package-lock.json
+            mobile-source/package-lock.json
+
+      - name: Install and validate production source
+        run: |
+          npm ci --prefix production
+          npm run check --prefix production
+          npm run build --prefix production
+
+      - name: Install and validate integrated test preview
+        run: |
+          npm ci --prefix preview-source
+          npm run check --prefix preview-source
+          npm run build --prefix preview-source
+
+      # 手机预览允许失败，不影响正式站和整合测试版。
+      - name: Install and validate mobile preview source
+        continue-on-error: true
+        run: |
+          npm ci --prefix mobile-source
+          npm run check --prefix mobile-source
+          npm run build --prefix mobile-source
+
+      - name: Assemble isolated site paths
+        run: |
+          mkdir -p dist/preview dist/mobile-preview
+          cp -a production/dist/. dist/
+          cp -a preview-source/dist/. dist/preview/
+          if [ -d mobile-source/dist ]; then
+            cp -a mobile-source/dist/. dist/mobile-preview/
+          else
+            echo "::warning::手机预览分支构建失败，本次跳过 /mobile-preview/"
+          fi
+
+      - uses: actions/configure-pages@v5
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    if: >-
+      github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/test/integrated-preview')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
