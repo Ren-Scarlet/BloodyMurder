@@ -894,8 +894,9 @@ export interface PortraitOpts {
 export function drawPortrait(ctx: Ctx, x: number, y: number, src: string, opts: PortraitOpts): void {
   const { r, angle, ring, hurt, downed, dead } = opts;
   const el = image(src);
-  const w = r * 1.42;
-  const h = r * 2.25;
+  // 旧版地图人物使用清晰的圆形头像标记；实时版也统一回归圆形，
+  // 不再把头像缩进又窄又高的小牌子里。
+  const size = Math.max(52, r * 2.35);
 
   ctx.save();
   ctx.translate(x, y);
@@ -905,34 +906,32 @@ export function drawPortrait(ctx: Ctx, x: number, y: number, src: string, opts: 
     ctx.rotate(-angle);
   }
 
-  // 使用完整竖版立绘，不再裁成圆形头像，也不绘制脚底圆影。
   ctx.save();
   ctx.beginPath();
-  ctx.roundRect(-w / 2, -h / 2, w, h, Math.max(3, r * 0.12));
+  ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
   ctx.clip();
-  if (el) {
-    const scale = Math.min(w / el.naturalWidth, h / el.naturalHeight);
+  ctx.fillStyle = '#17191a';
+  ctx.fillRect(-size / 2, -size / 2, size, size);
+  if (el && el.naturalWidth > 0 && el.naturalHeight > 0) {
+    const scale = Math.min(size / el.naturalWidth, size / el.naturalHeight);
     const dw = el.naturalWidth * scale;
     const dh = el.naturalHeight * scale;
     ctx.drawImage(el, -dw / 2, -dh / 2, dw, dh);
-  } else {
-    ctx.fillStyle = '#292725';
-    ctx.fillRect(-w / 2, -h / 2, w, h);
   }
   if (hurt) {
-    ctx.fillStyle = 'rgba(126,38,30,.30)';
-    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.fillStyle = 'rgba(126,38,30,.28)';
+    ctx.fillRect(-size / 2, -size / 2, size, size);
   }
   if (dead) {
     ctx.fillStyle = 'rgba(8,10,9,.62)';
-    ctx.fillRect(-w / 2, -h / 2, w, h);
+    ctx.fillRect(-size / 2, -size / 2, size, size);
   }
   ctx.restore();
 
   ctx.strokeStyle = ring;
-  ctx.lineWidth = 1.5;
+  ctx.lineWidth = 2;
   ctx.beginPath();
-  ctx.roundRect(-w / 2, -h / 2, w, h, Math.max(3, r * 0.12));
+  ctx.arc(0, 0, size / 2, 0, Math.PI * 2);
   ctx.stroke();
   ctx.restore();
 
@@ -942,9 +941,9 @@ export function drawPortrait(ctx: Ctx, x: number, y: number, src: string, opts: 
   ctx.rotate(angle);
   ctx.fillStyle = ring;
   ctx.beginPath();
-  ctx.moveTo(w / 2 + 8, 0);
-  ctx.lineTo(w / 2 + 1, -4);
-  ctx.lineTo(w / 2 + 1, 4);
+  ctx.moveTo(size / 2 + 8, 0);
+  ctx.lineTo(size / 2 + 1, -4);
+  ctx.lineTo(size / 2 + 1, 4);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
