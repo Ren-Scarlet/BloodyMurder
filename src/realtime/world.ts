@@ -430,30 +430,58 @@ export function buildWorld(): World {
 
   // 门洞内侧必须留出一条可供玩家和 NPC 穿过的入口走廊。
   // 家具、电话、衣柜、图腾等所有实体物件都走同一套安全摆放检查。
-  const doorApproaches = (room: WorldRoom): Rect[] => doors
-    .filter((door) => door.a === room.id || door.b === room.id)
-    .map((door) => {
-      const cx = door.x + door.w / 2;
-      const cy = door.y + door.h / 2;
+  const doorApproaches = (room: WorldRoom): Rect[] => {
+    const zones = doors
+      .filter((door) => door.a === room.id || door.b === room.id)
+      .map((door) => {
+        const cx = door.x + door.w / 2;
+        const cy = door.y + door.h / 2;
+        const depth = 190;
+        const sideGap = 72;
+        if (door.w >= door.h) {
+          const fromNorth = Math.abs(cy - room.y) <= Math.abs(cy - (room.y + room.h));
+          return {
+            x: door.x - sideGap,
+            y: fromNorth ? room.y : room.y + room.h - depth,
+            w: door.w + sideGap * 2,
+            h: depth,
+          };
+        }
+        const fromWest = Math.abs(cx - room.x) <= Math.abs(cx - (room.x + room.w));
+        return {
+          x: fromWest ? room.x : room.x + room.w - depth,
+          y: door.y - sideGap,
+          w: depth,
+          h: door.h + sideGap * 2,
+        };
+      });
+
+    // 临街建筑没有木门，但街道与建筑之间仍是入口；家具必须给这个入口留出走廊。
+    for (const neighborId of room.neighbors) {
+      const neighbor = roomById.get(neighborId);
+      if (!neighbor?.id.startsWith('street')) continue;
       const depth = 190;
       const sideGap = 72;
-      if (door.w >= door.h) {
-        const fromNorth = Math.abs(cy - room.y) <= Math.abs(cy - (room.y + room.h));
-        return {
-          x: door.x - sideGap,
-          y: fromNorth ? room.y : room.y + room.h - depth,
-          w: door.w + sideGap * 2,
-          h: depth,
-        };
+      const overlapY0 = Math.max(room.y, neighbor.y);
+      const overlapY1 = Math.min(room.y + room.h, neighbor.y + neighbor.h);
+      const overlapX0 = Math.max(room.x, neighbor.x);
+      const overlapX1 = Math.min(room.x + room.w, neighbor.x + neighbor.w);
+      if (Math.abs(room.x + room.w - neighbor.x) <= 1) {
+        const cy = (overlapY0 + overlapY1) / 2;
+        zones.push({ x: room.x + room.w - depth, y: cy - sideGap, w: depth, h: sideGap * 2 });
+      } else if (Math.abs(neighbor.x + neighbor.w - room.x) <= 1) {
+        const cy = (overlapY0 + overlapY1) / 2;
+        zones.push({ x: room.x, y: cy - sideGap, w: depth, h: sideGap * 2 });
+      } else if (Math.abs(room.y + room.h - neighbor.y) <= 1) {
+        const cx = (overlapX0 + overlapX1) / 2;
+        zones.push({ x: cx - sideGap, y: room.y + room.h - depth, w: sideGap * 2, h: depth });
+      } else if (Math.abs(neighbor.y + neighbor.h - room.y) <= 1) {
+        const cx = (overlapX0 + overlapX1) / 2;
+        zones.push({ x: cx - sideGap, y: room.y, w: sideGap * 2, h: depth });
       }
-      const fromWest = Math.abs(cx - room.x) <= Math.abs(cx - (room.x + room.w));
-      return {
-        x: fromWest ? room.x : room.x + room.w - depth,
-        y: door.y - sideGap,
-        w: depth,
-        h: door.h + sideGap * 2,
-      };
-    });
+    }
+    return zones;
+  };
 
   const fitsRoom = (room: WorldRoom, rect: Rect): boolean => {
     const margin = 12;
