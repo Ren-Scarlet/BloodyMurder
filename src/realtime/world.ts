@@ -611,7 +611,7 @@ export function buildWorld(): World {
     // 密度提上来之后才有「住过人的屋子」的样子，同时也多了可绕的障碍。
     const areaUnits = (room.w * room.h) / (UNIT * UNIT);
     // 小房间不再硬塞 3 件家具；面积越小，家具数量越少。
-    const count = areaUnits <= 4 ? 1 : areaUnits <= 6 ? 2 : areaUnits <= 10 ? 3 : 4;
+    const count = room.id === 'balcony' ? 0 : areaUnits <= 4 ? 1 : areaUnits <= 6 ? 2 : areaUnits <= 10 ? 3 : 4;
     for (let i = 0; i < count; i += 1) {
       const h1 = hash(`${room.id}:f${i}`);
       const h2 = hash(`${room.id}:g${i}`);
