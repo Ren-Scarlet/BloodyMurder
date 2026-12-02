@@ -99,6 +99,7 @@ if (tscOk) {
   const suites = [
     { entry: 'tests/ui.ts', out: `${OUT}/ui.mjs` },
     { entry: 'tests/world.ts', out: `${OUT}/world.mjs` },
+    { entry: 'tests/realtimeWorld.ts', out: `${OUT}/realtime-world.mjs` },
     { entry: 'tests/npc.ts', out: `${OUT}/npc.mjs` },
     { entry: 'tests/aiModel.ts', out: `${OUT}/aimodel.mjs` },
     { entry: 'tests/aiBehavior.ts', out: `${OUT}/aibehavior.mjs` },
@@ -127,6 +128,7 @@ if (tscOk) {
   if (bundled.every(Boolean)) {
     step('界面状态', () => replay(run(process.execPath, [`${OUT}/ui.mjs`]), 3));
     step('世界查询', () => replay(run(process.execPath, [`${OUT}/world.mjs`]), 3));
+    step('实时地图通行', () => replay(run(process.execPath, [`${OUT}/realtime-world.mjs`]), 12));
     step('AI 判定', () => replay(run(process.execPath, [`${OUT}/npc.mjs`]), 3));
     step('新模型', () => replay(run(process.execPath, [`${OUT}/aimodel.mjs`]), 3));
     step('新决策', () => replay(run(process.execPath, [`${OUT}/aibehavior.mjs`]), 3));
