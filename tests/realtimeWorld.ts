@@ -33,12 +33,12 @@ for (const ground of HUNTING_GROUNDS) {
         blockedDoorApproaches += 1;
         continue;
       }
-      const dx = room.cx - cx;
-      const dy = room.cy - cy;
-      const length = Math.hypot(dx, dy) || 1;
+      const horizontal = door.w >= door.h;
+      const dx = horizontal ? 0 : room.cx < cx ? -1 : 1;
+      const dy = horizontal ? room.cy < cy ? -1 : 1 : 0;
       for (const distance of [44, 72]) {
-        const x = cx + (dx / length) * distance;
-        const y = cy + (dy / length) * distance;
+        const x = cx + dx * distance;
+        const y = cy + dy * distance;
         if (blockedAt(world, x, y, 16, 'nav')) {
           blockedDoorApproaches += 1;
           blockedDetails.push(`${door.id}:${roomId}@${Math.round(distance)}`);
@@ -67,10 +67,10 @@ for (const ground of HUNTING_GROUNDS) {
     const reachable = roomDoors.some((door) => {
       const cx = door.x + door.w / 2;
       const cy = door.y + door.h / 2;
-      const dx = room.cx - cx;
-      const dy = room.cy - cy;
-      const length = Math.hypot(dx, dy) || 1;
-      const target = { x: cx + (dx / length) * 72, y: cy + (dy / length) * 72 };
+      const horizontal = door.w >= door.h;
+      const dx = horizontal ? 0 : room.cx < cx ? -1 : 1;
+      const dy = horizontal ? room.cy < cy ? -1 : 1 : 0;
+      const target = { x: cx + dx * 72, y: cy + dy * 72 };
       return findPath(
         world,
         grid,
