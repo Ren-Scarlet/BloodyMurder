@@ -301,7 +301,7 @@ export function buildWorld(): World {
       const key = [room.id, other.id].sort().join('|');
       // 马路被固定骨架分成多个路段只是为了地图连接与寻路，
       // 路段之间是连续道路，不是建筑门洞，绝不能生成木门。
-      const streetPassage = room.id.startsWith('street') && other.id.startsWith('street');
+      const streetPassage = room.id.startsWith('street') || other.id.startsWith('street');
       if (!doorKeys.has(key)) {
         doorKeys.add(key);
         if (!streetPassage) {
@@ -361,7 +361,7 @@ export function buildWorld(): World {
         (perRoom.get(door.b) ?? 0) >= 2 &&
         door.a !== EXIT_ROOM &&
         door.b !== EXIT_ROOM &&
-        !(door.a.startsWith('street') && door.b.startsWith('street')),
+        !door.a.startsWith('street') && !door.b.startsWith('street'),
     )
     .sort((x, y) => hash(`lock:${x.a}${x.b}`) - hash(`lock:${y.a}${y.b}`));
 
