@@ -135,7 +135,8 @@ export function findPath(
 
   let guard = 0;
   let found = false;
-  while (heap.length && guard < 20000) {
+  // 网格细化后节点数显著增加；固定 20,000 次会在大地图上提前放弃可行路线。
+  while (heap.length && guard < total * 2) {
     guard += 1;
     const current = pop();
     if (closed[current]) continue;
