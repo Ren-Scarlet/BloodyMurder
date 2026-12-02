@@ -688,11 +688,12 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
 
       // 逃跑的目标要「稳定」：别每 0.8 秒就换一间房，那样看起来就是毫无头绪地乱窜。
       // 重新规划只在两种情况发生——旧路线走完了，或者目标点其实离杀手很近（跑反了）。
+      s.repathTimer -= dt;
       if (!s.path.length || s.repathTimer <= 0) {
         const away = pickRoomAway(sim, s);
         s.path = findPath(sim.world, grid, s, away, s.r + 2);
         s.pathGoal = away;
-        // 规划一次多跑一会儿，跑到头再重新评估，而不是边走边反复改主意。
+        // 规划一次多跑一会儿，别每帧改主意；走不动时则提前换一条逃生路线。
         s.repathTimer = 3.2;
       }
       while (s.path.length && Math.hypot(s.path[0].x - s.x, s.path[0].y - s.y) < 14) s.path.shift();
@@ -702,7 +703,27 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         s.angle = angle;
         const before = { x: s.x, y: s.y };
         moveBody(sim.world, s, Math.cos(angle) * survivorSpeed(s) * dt, Math.sin(angle) * survivorSpeed(s) * dt);
-        if (Math.hypot(s.x - before.x, s.y - before.y) < 0.4) pushDoor(sim, s);
+        if (Math.hypot(s.x - before.x, s.y - before.y) < 0.4) {
+          s.stuckTimer += dt;
+          pushDoor(sim, s);
+          if (s.stuckTimer >= 0.9) {
+            s.path = [];
+            s.pathGoal = null;
+            s.repathTimer = 0;
+            s.stuckTimer = 0;
+          }
+        } else {
+          s.stuckTimer = 0;
+        }
+      } else {
+        // 当前房间/走廊没有可用逃生路线时，快速重新选目的地，不原地站满数秒。
+        s.stuckTimer += dt;
+        if (s.stuckTimer >= 0.9) {
+          s.path = [];
+          s.pathGoal = null;
+          s.repathTimer = 0;
+          s.stuckTimer = 0;
+        }
       }
       if (s.stateTimer > 0) s.stateTimer -= dt;
       // 跑到足够远就停下来，但不是立刻回巡逻：先回头「观察」一下，
