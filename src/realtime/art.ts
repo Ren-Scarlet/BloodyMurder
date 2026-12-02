@@ -449,6 +449,7 @@ function paintPallet(ctx: Ctx, p: Prop): void {
 export function paintFurniture(ctx: Ctx, world: World): void {
   for (const p of world.props) {
     if (p.broken) continue;
+    if (p.kind === 'executionSite') { paintExecutionSite(ctx, p); continue; }
     if (p.kind === 'pallet') {
       paintPallet(ctx, p);
       continue;
@@ -479,6 +480,43 @@ export function paintFurniture(ctx: Ctx, world: World): void {
       seedOf(p.id),
     );
   }
+}
+
+/** 按处决方式绘制可见的场景设施。 */
+function paintExecutionSite(ctx: Ctx, p: Prop): void {
+  const x=p.x,y=p.y,w=p.w,h=p.h,id=p.executionMethodId??'';
+  ctx.save();
+  ctx.fillStyle='rgba(0,0,0,.58)';ctx.fillRect(x+4,y+5,w,h);
+  ctx.fillStyle=(id.includes('fridge')||id.includes('dryer')||id.includes('tv'))?'#596066':'#4a4035';
+  ctx.fillRect(x,y,w,h);ctx.strokeStyle='rgba(205,190,160,.72)';ctx.lineWidth=1.5;ctx.strokeRect(x+.75,y+.75,w-1.5,h-1.5);
+  ctx.fillStyle='rgba(220,225,220,.18)';ctx.fillRect(x+3,y+3,w-6,3);
+  if(id.includes('fridge')){
+    ctx.strokeStyle='#20262b';ctx.beginPath();ctx.moveTo(x+4,y+h*.58);ctx.lineTo(x+w-4,y+h*.58);ctx.stroke();
+    ctx.fillStyle='#c7c5b7';ctx.fillRect(x+w-7,y+9,2,10);
+  } else if(id.includes('microwave')||id.includes('bedroom_tv')){
+    ctx.fillStyle='#15191c';ctx.fillRect(x+6,y+7,w-12,h-14);ctx.fillStyle=id.includes('tv')?'#24343a':'#4a3426';ctx.fillRect(x+9,y+10,w-18,h-20);
+    ctx.strokeStyle='rgba(220,210,185,.45)';ctx.strokeRect(x+9,y+10,w-18,h-20);
+  } else if(id.includes('fryer')){
+    ctx.fillStyle='#202326';ctx.fillRect(x+5,y+6,w-10,h-12);ctx.strokeStyle='#c3b9a1';ctx.lineWidth=2;
+    for(const bx of [x+14,x+w-14]){ctx.beginPath();ctx.arc(bx,y+14,5,0,Math.PI*2);ctx.stroke();}
+    ctx.fillStyle='#9d6d36';ctx.fillRect(x+8,y+h-12,w-16,5);
+  } else if(id.includes('grinder')||id.includes('vice')||id.includes('tools')||id.includes('sander')||id.includes('nailgun')){
+    ctx.fillStyle='#26292a';ctx.fillRect(x+5,y+8,w-10,h-14);ctx.fillStyle='#9a8b70';ctx.fillRect(x+9,y+12,w-18,4);
+    ctx.fillStyle='#a7a99f';ctx.fillRect(x+w*.42,y+15,4,h*.35);ctx.fillRect(x+w*.28,y+h-10,w*.44,3);
+  } else if(id.includes('tub')||id.includes('mirror')){
+    ctx.fillStyle='#aeb4b1';ctx.fillRect(x+5,y+7,w-10,h-14);ctx.fillStyle='#283238';ctx.fillRect(x+9,y+11,w-18,h-22);
+    if(id.includes('mirror')){ctx.strokeStyle='#d5d8d5';ctx.beginPath();ctx.moveTo(x+12,y+12);ctx.lineTo(x+24,y+20);ctx.lineTo(x+18,y+29);ctx.lineTo(x+37,y+14);ctx.stroke();}
+  } else if(id.includes('mower')||id.includes('garage_crush')){
+    ctx.fillStyle='#343a36';ctx.fillRect(x+7,y+10,w-14,h-17);ctx.fillStyle='#16191a';ctx.beginPath();ctx.arc(x+12,y+h-7,5,0,Math.PI*2);ctx.arc(x+w-12,y+h-7,5,0,Math.PI*2);ctx.fill();
+    ctx.fillStyle='#8e3029';ctx.fillRect(x+16,y+14,w-32,8);
+  } else if(id.includes('hook')){
+    ctx.fillStyle='#242323';ctx.fillRect(x+8,y+5,w-16,5);ctx.strokeStyle='#b8b0a0';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x+w/2,y+8);ctx.lineTo(x+w/2,y+h*.65);ctx.lineTo(x+w/2+7,y+h*.65);ctx.stroke();
+  } else if(id.includes('glass')){
+    ctx.fillStyle='#24333a';ctx.fillRect(x+7,y+6,w-14,h-12);ctx.strokeStyle='#d2d8d7';ctx.beginPath();ctx.moveTo(x+10,y+9);ctx.lineTo(x+26,y+21);ctx.lineTo(x+17,y+31);ctx.lineTo(x+37,y+10);ctx.stroke();
+  } else {
+    ctx.fillStyle='#25292a';ctx.fillRect(x+7,y+8,w-14,h-16);
+  }
+  ctx.restore();
 }
 
 /** 图腾：优先用旧版素材图，加载失败才退回程序化石碑。 */
