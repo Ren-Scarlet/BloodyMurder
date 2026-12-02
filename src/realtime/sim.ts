@@ -47,7 +47,6 @@ export const emptyInput = (): InputState => ({
   attack: false,
   power: false,
   powerHeld: false,
-  ult: false,
   interact: false,
   cards: [false, false, false, false],
 });
