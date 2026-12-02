@@ -5,7 +5,6 @@ import { nearestInteraction, type Interaction } from './sim';
 import { TRAP_RADIUS } from './powers';
 import { stateLabel } from './ai';
 import { uiIcon } from '../game/assetMap';
-import { executionMethodsAtRoom } from '../game/execution/sites';
 import { CROW_ROOMS } from '../game/rooms';
 import {
   drawPortrait,
@@ -466,28 +465,27 @@ export class Renderer {
   /** 在有地点处决条件的房间内显示专属标识，图标素材保持原样。 */
   private drawExecutionSiteMarkers(sim: Sim) {
     const ctx = this.ctx;
-    for (const room of sim.world.rooms) {
-      const methods = executionMethodsAtRoom(room.id);
-      if (!methods.length) continue;
-      const x = room.x + room.w / 2;
-      const y = room.y + 34;
+    for (const prop of sim.world.props) {
+      if (prop.kind !== 'executionSite' || prop.broken) continue;
+      const x = prop.x + prop.w / 2;
+      const y = prop.y - 12;
       if (!this.seenPoint(sim, x, y)) continue;
+      const used = sim.executionSiteUses[prop.executionMethodId ?? ''] ?? 0;
       ctx.save();
-      const label = '特殊处决地点';
-      ctx.font = '700 11px system-ui, "Microsoft YaHei", sans-serif';
-      const width = 108;
-      ctx.fillStyle = 'rgba(8,10,12,.94)';
-      ctx.strokeStyle = 'rgba(206,91,75,.95)';
-      ctx.lineWidth = 1.4;
+      ctx.font = '700 10px system-ui, "Microsoft YaHei", sans-serif';
+      const width = Math.max(76, ctx.measureText(prop.name).width + 36);
+      ctx.fillStyle = 'rgba(8,10,12,.92)';
+      ctx.strokeStyle = used >= 3 ? 'rgba(110,105,98,.8)' : 'rgba(206,91,75,.92)';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.roundRect(x - width / 2, y - 15, width, 30, 7);
+      ctx.roundRect(x - width / 2, y - 12, width, 24, 6);
       ctx.fill();
       ctx.stroke();
-      smallIcon(ctx, x - 39, y, 22, uiIcon('executionSite'));
-      ctx.fillStyle = '#fff0e8';
+      smallIcon(ctx, x - width / 2 + 12, y, 17, uiIcon('executionSite'));
+      ctx.fillStyle = used >= 3 ? '#aaa39a' : '#fff0e8';
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(label, x - 23, y);
+      ctx.fillText(prop.name + ' ' + used + '/3', x - width / 2 + 24, y);
       ctx.restore();
     }
   }
@@ -544,7 +542,7 @@ export class Renderer {
       case 'corpse':
         x=it.corpse.x;y=it.corpse.y;label='搬运尸体';icon='cabinet';break;
       case 'special':
-        x=sim.player.x;y=sim.player.y;label='E 地点处决：'+it.method.name;icon='executionSite';break;
+        x=it.prop.x+it.prop.w/2;y=it.prop.y+it.prop.h/2;label='E 在设施前处决：'+it.method.name;icon='executionSite';break;
       case 'breaker':
         x = it.circuit.breaker.x + it.circuit.breaker.w / 2;
         y = it.circuit.breaker.y + it.circuit.breaker.h / 2;
