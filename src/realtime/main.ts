@@ -158,11 +158,6 @@ app.innerHTML = `
             <b>F</b>
             <em id="kp-power-name">力量</em>
           </div>
-          <div class="rt-kp-power ult" id="kp-ult">
-            <i class="rt-kp-icon" id="kp-ult-icon"></i>
-            <b>Q</b>
-            <em id="kp-ult-name">大招</em>
-          </div>
         </div>
       </div>
       <div class="rt-kp-resources">
@@ -393,12 +388,10 @@ function startGame() {
   // 立绘 + 名字 + 配件槽 / 力量·大招图标 / 杀戮值进度条 + 体力。
   $('kp-name').textContent = sim.killer.name;
   $('kp-power-name').textContent = sim.killer.powerName;
-  $('kp-ult-name').textContent = sim.killer.ultName;
   $('kp-face').style.backgroundImage = `url('${artSrc(sim.killer.portrait)}')`;
-  // 力量/大招图标：沿用旧版 powers 图标（同一张杀手能力图 + 键位区分）。
+  // 旧版开放杀手每人只有一个主动能力图标；实时版仍由 F 触发。
   const powerIcon = artSrc(sim.killer.icon);
   $('kp-power-icon').style.backgroundImage = `url('${powerIcon}')`;
-  $('kp-ult-icon').style.backgroundImage = `url('${powerIcon}')`;
   // 杀戮值 / 体力资源图标：复用旧版 UI 素材。
   $('kp-frenzy-icon').style.backgroundImage = `url('${artSrc(uiIcon('statusKill'))}')`;
   $('kp-ap-icon').style.backgroundImage = `url('${artSrc(uiIcon('trail'))}')`;
@@ -610,7 +603,6 @@ function readInput(): InputState {
   input.attack = attackPressed;
   input.power = pressed.has('f');
   input.powerHeld = keys.has('f');
-  input.ult = pressed.has('q');
   input.interact = pressed.has('e');
   input.cards = [
     pressed.has('1'),
@@ -742,14 +734,11 @@ function updateHud(sim: Sim) {
   updateIntelHud(sim);
 
   const kpPower = $('kp-power');
-  const kpUlt = $('kp-ult');
-  const powerUnavailable = sim.powerCooldown > 0 || (sim.killer.powerId !== 'myers_stalk' && (sim.killer.powerId === 'trapper_trap' || sim.killer.powerId === 'huntress_axe') && sim.player.powerCharges <= 0);
+  const powerUnavailable = sim.powerCooldown > 0 || ((sim.killer.powerId === 'trapper_trap' || sim.killer.powerId === 'huntress_axe') && sim.player.powerCharges <= 0);
   kpPower.classList.toggle('is-cool', powerUnavailable);
-  kpUlt.classList.toggle('is-cool', sim.ultCooldown > 0);
   kpPower.title = sim.killer.powerId === 'myers_stalk'
-    ? `恶意值 ${Math.round(sim.player.stalkMeter)}%`
-    : sim.powerCooldown > 0 ? `冷却中 ${sim.powerCooldown.toFixed(1)} 秒` : '力量就绪';
-  kpUlt.title = sim.ultCooldown > 0 ? `大招冷却中 ${Math.ceil(sim.ultCooldown)} 秒` : '大招就绪';
+    ? (sim.player.stalkMeter >= 100 ? '恶意已满 · 再次按 F 发动恶魔附身' : `恶意值 ${Math.round(sim.player.stalkMeter)}%`)
+    : sim.powerCooldown > 0 ? `冷却中 ${sim.powerCooldown.toFixed(1)} 秒` : sim.killer.powerHint;
 
   const mins = Math.floor(sim.time / 60);
   const secs = Math.floor(sim.time % 60);
