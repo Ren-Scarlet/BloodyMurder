@@ -103,8 +103,6 @@ export interface KillerConfig {
   powerId: PowerId;
   powerName: string;
   powerHint: string;
-  ultName: string;
-  ultHint: string;
   speed: number;
   /** 恐惧半径（px）。 */
   terror: number;
@@ -246,15 +244,12 @@ export interface Sim {
   resultShown: number;
 
   powerCooldown: number;
-  ultCooldown: number;
-  /** 本次冷却的总时长，HUD 用它算进度条；每次释放力量/大招时同步写入。 */
+  /** 本次力量冷却总时长，HUD 用它计算冷却遮罩。 */
   powerCooldownMax: number;
-  ultCooldownMax: number;
   /** 杀戮值 0–100：旧版「杀戮欲望」，攻击命中 +15、处决 +20、被手电照 -8；
    *  满 50 解锁 QTE 处决，满 75 进入嗜血阶段。HUD 左下角展示这条进度。 */
   frenzy: number;
   powerLabel: string;
-  ultLabel: string;
   toast: string;
   toastTimer: number;
   exitOpen: boolean;
