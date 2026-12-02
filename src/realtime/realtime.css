@@ -1398,3 +1398,84 @@ body {
   80% { opacity: 1; }
   100% { opacity: 0; transform: translateX(-50%) translateY(-4px); }
 }
+
+
+/* 旧版信息 HUD：任务、幸存者名单与选中人物档案 */
+.rt-intel-panel {
+  position: absolute;
+  z-index: 23;
+  pointer-events: auto;
+  color: #e7dfd1;
+  background: linear-gradient(145deg, rgba(15, 17, 18, .94), rgba(7, 9, 10, .91));
+  border: 1px solid rgba(174, 145, 108, .38);
+  border-radius: 9px;
+  box-shadow: 0 12px 34px rgba(0,0,0,.58);
+  backdrop-filter: blur(7px);
+  padding: 11px 12px;
+}
+.rt-intel-panel > header {
+  display:flex; align-items:center; justify-content:space-between; gap:10px;
+  padding-bottom:7px; margin-bottom:8px;
+  border-bottom:1px solid rgba(190,165,128,.2);
+}
+.rt-intel-panel > header b { color:#d9c39a; font-size:12px; letter-spacing:.08em; }
+.rt-intel-panel > header span { color:#8f9993; font-size:10px; }
+.rt-task-panel { left:16px; top:150px; width:min(260px,25vw); }
+.rt-task-panel > strong { display:block; color:#f0e5d1; font-size:13px; line-height:1.45; }
+.rt-task-panel > p { margin:5px 0 9px; color:#9fa69e; font-size:10px; line-height:1.5; }
+.rt-task-track { height:7px; border-radius:8px; overflow:hidden; background:#292d2d; }
+.rt-task-track i { display:block; height:100%; width:0; background:linear-gradient(90deg,#8b352d,#d49b62); transition:width .2s; }
+.rt-task-stats,.rt-task-alarm { display:flex; justify-content:space-between; gap:8px; margin-top:7px; color:#9fa69e; font-size:10px; }
+.rt-task-stats span:first-child { color:#e2c99b; font-weight:700; }
+.rt-task-alarm { border-top:1px solid rgba(190,165,128,.15); padding-top:7px; }
+.rt-task-alarm b { color:#d98b78; font-variant-numeric:tabular-nums; }
+.rt-survivor-detail { right:16px; top:300px; width:min(250px,24vw); }
+.rt-detail-empty { color:#818a83; font-size:11px; padding:8px 2px; }
+.rt-detail-person { display:flex; align-items:center; gap:10px; }
+.rt-detail-person img { width:54px; height:54px; object-fit:cover; border-radius:6px; border:1px solid #625346; background:#151718; }
+.rt-detail-person strong { display:block; color:#eee1d0; font-size:14px; }
+.rt-detail-person small { display:block; color:#a7aaa1; font-size:10px; margin-top:4px; }
+.rt-detail-vitals { display:flex; justify-content:space-between; gap:5px; margin:10px 0 7px; font-size:10px; color:#939b92; }
+.rt-detail-vitals b { color:#e0c99e; margin-left:3px; }
+.rt-detail-bars { display:grid; gap:6px; }
+.rt-detail-bars > div { display:grid; grid-template-columns:44px 1fr; align-items:center; gap:7px; color:#909890; font-size:9px; }
+.rt-detail-bars i { display:block; height:5px; overflow:hidden; border-radius:6px; background:#292d2d; }
+.rt-detail-bars i b { display:block; height:100%; background:#c18c5e; }
+.rt-detail-bars i b.fear { background:#9d514d; }
+.rt-detail-flags { display:flex; flex-wrap:wrap; gap:4px; margin-top:9px; }
+.rt-detail-flags span { padding:3px 6px; border-radius:4px; border:1px solid rgba(184,145,99,.25); background:rgba(119,79,49,.18); color:#c6ad88; font-size:9px; }
+.rt-hud-roster { min-width:220px; max-width:250px; }
+.rt-roster-list { display:grid; grid-template-columns:repeat(2,minmax(100px,1fr)); gap:5px; max-height:176px; overflow-y:auto; padding:2px; }
+.rt-survivor-row { display:flex; align-items:center; gap:6px; min-width:0; padding:5px; text-align:left; color:#ded7ca; background:rgba(12,14,15,.84); border:1px solid #363b3b; border-radius:6px; cursor:pointer; font:inherit; }
+.rt-survivor-row:hover,.rt-survivor-row.is-selected { border-color:#c3a06d; background:rgba(85,67,45,.42); }
+.rt-survivor-row img { flex:0 0 34px; width:34px; height:34px; object-fit:cover; border-radius:4px; background:#17191a; }
+.rt-survivor-copy { display:flex; flex-direction:column; min-width:0; gap:2px; }
+.rt-survivor-copy b { font-size:10px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.rt-survivor-copy small { color:#a5aaa2; font-size:9px; }
+.rt-survivor-copy em { color:#d2ad75; font-size:8px; font-style:normal; }
+.rt-survivor-health { margin-left:auto; flex:0 0 auto; color:#9db59c; font-size:8px; font-style:normal; }
+.rt-survivor-row.is-hurt .rt-survivor-health { color:#d7a06f; }
+.rt-survivor-row.is-down .rt-survivor-health,.rt-survivor-row.is-dead .rt-survivor-health { color:#d46c60; }
+.rt-survivor-row.is-dead { opacity:.48; filter:grayscale(1); }
+.rt-pause-screen[hidden] { display:none; }
+.rt-pause-screen { position:fixed; inset:0; z-index:100; display:grid; place-items:center; pointer-events:auto; background:rgba(3,5,6,.76); backdrop-filter:blur(7px); }
+.rt-pause-card { width:min(380px,calc(100vw - 36px)); padding:30px; text-align:center; border:1px solid rgba(190,151,105,.45); border-radius:12px; background:linear-gradient(155deg,rgba(30,25,22,.98),rgba(7,9,11,.98)); box-shadow:0 24px 80px #000; }
+.rt-pause-kicker { color:#bd9665; font-size:10px; letter-spacing:.22em; }
+.rt-pause-card h2 { margin:10px 0; color:#eee0ca; font-size:28px; letter-spacing:.12em; }
+.rt-pause-card p { color:#a9a196; font-size:12px; margin:0 0 22px; }
+.rt-pause-card button { display:block; width:100%; margin-top:9px; padding:11px; border-radius:6px; font:inherit; cursor:pointer; }
+.rt-pause-card .rt-primary { border:1px solid #b99767; background:linear-gradient(120deg,#9a6844,#bd9460); color:#17110c; font-weight:800; }
+.rt-pause-card .rt-ghost { border:1px solid #554b40; background:#171717; color:#d6c7b1; }
+.rt-pause-card small { display:block; margin-top:16px; color:#777e79; font-size:10px; }
+@media (max-width:900px) {
+  .rt-task-panel { left:9px; top:142px; width:220px; }
+  .rt-survivor-detail { right:9px; top:315px; width:210px; }
+  .rt-hud-roster { min-width:205px; }
+}
+@media (max-width:700px) {
+  .rt-task-panel { top:auto; left:7px; bottom:215px; width:175px; padding:8px; }
+  .rt-survivor-detail { right:7px; top:210px; width:170px; padding:8px; }
+  .rt-roster-list { grid-template-columns:1fr; max-height:125px; }
+  .rt-survivor-row img { width:27px; height:27px; flex-basis:27px; }
+  .rt-detail-vitals { font-size:8px; }
+}
