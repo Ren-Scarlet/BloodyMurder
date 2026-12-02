@@ -1,6 +1,7 @@
 import { angleDiff, castRay } from './world';
 import { ROOM_AMBIENT, WINDOWS } from '../ui/scene/config';
 import type { Sim, Survivor } from './types';
+import { nearestInteraction, type Interaction } from './sim';
 import { TRAP_RADIUS } from './powers';
 import { stateLabel } from './ai';
 import { uiIcon } from '../game/assetMap';
@@ -433,6 +434,80 @@ export class Renderer {
       const label = prop.kind === 'pallet' && !prop.down ? '备用木板' : prop.name;
       ctx.fillText(label, px, prop.y - 5);
     }
+    ctx.restore();
+    this.drawInteractionPrompt(sim);
+  }
+
+  /** 靠近可互动目标时，在目标上方显示图标 + E 按钮 + 中文动作。 */
+  private drawInteractionPrompt(sim: Sim) {
+    const it = nearestInteraction(sim);
+    if (it.kind === 'none') return;
+    let x = sim.player.x, y = sim.player.y, label = '', icon = 'obstacle';
+    switch (it.kind) {
+      case 'exit': {
+        const gate = sim.world.gate; x = gate.x + gate.w / 2; y = gate.y + gate.h / 2;
+        label = '撤离'; icon = 'escape'; break;
+      }
+      case 'execute':
+        x = it.target.x; y = it.target.y; label = '处决'; icon = 'executionSite'; break;
+      case 'breaker':
+        x = it.circuit.breaker.x + it.circuit.breaker.w / 2;
+        y = it.circuit.breaker.y + it.circuit.breaker.h / 2;
+        label = '砸毁电闸'; icon = 'wall'; break;
+      case 'door':
+        x = it.door.x + it.door.w / 2; y = it.door.y + it.door.h / 2;
+        label = it.door.state === 'closed' ? '开门' : it.door.state === 'locked' ? '门锁已锁定' : '关门';
+        icon = 'obstacle'; break;
+      case 'locker':
+        x = it.prop.x + it.prop.w / 2; y = it.prop.y + it.prop.h / 2;
+        label = it.inside ? '搜查衣柜' : '打开衣柜'; icon = 'cabinet'; break;
+      case 'pallet':
+        x = it.prop.x + it.prop.w / 2; y = it.prop.y + it.prop.h / 2;
+        label = '砸碎木板'; icon = 'obstacle'; break;
+      case 'totem':
+        x = it.prop.x + it.prop.w / 2; y = it.prop.y + it.prop.h / 2;
+        label = '汲取图腾'; icon = 'totem'; break;
+      case 'itemBox':
+        x = it.prop.x + it.prop.w / 2; y = it.prop.y + it.prop.h / 2;
+        label = (it.prop.charges ?? 0) > 0 ? '搜刮道具箱' : '查看空箱'; icon = 'itemBox'; break;
+      case 'generator':
+        x = it.prop.x + it.prop.w / 2; y = it.prop.y + it.prop.h / 2;
+        label = '砸毁发电机'; icon = 'generator'; break;
+      case 'phone':
+        x = it.prop.x + it.prop.w / 2; y = it.prop.y + it.prop.h / 2;
+        label = '砸毁电话'; icon = 'phone'; break;
+    }
+    if (!this.seenPoint(sim, x, y)) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.font = '600 12px system-ui, "Microsoft YaHei", sans-serif';
+    const textWidth = ctx.measureText(label).width;
+    const width = Math.max(104, textWidth + 58);
+    const height = 34;
+    const left = x - width / 2;
+    const top = y - 54;
+    ctx.fillStyle = 'rgba(12,14,15,.92)';
+    ctx.strokeStyle = 'rgba(222,198,154,.78)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.roundRect(left, top, width, height, 7);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = 'rgba(226,211,181,.95)';
+    ctx.fillRect(left + 6, top + 5, 25, 24);
+    smallIcon(ctx, left + 18.5, top + 17, 21, uiIcon(icon as Parameters<typeof uiIcon>[0]));
+    ctx.fillStyle = '#f2eadb';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(label, left + 37, top + 17);
+    ctx.fillStyle = '#d8c08f';
+    ctx.strokeStyle = 'rgba(216,192,143,.7)';
+    ctx.beginPath();
+    ctx.roundRect(left + width - 23, top + 5, 17, 24, 4);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#171512';
+    ctx.font = '700 12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('E', left + width - 14.5, top + 17);
     ctx.restore();
   }
 
