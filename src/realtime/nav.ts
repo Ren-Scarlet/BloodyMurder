@@ -8,8 +8,8 @@ import { blockedAt, type World, type WorldRoom } from './world';
  * 保证画出来的路线真的能走（不会贴着门框蹭）。
  */
 
-const CELL = 20;
-const BASE_RADIUS = 16;
+const CELL = 10;
+const BASE_RADIUS = 14;
 
 export interface NavGrid {
   cols: number;
