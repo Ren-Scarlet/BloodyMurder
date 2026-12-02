@@ -1548,8 +1548,8 @@ body {
 .rt-detail-flags span { padding:4px 7px; border:1px solid rgba(184,145,99,.3); border-radius:4px; background:rgba(119,79,49,.2); color:#d5bd99; font-size:10px; }
 
 .rt-bottom {
-  position:absolute; z-index:22; left:20px; right:370px; bottom:17px;
-  display:flex; align-items:flex-end; justify-content:space-between; gap:14px;
+  position:absolute; z-index:22; left:370px; right:20px; bottom:17px;
+  display:flex; align-items:flex-end; justify-content:center; gap:14px;
   padding:0; pointer-events:none;
 }
 .rt-bottom > * { pointer-events:auto; }
@@ -1567,7 +1567,7 @@ body {
 .rt-keys { display:none; }
 
 .rt-killer-panel {
-  position:absolute; z-index:26; right:20px; bottom:16px; left:auto; top:auto;
+  position:absolute; z-index:26; left:20px; bottom:16px; right:auto; top:auto;
   display:grid; grid-template-columns:104px minmax(0,1fr); grid-template-rows:auto auto;
   align-items:end; column-gap:13px; row-gap:8px;
   width:330px; padding:12px; pointer-events:none;
@@ -1623,11 +1623,11 @@ body {
   .rt-right-tools { right:9px; gap:7px; }
   .rt-right-tools button { width:44px; height:44px; }
   .rt-hunt-sidebar { right:62px; width:min(330px,calc(100vw - 82px)); max-height:calc(100dvh - 235px); }
-  .rt-killer-panel { right:10px; bottom:10px; width:300px; grid-template-columns:88px minmax(0,1fr); }
+   .rt-killer-panel { left:10px; bottom:10px; right:auto; width:300px; grid-template-columns:88px minmax(0,1fr); }
   .rt-kp-face { flex-basis:112px; width:88px; height:112px; }
   .rt-kp-icon { width:46px; height:46px; }
   .rt-kp-power { height:74px; }
-  .rt-bottom { left:10px; right:320px; bottom:10px; }
+  .rt-bottom { left:320px; right:10px; bottom:10px; }
 }
 @media (max-width:700px) {
   .rt-topline { inset:6px 6px auto; gap:5px; }
@@ -1654,7 +1654,7 @@ body {
   .rt-roster-panel .rt-roster-list { grid-template-columns:1fr; max-height:38vh; }
   .rt-survivor-row img { width:36px; height:36px; flex-basis:36px; }
   .rt-detail-person img { width:58px; height:58px; }
-  .rt-bottom { left:6px; right:218px; bottom:7px; gap:5px; }
+  .rt-bottom { left:212px; right:6px; bottom:7px; gap:5px; }
   .rt-meters { gap:7px; flex-wrap:wrap; }
   .rt-meter b { font-size:14px; }
   .rt-meter small,.rt-stamina small { font-size:8px; }
@@ -1663,7 +1663,7 @@ body {
   .rt-skills .rt-slot { width:48px; min-height:43px; padding:4px 3px; }
   .rt-skills .rt-slot span { font-size:8px; }
   .rt-killer-panel {
-    right:5px; bottom:7px; width:205px; padding:7px;
+    left:5px; right:auto; bottom:7px; width:205px; padding:7px;
     grid-template-columns:62px minmax(0,1fr); column-gap:7px; row-gap:5px;
   }
   .rt-kp-face { flex-basis:86px; width:62px; height:86px; }
