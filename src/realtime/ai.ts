@@ -281,19 +281,29 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
 
   /* ------------------------------ 感知 ------------------------------ */
   if (sees) {
-    s.alert = Math.min(100, s.alert + 70 * dt);
-    s.fear = Math.min(100, s.fear + (s.archetype === 'avoidant' ? 34 : 22) * dt);
+    // 看见杀手不等于确认自己正遭到袭击。先积累怀疑与恐惧，
+    // 让 NPC 继续原本的生活/工作；只有杀手逼近到危险距离才升级为逃跑。
+    const closeThreat = distToKiller < 132;
+    const pressure = closeThreat ? 1 : 0.38;
+    s.alert = Math.min(100, s.alert + (closeThreat ? 26 : 9) * pressure * dt);
+    s.fear = Math.min(100, s.fear + (s.archetype === 'avoidant' ? 11 : 7) * pressure * dt);
     s.lastSeen = { x: p.x, y: p.y };
     s.lastSeenAge = 0;
-    sim.alarm = Math.min(100, sim.alarm + (s.archetype === 'alarmist' ? 9 : 5) * dt);
-    sim.detected = true;
-    if (s.state === 'patrol' || s.state === 'idle' || s.state === 'search' || s.state === 'investigate' || s.state === 'loot') {
-      scream(sim, s, randomOf(['他在那！', '跑！', '别过来！', '快走！']));
-      s.sprintBurst = 1.4;
+    sim.detected = s.alert >= 35;
+
+    // 近距离持续对峙才会触发恐慌；远处看见屠夫只会提高戒备，
+    // 不会让整张地图的 NPC 同时逃跑，也不会凭空拉高全局警报。
+    if (
+      closeThreat &&
+      s.alert >= (s.archetype === 'avoidant' ? 62 : 76) &&
+      (s.state === 'patrol' || s.state === 'idle' || s.state === 'search' || s.state === 'investigate' || s.state === 'loot')
+    ) {
+      scream(sim, s, randomOf(['那个人不对劲！', '我得离开这里！', '别靠近我！']));
+      s.sprintBurst = 0.9;
       setState(s, 'flee');
     }
   } else {
-    s.alert = Math.max(0, s.alert - 16 * dt);
+    s.alert = Math.max(0, s.alert - 10 * dt);
     if (s.lastSeenAge > 3.2 && (s.state === 'flee' || s.state === 'chase')) {
       s.state = 'investigate';
       s.stateTimer = 3;
@@ -336,7 +346,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
   switch (s.state) {
     case 'idle':
     case 'patrol': {
-      if (shouldEscape || s.fear > 78) {
+      if (shouldEscape || (s.fear > 92 && s.alert > 82)) {
         setState(s, 'escape');
         break;
       }
