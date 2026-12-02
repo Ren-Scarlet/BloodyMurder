@@ -11,7 +11,7 @@ import {
 } from './world';
 import { findPath, lineClear, type NavGrid } from './nav';
 import { damageSurvivor, downSurvivor, updateSurvivor, checkContract, emitKillerNoise } from './ai';
-import { powerSpeedBonus, updatePowers, usePower, useUlt } from './powers';
+import { powerSpeedBonus, updatePowers, usePower } from './powers';
 import { executionMethodsAtRoom, type ExecutionMethod } from '../game/execution/sites';
 import { resolveExecutionText } from '../game/execution/resolve';
 import type { Sim, Survivor } from './types';
@@ -31,7 +31,6 @@ export interface InputState {
   attack: boolean;
   power: boolean;
   powerHeld: boolean;
-  ult: boolean;
   interact: boolean;
   cards: boolean[];
 }
@@ -434,7 +433,7 @@ function interact(sim: Sim) {
 
 function attack(sim: Sim) {
   const p = sim.player;
-  if (p.attackCooldown > 0 || p.stunned > 0 || p.executeTimer > 0) return;
+  if (p.attackCooldown > 0 || p.stunned > 0 || p.executeTimer > 0 || (sim.killer.powerId === 'sadako_teleport' && p.stealth)) return;
   p.attackCooldown = 0.6;
   p.swingTimer = 0.24;
   p.swingDir = p.angle;
@@ -610,7 +609,6 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
 
   if (input.attack) attack(sim);
   if (input.power) usePower(sim, { x: input.aimX, y: input.aimY });
-  if (input.ult) useUlt(sim);
   if (input.interact) interact(sim);
 }
 
