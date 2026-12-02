@@ -40,6 +40,15 @@ const DOOR_MAX = 116;
 
 let worldGeneration = 0;
 let worldRandomSource = createSeededRandom(Date.now());
+/** 稳定哈希只用于固定门网属性；家具与可互动设施使用每局随机源。 */
+function hash(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i += 1) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 16777619);
+  }
+  return (h >>> 0) / 4294967295;
+}
 function worldRandom(): number {
   return worldRandomSource();
 }
@@ -295,7 +304,7 @@ export function buildWorld(): World {
         const rect: Rect = horizontal
           ? { x: opening.start, y: lineY - WALL / 2, w: opening.size, h: WALL }
           : { x: lineX - WALL / 2, y: opening.start, w: WALL, h: opening.size };
-        const seed = worldRandom();
+        const seed = hash(`door:${key}`);
         doors.push({
           id: `door-${doors.length}`,
           x: rect.x,
@@ -310,7 +319,7 @@ export function buildWorld(): World {
           maxHp: 2,
           closed: seed > 0.55 ? 1 : 0,
           circuit: null,
-          flip: worldRandom() > 0.5,
+          flip: hash(`flip:${key}`) > 0.5,
         });
       }
       wallCursor = Math.max(wallCursor, opening.end);
@@ -348,7 +357,7 @@ export function buildWorld(): World {
         door.a !== EXIT_ROOM &&
         door.b !== EXIT_ROOM,
     )
-    .sort(() => worldRandom() - 0.5);
+    .sort((x, y) => hash(`lock:${x.a}${x.b}`) - hash(`lock:${y.a}${y.b}`));
 
   const circuits: PowerCircuit[] = [];
   const lockedPerRoom = new Set<RoomId>();
