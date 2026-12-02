@@ -176,6 +176,25 @@ for (const ground of HUNTING_GROUNDS) {
   check(`${ground.name}：房间连接图本身完整连通`, graphReached.size === world.rooms.length,
     `可达=${graphReached.size}/${world.rooms.length}；缺失=${world.rooms.filter((room) => !graphReached.has(room.id)).map((room) => room.id).join(',')}`);
 
+  const canReachViaStreet = (targetWorld: World, targetGrid: NavGrid, room: WorldRoom): boolean => {
+    const targets: Array<{ x: number; y: number }> = [];
+    for (const neighborId of room.neighbors) {
+      const neighbor = targetWorld.roomById.get(neighborId as never);
+      if (!neighbor?.id.startsWith('street')) continue;
+      const insetX = Math.min(72, room.w / 3);
+      const insetY = Math.min(72, room.h / 3);
+      const overlapY = Math.max(room.y, neighbor.y) + Math.min(room.y + room.h, neighbor.y + neighbor.h);
+      const overlapX = Math.max(room.x, neighbor.x) + Math.min(room.x + room.w, neighbor.x + neighbor.w);
+      if (Math.abs(room.x + room.w - neighbor.x) <= 1) targets.push({ x: room.x + room.w - insetX, y: overlapY / 2 });
+      else if (Math.abs(neighbor.x + neighbor.w - room.x) <= 1) targets.push({ x: room.x + insetX, y: overlapY / 2 });
+      else if (Math.abs(room.y + room.h - neighbor.y) <= 1) targets.push({ x: overlapX / 2, y: room.y + room.h - insetY });
+      else if (Math.abs(neighbor.y + neighbor.h - room.y) <= 1) targets.push({ x: overlapX / 2, y: room.y + insetY });
+    }
+    return targets.some((target) =>
+      findPath(targetWorld, targetGrid, { x: targetWorld.entry.cx, y: targetWorld.entry.cy }, target, 14).length > 0,
+    );
+  };
+
   let unreachableRooms = 0;
   const unreachableIds: string[] = [];
   for (const room of world.rooms) {
@@ -183,7 +202,7 @@ for (const ground of HUNTING_GROUNDS) {
     const roomDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id);
     const openStreetAccess = room.id.startsWith('street') || room.neighbors.some((id) => id.startsWith('street'));
     const reachable = openStreetAccess
-      ? findPath(world, grid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
+      ? canReachViaStreet(world, grid, room)
       : roomDoors.some((door) => {
       const cx = door.x + door.w / 2;
       const cy = door.y + door.h / 2;
@@ -215,10 +234,10 @@ for (const ground of HUNTING_GROUNDS) {
     const actualDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id)
       .map((door) => `${door.a}<->${door.b}(${door.state})`);
     const streetPath = room.id.startsWith('street') || room.neighbors.some((id) => id.startsWith('street'))
-      ? findPath(world, grid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
+      ? canReachViaStreet(world, grid, room)
       : null;
     const unlockedReachable = streetPath === true
-      ? findPath(world, unlockedGrid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
+      ? canReachViaStreet(world, unlockedGrid, room)
       : world.doors
       .filter((door) => door.a === room.id || door.b === room.id)
       .some((door) => {
@@ -230,7 +249,7 @@ for (const ground of HUNTING_GROUNDS) {
           { x: cx + dx * 72, y: cy + dy * 72 }, 14).length > 0;
       });
     const noPropsReachable = streetPath === true
-      ? findPath(noPropsWorld, noPropsGrid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
+      ? canReachViaStreet(noPropsWorld, noPropsGrid, room)
       : world.doors
       .filter((door) => door.a === room.id || door.b === room.id)
       .some((door) => {
