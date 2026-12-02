@@ -299,28 +299,33 @@ export function buildWorld(): World {
 
       const other = opening.hit.room!;
       const key = [room.id, other.id].sort().join('|');
+      // 马路被固定骨架分成多个路段只是为了地图连接与寻路，
+      // 路段之间是连续道路，不是建筑门洞，绝不能生成木门。
+      const streetPassage = room.id.startsWith('street') && other.id.startsWith('street');
       if (!doorKeys.has(key)) {
         doorKeys.add(key);
-        const rect: Rect = horizontal
-          ? { x: opening.start, y: lineY - WALL / 2, w: opening.size, h: WALL }
-          : { x: lineX - WALL / 2, y: opening.start, w: WALL, h: opening.size };
-        const seed = hash(`door:${key}`);
-        doors.push({
-          id: `door-${doors.length}`,
-          x: rect.x,
-          y: rect.y,
-          w: rect.w,
-          h: rect.h,
-          side,
-          a: room.id,
-          b: other.id,
-          state: seed > 0.55 ? 'closed' : 'open',
-          hp: 2,
-          maxHp: 2,
-          closed: seed > 0.55 ? 1 : 0,
-          circuit: null,
-          flip: hash(`flip:${key}`) > 0.5,
-        });
+        if (!streetPassage) {
+          const rect: Rect = horizontal
+            ? { x: opening.start, y: lineY - WALL / 2, w: opening.size, h: WALL }
+            : { x: lineX - WALL / 2, y: opening.start, w: WALL, h: opening.size };
+          const seed = hash(`door:${key}`);
+          doors.push({
+            id: `door-${doors.length}`,
+            x: rect.x,
+            y: rect.y,
+            w: rect.w,
+            h: rect.h,
+            side,
+            a: room.id,
+            b: other.id,
+            state: seed > 0.55 ? 'closed' : 'open',
+            hp: 2,
+            maxHp: 2,
+            closed: seed > 0.55 ? 1 : 0,
+            circuit: null,
+            flip: hash(`flip:${key}`) > 0.5,
+          });
+        }
       }
       wallCursor = Math.max(wallCursor, opening.end);
     }
@@ -355,7 +360,8 @@ export function buildWorld(): World {
         (perRoom.get(door.a) ?? 0) >= 2 &&
         (perRoom.get(door.b) ?? 0) >= 2 &&
         door.a !== EXIT_ROOM &&
-        door.b !== EXIT_ROOM,
+        door.b !== EXIT_ROOM &&
+        !(door.a.startsWith('street') && door.b.startsWith('street')),
     )
     .sort((x, y) => hash(`lock:${x.a}${x.b}`) - hash(`lock:${y.a}${y.b}`));
 
