@@ -412,8 +412,8 @@ export function buildWorld(): World {
     .map((door) => {
       const cx = door.x + door.w / 2;
       const cy = door.y + door.h / 2;
-      const depth = 160;
-      const sideGap = 60;
+      const depth = 190;
+      const sideGap = 72;
       if (door.w >= door.h) {
         const fromNorth = Math.abs(cy - room.y) <= Math.abs(cy - (room.y + room.h));
         return {
