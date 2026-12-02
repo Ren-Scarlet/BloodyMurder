@@ -626,7 +626,7 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
   const room=roomAtPoint(sim.world,p.x,p.y);
   if(room&&room.id!==p.room.id){p.room=room;if(p.carryId&&++p.carryDistanceRooms>3){
     const roll=1+Math.floor(random()*6);
-    if(roll<4){const s=sim.survivors.find(v=>v.id===p.carryId);if(s){s.health='injured';s.hp=2;s.state='flee';s.alert=100;s.fear=Math.max(s.fear,70);s.stunTimer=0;s.path=[];s.pathGoal=null;s.room=room;s.x=p.x-Math.cos(p.angle)*26;s.y=p.y-Math.sin(p.angle)*26;pushFeed(sim,`${s.name} 在远距离搬运检定中挣脱了（D6=${roll}，需要 4）`,'bad');sim.floats.push({x:s.x,y:s.y-18,text:'挣脱搬运！',life:1.8,color:'#d76a5c'});}p.carryId=null;p.carryDistanceRooms=0;}else pushFeed(sim,`远距离搬运检定成功（D6=${roll}）`,'info');}}}
+    if(roll<4){const s=sim.survivors.find(v=>v.id===p.carryId);if(s){s.health='injured';s.hp=2;s.state='flee';s.alert=100;s.fear=Math.max(s.fear,70);s.stunTimer=0;s.path=[];s.pathGoal=null;s.room=room;s.x=p.x-Math.cos(p.angle)*26;s.y=p.y-Math.sin(p.angle)*26;pushFeed(sim,`${s.name} 在远距离搬运检定中挣脱了（D6=${roll}，需要 4）`,'bad');sim.floats.push({x:s.x,y:s.y-18,text:'挣脱搬运！',life:1.8,color:'#d76a5c'});}p.carryId=null;p.carryDistanceRooms=0;}else pushFeed(sim,`远距离搬运检定成功（D6=${roll}）`,'info');}}
 
   sim.interactHint = interactionHint(sim);
 
