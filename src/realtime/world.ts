@@ -507,14 +507,18 @@ export function buildWorld(): World {
       return bestDistance <= 52 ? best : -1;
     };
 
-    const targets = roomDoors.map((door) => {
-      const cx = door.x + door.w / 2;
-      const cy = door.y + door.h / 2;
-      const horizontal = door.w >= door.h;
-      const dx = horizontal ? 0 : room.cx < cx ? -1 : 1;
-      const dy = horizontal ? room.cy < cy ? -1 : 1 : 0;
-      return { x: cx + dx * 72, y: cy + dy * 72 };
-    });
+    const targets = [
+      ...roomDoors.map((door) => {
+        const cx = door.x + door.w / 2;
+        const cy = door.y + door.h / 2;
+        const horizontal = door.w >= door.h;
+        const dx = horizontal ? 0 : room.cx < cx ? -1 : 1;
+        const dy = horizontal ? room.cy < cy ? -1 : 1 : 0;
+        return { x: cx + dx * 72, y: cy + dy * 72 };
+      }),
+      // 入口、出口和 NPC 的房间内活动都要能从门口走到房间核心区域。
+      { x: room.cx, y: room.cy },
+    ];
     const targetCells = targets.map(nearestFreeCell);
     if (targetCells.some((cell) => cell < 0)) return false;
 
