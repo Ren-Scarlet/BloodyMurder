@@ -120,6 +120,7 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
       });
       sim.powerCooldown = sim.powerCooldownMax = 1.15;
       sfxAt('huntressAxe', sim, p.x, p.y, 0.95);
+      emitKillerNoise(sim, 84, 'power');
       break;
     }
 

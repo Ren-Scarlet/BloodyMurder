@@ -103,6 +103,7 @@ if (tscOk) {
     { entry: 'tests/npc.ts', out: `${OUT}/npc.mjs` },
     { entry: 'tests/aiModel.ts', out: `${OUT}/aimodel.mjs` },
     { entry: 'tests/aiBehavior.ts', out: `${OUT}/aibehavior.mjs` },
+    { entry: 'tests/realtimeNpc.ts', out: `${OUT}/realtime-npc.mjs` },
     { entry: 'tests/logic.ts', out: `${OUT}/logic.mjs` },
     { entry: 'tests/sim.ts', out: `${OUT}/sim.mjs` },
   ];
@@ -132,6 +133,7 @@ if (tscOk) {
     step('AI 判定', () => replay(run(process.execPath, [`${OUT}/npc.mjs`]), 3));
     step('新模型', () => replay(run(process.execPath, [`${OUT}/aimodel.mjs`]), 3));
     step('新决策', () => replay(run(process.execPath, [`${OUT}/aibehavior.mjs`]), 3));
+    step('实时 NPC 日常', () => replay(run(process.execPath, [`${OUT}/realtime-npc.mjs`]), 8));
     step('规则回归', () => replay(run(process.execPath, [`${OUT}/logic.mjs`]), 3));
     step('整局冒烟', () => replay(run(process.execPath, [`${OUT}/sim.mjs`]), 3));
   } else {

@@ -5,6 +5,7 @@ import { findPath, lineClear, type NavGrid } from './nav';
 import { survivorSpeed } from './entities';
 import type { NoiseEvent, Sim, Survivor } from './types';
 import { sfxAt } from './sound';
+import { realtimeRoutineFor } from './npc-routines';
 
 /* 现场动态直接写数组：ai.ts 被 sim.ts 导入，反过来 import 会成环。 */
 let feedSeq = 10000;
@@ -226,12 +227,45 @@ function walkTo(sim: Sim, grid: NavGrid, s: Survivor, target: { x: number; y: nu
   return false;
 }
 
+function safeRoomPoint(sim: Sim, room: Survivor['room'], seed: number): { x: number; y: number } {
+  const candidates = [
+    { x: room.cx, y: room.cy },
+    { x: room.x + 58, y: room.y + 58 },
+    { x: room.x + room.w - 58, y: room.y + 58 },
+    { x: room.x + 58, y: room.y + room.h - 58 },
+    { x: room.x + room.w - 58, y: room.y + room.h - 58 },
+    { x: room.cx + (seed % 3 - 1) * 42, y: room.cy + ((seed + 1) % 3 - 1) * 42 },
+  ];
+  return candidates.find((point) => !blockedAt(sim.world, point.x, point.y, 16)) ?? { x: room.cx, y: room.cy };
+}
+
 function updateRoom(sim: Sim, s: Survivor) {
   for (const room of sim.world.rooms) {
     if (s.x >= room.x && s.x <= room.x + room.w && s.y >= room.y && s.y <= room.y + room.h) {
-      s.room = room;
+      if (s.room.id !== room.id) {
+        s.room = room;
+        s.patrol = [0, 1, 2].map((n) => safeRoomPoint(sim, room, n + s.id.length));
+        s.patrolIndex = 0;
+        s.waitTimer = 0.25;
+        s.path = [];
+        s.pathGoal = null;
+        s.repathTimer = 0;
+      } else s.room = room;
       return;
     }
+  }
+}
+
+function updateRoutine(sim: Sim, s: Survivor) {
+  const routine = realtimeRoutineFor(sim.world, s.archetype, s.id, sim.time);
+  if (s.routinePhase !== routine.phase || s.routineRoomId !== routine.room.id) {
+    s.routinePhase = routine.phase;
+    s.routineRoomId = routine.room.id;
+    s.routineActivity = routine.activity;
+    s.path = [];
+    s.pathGoal = null;
+    s.repathTimer = 0;
+    s.waitTimer = 0.2;
   }
 }
 
@@ -245,8 +279,11 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
   s.sprintBurst = Math.max(0, s.sprintBurst - dt);
   s.dialogueTimer = Math.max(0, s.dialogueTimer - dt);
   s.lootCooldown = Math.max(0, s.lootCooldown - dt);
+  s.socialCooldown = Math.max(0, s.socialCooldown - dt);
+  s.lastAnomalyAge += dt;
   s.lastSeenAge += dt;
   updateRoom(sim, s);
+  updateRoutine(sim, s);
 
   if (s.health === 'downed') {
     s.bleedout -= dt;
@@ -278,6 +315,38 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
   const p = sim.player;
   const distToKiller = Math.hypot(p.x - s.x, p.y - s.y);
   const sees = canSeeKiller(sim, s);
+
+  /* ------------------------------ 感知：尸体记忆与熟人传话 ------------------------------ */
+  const visibleCorpse = sim.corpses.find((body) =>
+    !body.hidden && !body.carried && !s.noticedCorpses.includes(body.id) &&
+    Math.hypot(body.x - s.x, body.y - s.y) < 230 &&
+    !sightBlocked(sim.world, s.x, s.y, body.x, body.y),
+  );
+  if (visibleCorpse) {
+    s.noticedCorpses.push(visibleCorpse.id);
+    s.lastAnomaly = { x: visibleCorpse.x, y: visibleCorpse.y };
+    s.lastAnomalyAge = 0;
+    s.noise = { x: visibleCorpse.x, y: visibleCorpse.y };
+    s.alert = Math.min(100, s.alert + (s.archetype === 'curious' ? 22 : 38));
+    s.fear = Math.min(100, s.fear + (s.archetype === 'avoidant' ? 30 : 22));
+    s.dialogue = randomOf(['这里发生过什么……', '不……这不是真的。', '我得告诉其他人。']);
+    s.dialogueTimer = 2.8;
+    pushSurvivorFeed(sim, s.name + ' 发现了尸体', 'bad');
+    const friend = s.friendId ? sim.survivors.find((other) => other.id === s.friendId && other.health !== 'dead' && !other.hidden) : null;
+    if (friend && Math.hypot(friend.x - s.x, friend.y - s.y) < 220) {
+      friend.alert = Math.min(100, friend.alert + 12);
+      friend.fear = Math.min(100, friend.fear + 10);
+      friend.lastAnomaly = { x: visibleCorpse.x, y: visibleCorpse.y };
+      friend.lastAnomalyAge = 0;
+      friend.noise = { x: visibleCorpse.x, y: visibleCorpse.y };
+      friend.dialogue = '等等……那边是不是出事了？';
+      friend.dialogueTimer = 2.2;
+    }
+    if (s.archetype === 'alarmist' && nearestPhone(sim, s)) setState(s, 'call');
+    else if (s.archetype === 'curious') setState(s, 'investigate', 5);
+    else if (s.archetype === 'avoidant' && s.fear >= 55) setState(s, 'hide');
+    else setState(s, 'flee');
+  }
 
   /* ------------------------------ 感知 ------------------------------ */
   if (sees) {
@@ -329,6 +398,8 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
     }
     if (best) {
       s.noise = { x: best.x, y: best.y };
+      s.lastAnomaly = { x: best.x, y: best.y };
+      s.lastAnomalyAge = 0;
       // 声音是玩家引导 NPC 的主要工具。不同人格有不同的好奇/谨慎阈值，
       // 不是所有人听见一点动静就逃跑，也不是只有好奇型才会调查。
       const investigateAt =
@@ -430,6 +501,25 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
           break;
         }
       }
+      const routineRoom = s.routineRoomId ? sim.world.roomById.get(s.routineRoomId) : null;
+      if (s.alert < 25 && routineRoom && routineRoom.id !== s.room.id) {
+        const anchor = safeRoomPoint(sim, routineRoom, s.id.length + Math.floor(sim.time));
+        walkTo(sim, grid, s, anchor, dt, 0.68);
+        break;
+      }
+      if (s.alert < 18 && s.socialCooldown <= 0 && s.friendId && s.id.localeCompare(s.friendId) < 0) {
+        const friend = sim.survivors.find((other) => other.id === s.friendId && other.health !== 'dead' && !other.hidden);
+        if (friend && friend.room.id === s.room.id && Math.hypot(friend.x - s.x, friend.y - s.y) < 145) {
+          s.angle = Math.atan2(friend.y - s.y, friend.x - s.x);
+          friend.angle = Math.atan2(s.y - friend.y, s.x - friend.x);
+          s.dialogue = randomOf(['最近总觉得这地方怪怪的。', '等会儿一起去看看？', '你听到刚才的声音了吗？']);
+          friend.dialogue = randomOf(['可能是风吧。', '好，别走太远。', '我也有这种感觉。']);
+          s.dialogueTimer = friend.dialogueTimer = 3;
+          s.socialCooldown = friend.socialCooldown = 24;
+          s.waitTimer = friend.waitTimer = 2.8;
+          break;
+        }
+      }
       if (s.waitTimer > 0) {
         s.waitTimer -= dt;
         break;
@@ -437,7 +527,8 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
       const target = s.patrol[s.patrolIndex % s.patrol.length];
       if (walkTo(sim, grid, s, target, dt, 0.72)) {
         s.patrolIndex += 1;
-        s.waitTimer = 1.4 + random() * 2.6;
+        s.waitTimer = 2 + random() * 3.4;
+        if (s.routineActivity && random() < 0.45) { s.dialogue = s.routineActivity; s.dialogueTimer = 2.8; }
         // 巡逻顺便换一个目标点，别像钟摆一样来回
         if (random() < 0.35 && s.patrol.length) {
           s.patrol[s.patrolIndex % s.patrol.length] = {

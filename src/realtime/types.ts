@@ -1,4 +1,4 @@
-import type { SurvivorArchetypeId } from '../game/types';
+import type { RoomId, SurvivorArchetypeId } from '../game/types';
 import type { World, WorldRoom } from './world';
 
 export type Health = 'healthy' | 'injured' | 'downed' | 'dead';
@@ -53,6 +53,14 @@ export interface Survivor {
   patrol: Vec[];
   patrolIndex: number;
   waitTimer: number;
+  routineRoomId: RoomId | null;
+  routinePhase: string;
+  routineActivity: string;
+  friendId: string | null;
+  socialCooldown: number;
+  noticedCorpses: string[];
+  lastAnomaly: Vec | null;
+  lastAnomalyAge: number;
 
   noise: Vec | null;
   lastSeen: Vec | null;
