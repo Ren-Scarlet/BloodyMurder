@@ -1026,6 +1026,25 @@ export class Renderer {
     ctx.globalCompositeOperation = 'multiply';
     ctx.drawImage(this.lightMap, 0, 0, this.vw, this.vh);
     ctx.restore();
+
+    // 杀手前方的红色视野光锥：独立叠加在环境遮罩之上，避免被 multiply 压没。
+    if (pts.length >= 3) {
+      ctx.save();
+      ctx.globalCompositeOperation = 'screen';
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      for (const pt of pts) ctx.lineTo(pt.x - this.camera.x, pt.y - this.camera.y);
+      ctx.closePath();
+      ctx.clip();
+      const glow = ctx.createRadialGradient(px, py, 12, px, py, len);
+      glow.addColorStop(0, 'rgba(255,72,58,0.28)');
+      glow.addColorStop(0.24, 'rgba(220,48,40,0.18)');
+      glow.addColorStop(0.62, 'rgba(150,28,24,0.08)');
+      glow.addColorStop(1, 'rgba(90,12,12,0)');
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, this.vw, this.vh);
+      ctx.restore();
+    }
   }
 
   /**
