@@ -1479,3 +1479,161 @@ body {
   .rt-survivor-row img { width:27px; height:27px; flex-basis:27px; }
   .rt-detail-vitals { font-size:8px; }
 }
+
+
+/* =======================================================================
+   Legacy HUD reconstruction: fixed header, task drawer, intel sidebar,
+   independent panels and the killer ability strip. Realtime data only.
+   ======================================================================= */
+.rt-hud [hidden] { display:none !important; }
+.rt-topline {
+  position:absolute; z-index:25; left:16px; right:16px; top:12px;
+  display:flex; align-items:flex-start; justify-content:space-between; gap:18px;
+  pointer-events:none;
+}
+.rt-brand {
+  display:flex; align-items:center; gap:10px; min-width:205px;
+  color:#e1d5c1; text-shadow:0 2px 7px #000;
+}
+.rt-brand-sigil {
+  display:grid; place-items:center; width:38px; height:38px; border:1px solid rgba(190,151,105,.5);
+  border-radius:7px; color:#c5a16f; background:rgba(12,13,14,.86); font-size:24px;
+}
+.rt-brand strong { display:block; font-size:15px; letter-spacing:.22em; }
+.rt-brand small { display:block; margin-top:3px; color:#777e78; font-size:8px; letter-spacing:.13em; }
+.rt-topbar {
+  position:static; left:auto; right:auto; top:auto; display:flex; align-items:center;
+  justify-content:flex-end; gap:12px; pointer-events:auto;
+}
+.rt-hud-center { width:min(310px,27vw); }
+.rt-mute { pointer-events:auto; }
+.rt-objective-summary {
+  position:absolute; z-index:24; left:16px; top:66px; display:flex; align-items:center; gap:10px;
+  width:min(330px,31vw); padding:9px 12px; cursor:pointer; pointer-events:auto;
+  border:1px solid rgba(190,151,105,.34); border-left:2px solid #a64d40; border-radius:7px;
+  background:linear-gradient(120deg,rgba(17,17,17,.94),rgba(7,9,10,.86));
+  box-shadow:0 8px 24px #0008; color:#e2d6c3;
+}
+.rt-objective-dot { width:7px; height:7px; border-radius:50%; background:#b95c4b; box-shadow:0 0 10px #b95c4b; flex:0 0 auto; }
+.rt-objective-summary div { min-width:0; flex:1; }
+.rt-objective-summary b { display:block; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.rt-objective-summary span { display:block; margin-top:3px; color:#90978e; font-size:9px; }
+.rt-objective-summary span strong { color:#d8c29a; }
+.rt-summary-open { color:#c3a174 !important; white-space:nowrap; }
+.rt-right-tools {
+  position:absolute; z-index:25; right:16px; top:68px; display:flex; gap:5px; pointer-events:auto;
+}
+.rt-right-tools button {
+  display:flex; align-items:center; gap:5px; padding:6px 9px; cursor:pointer;
+  border:1px solid rgba(170,151,125,.25); border-radius:5px; color:#c5bcae;
+  background:rgba(12,14,15,.88); font:inherit; font-size:10px;
+}
+.rt-right-tools button span { color:#c7a26f; font-size:14px; }
+.rt-right-tools button:hover { border-color:#b18b5d; color:#f0dfc4; background:rgba(39,30,23,.94); }
+.rt-task-drawer {
+  position:absolute; z-index:31; top:116px; left:50%; transform:translateX(-50%);
+  width:min(390px,calc(100vw - 32px)); padding:16px 18px 14px; pointer-events:auto;
+  color:#e7dfd1; border:1px solid rgba(174,145,108,.48); border-radius:8px;
+  background:linear-gradient(145deg,rgba(18,19,19,.97),rgba(6,8,9,.97));
+  box-shadow:0 16px 44px #000b; backdrop-filter:blur(8px);
+}
+.rt-task-drawer h3 { margin:0 0 10px; color:#c9a675; font-size:11px; letter-spacing:.13em; }
+.rt-task-drawer > strong { display:block; color:#f0e5d1; font-size:14px; }
+.rt-task-drawer > p { margin:7px 0 10px; color:#a8aaa1; font-size:10px; line-height:1.55; }
+.rt-drawer-close {
+  position:absolute; right:9px; top:7px; border:0; background:none; color:#9c958a;
+  font-size:20px; cursor:pointer; pointer-events:auto;
+}
+.rt-task-live-note { border-top:1px solid rgba(190,165,128,.15); padding-top:8px; }
+.rt-task-drawer .rt-task-track { height:7px; border-radius:8px; overflow:hidden; background:#292d2d; }
+.rt-task-drawer .rt-task-track i { display:block; height:100%; width:0; background:linear-gradient(90deg,#8b352d,#d49b62); }
+.rt-task-drawer .rt-task-stats,.rt-task-drawer .rt-task-alarm {
+  display:flex; justify-content:space-between; gap:8px; margin-top:8px; color:#9fa69e; font-size:10px;
+}
+.rt-task-drawer .rt-task-stats span:first-child { color:#e2c99b; font-weight:700; }
+.rt-task-drawer .rt-task-alarm { border-top:1px solid rgba(190,165,128,.15); padding-top:8px; }
+.rt-task-drawer .rt-task-alarm b { color:#d98b78; }
+.rt-hunt-sidebar {
+  position:absolute; z-index:23; left:16px; top:154px; bottom:190px; width:min(270px,25vw);
+  display:flex; flex-direction:column; gap:8px; overflow:auto; pointer-events:auto;
+  scrollbar-width:thin; scrollbar-color:#51483d transparent;
+}
+.rt-intel-panel {
+  flex:0 0 auto; padding:10px 11px; color:#e7dfd1;
+  border:1px solid rgba(174,145,108,.35); border-radius:8px;
+  background:linear-gradient(145deg,rgba(15,17,18,.93),rgba(7,9,10,.91));
+  box-shadow:0 8px 24px rgba(0,0,0,.48); backdrop-filter:blur(6px);
+}
+.rt-intel-panel > header {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding-bottom:7px; margin-bottom:7px; border-bottom:1px solid rgba(190,165,128,.18);
+}
+.rt-intel-panel > header b { color:#d9c39a; font-size:11px; letter-spacing:.06em; }
+.rt-intel-panel > header span { color:#929990; font-size:9px; }
+.rt-intel-panel > header button {
+  border:0; padding:0 3px; background:none; color:#a99d8b; font-size:17px; cursor:pointer;
+}
+.rt-event-panel .rt-feed {
+  position:static; right:auto; top:auto; width:auto; max-height:180px; overflow:auto;
+  display:flex; flex-direction:column; align-items:stretch; gap:4px; pointer-events:auto;
+}
+.rt-event-panel .rt-feed-line { text-align:left; border-right:0; border-left:2px solid #3b4346; background:rgba(10,12,14,.5); }
+.rt-event-panel .rt-feed-line.good { border-left-color:#b08a52; }
+.rt-event-panel .rt-feed-line.bad { border-left-color:var(--blood); }
+.rt-roster-panel .rt-roster-list {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:5px;
+  max-height:210px; overflow:auto; padding:1px;
+}
+.rt-roster-panel .rt-survivor-row { min-width:0; }
+.rt-dossier-panel #hud-survivor-detail > header {
+  display:flex; align-items:center; justify-content:space-between; gap:8px;
+  padding-bottom:7px; margin-bottom:8px; border-bottom:1px solid rgba(190,165,128,.18);
+}
+.rt-dossier-panel #hud-survivor-detail > header b { color:#d9c39a; font-size:11px; }
+.rt-dossier-panel #hud-survivor-detail > header span { color:#929990; font-size:9px; }
+.rt-dossier-panel .rt-detail-person img { width:48px; height:48px; }
+.rt-dossier-panel .rt-detail-vitals { flex-wrap:wrap; }
+.rt-hud-hidden .rt-topline,
+.rt-hud-hidden .rt-objective-summary,
+.rt-hud-hidden .rt-right-tools,
+.rt-hud-hidden .rt-task-drawer,
+.rt-hud-hidden .rt-hunt-sidebar,
+.rt-hud-hidden .rt-bottom,
+.rt-hud-hidden .rt-killer-panel { opacity:0; pointer-events:none; }
+.rt-hud-hidden .rt-task-drawer[hidden] { display:none !important; }
+@media (max-width:1100px) {
+  .rt-brand { min-width:150px; }
+  .rt-brand strong { font-size:12px; }
+  .rt-brand small { font-size:7px; }
+  .rt-topbar { gap:7px; }
+  .rt-hud-center { width:230px; }
+  .rt-right-tools { gap:3px; }
+  .rt-right-tools button { padding:5px 6px; }
+  .rt-hunt-sidebar { width:235px; }
+}
+@media (max-width:760px) {
+  .rt-topline { left:7px; right:7px; top:6px; gap:5px; align-items:flex-start; }
+  .rt-brand { min-width:0; }
+  .rt-brand-sigil { width:28px; height:28px; font-size:18px; }
+  .rt-brand strong { font-size:9px; letter-spacing:.1em; }
+  .rt-brand small { display:none; }
+  .rt-topbar { flex:1; gap:4px; }
+  .rt-hud-killer { min-width:0; padding:5px; gap:5px; }
+  .rt-hud-face { width:30px; height:30px; }
+  .rt-hud-killer-copy b { font-size:9px; }
+  .rt-hud-killer-copy span,.rt-hud-killer-copy em { font-size:8px; max-width:90px; }
+  .rt-hud-center { width:125px; }
+  .rt-threat > span { font-size:8px; }
+  .rt-threat > b { font-size:12px; }
+  .rt-objective-summary { top:48px; left:7px; width:190px; padding:6px; }
+  .rt-objective-summary b { font-size:9px; }
+  .rt-objective-summary span,.rt-summary-open { font-size:7px !important; }
+  .rt-right-tools { top:91px; right:7px; flex-wrap:wrap; width:190px; justify-content:flex-end; }
+  .rt-right-tools button { font-size:8px; padding:4px 5px; }
+  .rt-hunt-sidebar { left:7px; top:126px; bottom:180px; width:180px; gap:5px; }
+  .rt-intel-panel { padding:7px; }
+  .rt-roster-panel .rt-roster-list { grid-template-columns:1fr; max-height:145px; }
+  .rt-task-drawer { top:120px; }
+  .rt-killer-panel { bottom:105px; }
+  .rt-bottom { bottom:6px; padding:0 7px; gap:5px; }
+}
