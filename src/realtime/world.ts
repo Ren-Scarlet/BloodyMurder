@@ -9,6 +9,7 @@ import {
   WEAPON_ROOMS,
 } from '../game/rooms';
 import type { RoomId } from '../game/types';
+import { EXECUTION_METHODS } from '../game/execution/sites';
 
 /**
  * 实时模式的物理空间。
@@ -51,7 +52,8 @@ export type PropKind =
   | 'pallet'
   | 'totem'
   | 'itemBox'
-  | 'generator';
+  | 'generator'
+  | 'executionSite';
 
 /**
  * 门的状态。
@@ -109,6 +111,7 @@ export interface Prop extends Rect {
   hp: number;
   /** 道具箱：还能翻几次；被砸毁后归零。 */
   charges?: number;
+  executionMethodId?: string;
 }
 
 export interface WorldRoom {
@@ -646,6 +649,21 @@ export function buildWorld(): World {
         tall: h2 > 0.45,
       });
     }
+  }
+
+  // 地点处决必须有真实场景物件；沿用安全摆放检查，不能占门口或切断通路。
+  for (const method of EXECUTION_METHODS) {
+    const room = roomById.get(method.room);
+    if (!room) continue;
+    const w = 48, h = 38;
+    const hx = hash(`execution:${method.id}:x`);
+    const hy = hash(`execution:${method.id}:y`);
+    addProp({
+      x: room.x + INSET + hx * Math.max(0, room.w - INSET * 2 - w),
+      y: room.y + INSET + hy * Math.max(0, room.h - INSET * 2 - h),
+      w, h, kind: 'executionSite', name: method.name, room: room.id,
+      tall: true, executionMethodId: method.id,
+    });
   }
 
   for (const room of rooms) {
