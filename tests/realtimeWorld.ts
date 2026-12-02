@@ -23,6 +23,7 @@ for (const ground of HUNTING_GROUNDS) {
   const grid = buildNav(world);
 
   let blockedDoorApproaches = 0;
+  const blockedDetails: string[] = [];
   for (const door of world.doors) {
     const cx = door.x + door.w / 2;
     const cy = door.y + door.h / 2;
@@ -38,12 +39,15 @@ for (const ground of HUNTING_GROUNDS) {
       for (const distance of [44, 72]) {
         const x = cx + (dx / length) * distance;
         const y = cy + (dy / length) * distance;
-        if (blockedAt(world, x, y, 16, 'nav')) blockedDoorApproaches += 1;
+        if (blockedAt(world, x, y, 16, 'nav')) {
+          blockedDoorApproaches += 1;
+          blockedDetails.push(`${door.id}:${roomId}@${Math.round(distance)}`);
+        }
       }
     }
   }
   check(`${ground.name}：每扇门两侧入口都有净空`, blockedDoorApproaches === 0,
-    `受阻采样点=${blockedDoorApproaches}`);
+    `受阻采样点=${blockedDoorApproaches} ${blockedDetails.join(',')}`);
 
   const route = findPath(
     world,
@@ -56,6 +60,7 @@ for (const ground of HUNTING_GROUNDS) {
     `房间数=${world.rooms.length} 门数=${world.doors.length}`);
 
   let unreachableRooms = 0;
+  const unreachableIds: string[] = [];
   for (const room of world.rooms) {
     const path = findPath(
       world,
@@ -66,10 +71,11 @@ for (const ground of HUNTING_GROUNDS) {
     );
     if (!path.length && Math.hypot(world.entry.cx - room.cx, world.entry.cy - room.cy) > 40) {
       unreachableRooms += 1;
+      unreachableIds.push(room.id);
     }
   }
   check(`${ground.name}：入口可到达所有房间`, unreachableRooms === 0,
-    `不可达房间数=${unreachableRooms}`);
+    `不可达房间数=${unreachableRooms} ${unreachableIds.join(',')}`);
 }
 
 console.log(`\n实时地图通行 ${pass} 通过 / ${fail} 失败`);
