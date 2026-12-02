@@ -90,37 +90,34 @@ app.innerHTML = `
       <span class="rt-summary-open">任务详情⌄</span>
     </div>
 
-    <nav class="rt-right-tools" aria-label="情报面板">
-      <button type="button" data-hud-action="toggle-task-drawer"><span>☷</span><em>任务</em></button>
-      <button type="button" data-hud-action="toggle-map-event-feed"><span>◷</span><em>现场动态</em></button>
-      <button type="button" data-hud-action="toggle-survivor-roster"><span>♟</span><em>幸存者列表</em></button>
-      <button type="button" data-hud-action="toggle-person-dossier"><span>▤</span><em>人物详情</em></button>
+    <nav class="rt-right-tools" aria-label="猎场情报面板">
+      <button type="button" data-hud-action="toggle-task-drawer" aria-controls="task-drawer"><span>☷</span><em>任务</em></button>
+      <button type="button" data-hud-action="toggle-map-event-feed" aria-controls="hud-event-panel"><span>◷</span><em>现场动态</em></button>
+      <button type="button" data-hud-action="toggle-survivor-roster" aria-controls="hud-roster-panel"><span>♟</span><em>幸存者列表</em></button>
+      <button type="button" data-hud-action="toggle-person-dossier" aria-controls="hud-dossier-panel"><span>▤</span><em>人物详情</em></button>
       <button type="button" data-hud-action="toggle-game-hud"><span>◉</span><em>隐藏界面</em></button>
     </nav>
 
-    <section class="rt-task-drawer" id="task-drawer" hidden aria-label="任务详情">
-      <button type="button" class="rt-drawer-close" data-hud-action="toggle-task-drawer" aria-label="关闭任务详情">×</button>
-      <h3>当前任务 / OBJECTIVE</h3>
-      <strong id="hud-task-name">任务目标</strong>
-      <p id="hud-task-desc">完成契约目标，阻止幸存者逃离</p>
-      <div class="rt-task-track"><i id="hud-task-fill"></i></div>
-      <div class="rt-task-stats"><span id="hud-task-progress">0 / 0</span><span id="hud-task-kills">击杀 0 · 处决 0</span></div>
-      <div class="rt-task-alarm"><span>警报</span><b id="hud-task-alarm">0 / 100</b><span id="hud-task-clock">00:00</span></div>
-      <p class="rt-task-live-note">实时契约进度 · 完成目标即可结束猎杀</p>
-    </section>
-
-    <aside class="rt-hunt-sidebar" aria-label="猎场情报">
-      <section class="rt-intel-panel rt-event-panel" id="hud-event-panel">
-        <header><b>现场动态 · 即时情报</b><button type="button" data-hud-action="toggle-map-event-feed" aria-label="收起现场动态">×</button></header>
+    <aside class="rt-hunt-sidebar" id="hud-intel-drawer" hidden aria-label="猎场情报抽屉">
+      <section class="rt-intel-panel rt-task-drawer" id="task-drawer" hidden aria-label="任务详情">
+        <header><b>当前任务 / OBJECTIVE</b><button type="button" data-hud-action="close-intel-drawer" aria-label="关闭">×</button></header>
+        <strong id="hud-task-name">任务目标</strong>
+        <p id="hud-task-desc">完成契约目标，阻止幸存者逃离</p>
+        <div class="rt-task-track"><i id="hud-task-fill"></i></div>
+        <div class="rt-task-stats"><span id="hud-task-progress">0 / 0</span><span id="hud-task-kills">击杀 0 · 处决 0</span></div>
+        <div class="rt-task-alarm"><span>警报</span><b id="hud-task-alarm">0 / 100</b><span id="hud-task-clock">00:00</span></div>
+      </section>
+      <section class="rt-intel-panel rt-event-panel" id="hud-event-panel" hidden>
+        <header><b>现场动态 · 即时情报</b><button type="button" data-hud-action="close-intel-drawer" aria-label="关闭">×</button></header>
         <div class="rt-feed" id="hud-feed"><div class="rt-feed-line">等待猎场动静……</div></div>
       </section>
-      <section class="rt-intel-panel rt-roster-panel" id="hud-roster-panel">
-        <header><b>幸存者列表</b><span><i id="hud-alive-count">6</i> 人仍在猎场</span></header>
+      <section class="rt-intel-panel rt-roster-panel" id="hud-roster-panel" hidden>
+        <header><b>幸存者列表</b><span><i id="hud-alive-count">6</i> 人仍在猎场</span><button type="button" data-hud-action="close-intel-drawer" aria-label="关闭">×</button></header>
         <div class="rt-roster-list" id="hud-alive"></div>
       </section>
-      <section class="rt-intel-panel rt-dossier-panel" id="hud-dossier-panel">
+      <section class="rt-intel-panel rt-dossier-panel" id="hud-dossier-panel" hidden>
         <div id="hud-survivor-detail">
-          <header><b>人物详情</b><span>选择幸存者查看</span></header>
+          <header><b>人物详情</b><span>选择幸存者查看</span><button type="button" data-hud-action="close-intel-drawer" aria-label="关闭">×</button></header>
           <div class="rt-detail-empty">点击幸存者档案，查看当前状态</div>
         </div>
       </section>
@@ -134,21 +131,7 @@ app.innerHTML = `
         <div class="rt-stamina"><i id="hud-stamina-bar"></i><small>体力</small></div>
       </div>
 
-      <div class="rt-skills">
-        <div class="rt-skill" id="hud-power">
-          <b>F</b>
-          <span id="hud-power-name">力量</span>
-          <em id="hud-power-state">就绪</em>
-          <i class="rt-skill-cd" id="hud-power-cd"></i>
-        </div>
-        <div class="rt-skill ult" id="hud-ult">
-          <b>Q</b>
-          <span id="hud-ult-name">大招</span>
-          <em id="hud-ult-state">就绪</em>
-          <i class="rt-skill-cd" id="hud-ult-cd"></i>
-        </div>
-        <div class="rt-slots" id="hud-slots"></div>
-      </div>
+      <div class="rt-skills"><div class="rt-slots" id="hud-slots"></div></div>
 
       <div class="rt-keys">WASD 移动 · 鼠标转向 · 左键 挥刀/劈门 · Shift 冲刺 · Ctrl 蹲伏 · F 力量 · Q 大招 · E 互动 · 1–4 出牌 · R 重开</div>
     </div>
@@ -413,8 +396,6 @@ function startGame() {
     : `${sim.killer.title} · ${sim.killer.powerName}`;
   const face = $('hud-killer-face');
   face.style.backgroundImage = `url('${artSrc(sim.killer.portrait)}')`;
-  $('hud-power-name').textContent = sim.killer.powerName;
-  $('hud-ult-name').textContent = sim.killer.ultName;
   // 左下角杀手能力面板：旧版 killer-ability-panel 的信息层级——
   // 立绘 + 名字 + 配件槽 / 力量·大招图标 / 杀戮值进度条 + 体力。
   $('kp-name').textContent = sim.killer.name;
@@ -519,34 +500,46 @@ $('hud-alive').addEventListener('click', (event) => {
   if (state.sim) updateIntelHud(state.sim);
 });
 
+function openIntelPanel(panelId: string | null) {
+  const drawer = $('hud-intel-drawer');
+  const panelIds = ['task-drawer', 'hud-event-panel', 'hud-roster-panel', 'hud-dossier-panel'];
+  const currentOpen = panelIds.find((id) => !$(id).hidden) ?? null;
+  const next = panelId === 'close' ? null : panelId === currentOpen ? null : panelId;
+  for (const id of panelIds) $(id).hidden = id !== next;
+  drawer.hidden = next === null;
+  document.querySelectorAll<HTMLElement>('.rt-right-tools [data-hud-action]').forEach((button) => {
+    button.classList.toggle('active', button.dataset.hudAction === ({
+      'task-drawer': 'toggle-task-drawer',
+      'hud-event-panel': 'toggle-map-event-feed',
+      'hud-roster-panel': 'toggle-survivor-roster',
+      'hud-dossier-panel': 'toggle-person-dossier',
+    } as Record<string, string>)[next ?? '']);
+  });
+}
+
 $('hud').addEventListener('click', (event) => {
   const target = (event.target as HTMLElement).closest<HTMLElement>('[data-hud-action]');
   if (!target) return;
   const action = target.dataset.hudAction;
-  const hud = $('hud');
-  const toggle = (id: string) => {
-    const panel = $(id);
-    panel.hidden = !panel.hidden;
-    target.setAttribute('aria-expanded', String(!panel.hidden));
+  const actionToPanel: Record<string, string> = {
+    'toggle-task-drawer': 'task-drawer',
+    'toggle-map-event-feed': 'hud-event-panel',
+    'toggle-survivor-roster': 'hud-roster-panel',
+    'toggle-person-dossier': 'hud-dossier-panel',
   };
-  if (action === 'toggle-task-drawer') {
-    const drawer = $('task-drawer');
-    drawer.hidden = !drawer.hidden;
-  } else if (action === 'toggle-map-event-feed') {
-    toggle('hud-event-panel');
-  } else if (action === 'toggle-survivor-roster') {
-    toggle('hud-roster-panel');
-  } else if (action === 'toggle-person-dossier') {
-    toggle('hud-dossier-panel');
+  if (action && actionToPanel[action]) {
+    openIntelPanel(actionToPanel[action]);
+  } else if (action === 'close-intel-drawer') {
+    openIntelPanel('close');
   } else if (action === 'toggle-game-hud') {
-    hud.classList.toggle('rt-hud-hidden');
+    $('hud').classList.toggle('rt-hud-hidden');
   }
 });
 $('hud').addEventListener('keydown', (event) => {
   const target = event.target as HTMLElement;
   if ((event.key === 'Enter' || event.key === ' ') && target.dataset.hudAction === 'toggle-task-drawer') {
     event.preventDefault();
-    $('task-drawer').hidden = !$('task-drawer').hidden;
+    openIntelPanel('task-drawer');
   }
 });
 
@@ -755,30 +748,15 @@ function updateHud(sim: Sim) {
   $('hud-summary-alive').textContent = String(alive);
   updateIntelHud(sim);
 
-  const powerState = $('hud-power-state');
-  const powerBox = $('hud-power');
-  if (sim.killer.powerId === 'myers_stalk') {
-    powerState.textContent = `恶意 ${Math.round(sim.player.stalkMeter)}%`;
-    powerBox.classList.toggle('is-cool', false);
-    powerBox.classList.toggle('is-ready', sim.player.stalkMeter >= 100);
-  } else if (sim.killer.powerId === 'trapper_trap' || sim.killer.powerId === 'huntress_axe') {
-    powerState.textContent = sim.powerCooldown > 0 ? `${sim.powerCooldown.toFixed(1)}s` : `就绪 · 剩 ${sim.player.powerCharges}`;
-    powerBox.classList.toggle('is-cool', sim.powerCooldown > 0 || sim.player.powerCharges <= 0);
-  } else {
-    powerState.textContent = sim.powerCooldown > 0 ? `${sim.powerCooldown.toFixed(1)}s` : '就绪';
-    powerBox.classList.toggle('is-cool', sim.powerCooldown > 0);
-  }
-  powerBox.classList.toggle('is-on', sim.player.stealth || sim.player.ultTimer > 0);
-  $('hud-power-cd').style.height = `${Math.min(100, (sim.powerCooldown / Math.max(0.01, sim.powerCooldownMax)) * 100)}%`;
-  $('hud-ult-state').textContent = sim.ultCooldown > 0 ? `${Math.ceil(sim.ultCooldown)}s` : '就绪';
-  $('hud-ult').classList.toggle('is-cool', sim.ultCooldown > 0);
-  $('hud-ult-cd').style.height = `${Math.min(100, (sim.ultCooldown / Math.max(0.01, sim.ultCooldownMax)) * 100)}%`;
-
-  // 左下角杀手面板的能力图标也同步冷却状态（变暗 / 叠冷却遮罩）。
   const kpPower = $('kp-power');
-  kpPower.classList.toggle('is-cool', sim.powerCooldown > 0 || (sim.killer.powerId !== 'myers_stalk' && (sim.killer.powerId === 'trapper_trap' || sim.killer.powerId === 'huntress_axe') && sim.player.powerCharges <= 0));
   const kpUlt = $('kp-ult');
+  const powerUnavailable = sim.powerCooldown > 0 || (sim.killer.powerId !== 'myers_stalk' && (sim.killer.powerId === 'trapper_trap' || sim.killer.powerId === 'huntress_axe') && sim.player.powerCharges <= 0);
+  kpPower.classList.toggle('is-cool', powerUnavailable);
   kpUlt.classList.toggle('is-cool', sim.ultCooldown > 0);
+  kpPower.title = sim.killer.powerId === 'myers_stalk'
+    ? `恶意值 ${Math.round(sim.player.stalkMeter)}%`
+    : sim.powerCooldown > 0 ? `冷却中 ${sim.powerCooldown.toFixed(1)} 秒` : '力量就绪';
+  kpUlt.title = sim.ultCooldown > 0 ? `大招冷却中 ${Math.ceil(sim.ultCooldown)} 秒` : '大招就绪';
 
   const mins = Math.floor(sim.time / 60);
   const secs = Math.floor(sim.time % 60);
