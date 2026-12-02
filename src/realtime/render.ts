@@ -513,7 +513,7 @@ export class Renderer {
     ctx.textAlign = 'center';
     for (const prop of sim.world.props) {
       if (prop.broken) continue;
-      if (prop.kind === 'furniture') continue;
+      if (prop.kind === 'furniture' || prop.kind === 'executionSite') continue;
       const px = prop.x + prop.w / 2;
       const py = prop.y + prop.h / 2;
       const near = Math.hypot(px - p.x, py - p.y) < 300;
