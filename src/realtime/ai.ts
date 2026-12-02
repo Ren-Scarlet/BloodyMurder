@@ -281,6 +281,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
   s.lootCooldown = Math.max(0, s.lootCooldown - dt);
   s.socialCooldown = Math.max(0, s.socialCooldown - dt);
   s.lastAnomalyAge += dt;
+  if (s.lastAnomalyAge > 45) s.lastAnomaly = null;
   s.lastSeenAge += dt;
   updateRoom(sim, s);
   updateRoutine(sim, s);
@@ -507,9 +508,14 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         walkTo(sim, grid, s, anchor, dt, 0.68);
         break;
       }
-      if (s.alert < 18 && s.socialCooldown <= 0 && s.friendId && s.id.localeCompare(s.friendId) < 0) {
+      if (s.alert < 25 && s.socialCooldown <= 0 && s.friendId && s.id.localeCompare(s.friendId) < 0) {
         const friend = sim.survivors.find((other) => other.id === s.friendId && other.health !== 'dead' && !other.hidden);
-        if (friend && friend.room.id === s.room.id && Math.hypot(friend.x - s.x, friend.y - s.y) < 145) {
+        if (friend && (friend.room.id === s.room.id || s.room.neighbors.includes(friend.room.id))) {
+          const friendDistance = Math.hypot(friend.x - s.x, friend.y - s.y);
+          if (friendDistance > 145) {
+            walkTo(sim, grid, s, { x: friend.x, y: friend.y }, dt, 0.58);
+            break;
+          }
           s.angle = Math.atan2(friend.y - s.y, friend.x - s.x);
           friend.angle = Math.atan2(s.y - friend.y, s.x - friend.x);
           s.dialogue = randomOf(['最近总觉得这地方怪怪的。', '等会儿一起去看看？', '你听到刚才的声音了吗？']);

@@ -436,8 +436,8 @@ export function buildWorld(): World {
       .map((door) => {
         const cx = door.x + door.w / 2;
         const cy = door.y + door.h / 2;
-        const depth = 190;
-        const sideGap = 72;
+        const depth = 260;
+        const sideGap = 96;
         if (door.w >= door.h) {
           const fromNorth = Math.abs(cy - room.y) <= Math.abs(cy - (room.y + room.h));
           return {
@@ -460,8 +460,8 @@ export function buildWorld(): World {
     for (const neighborId of room.neighbors) {
       const neighbor = roomById.get(neighborId);
       if (!neighbor?.id.startsWith('street')) continue;
-      const depth = 190;
-      const sideGap = 72;
+      const depth = 260;
+      const sideGap = 96;
       const overlapY0 = Math.max(room.y, neighbor.y);
       const overlapY1 = Math.min(room.y + room.h, neighbor.y + neighbor.h);
       const overlapX0 = Math.max(room.x, neighbor.x);
