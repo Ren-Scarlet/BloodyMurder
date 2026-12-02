@@ -58,47 +58,73 @@ app.innerHTML = `
   <canvas id="rt-canvas"></canvas>
 
   <div id="hud" class="rt-hud" hidden>
-    <div class="rt-topbar">
-      <div class="rt-hud-killer">
-        <i class="rt-hud-face" id="hud-killer-face"></i>
-        <div class="rt-hud-killer-copy">
-          <b id="hud-killer">杀手</b>
-          <span id="hud-killer-title">称号</span>
-          <em id="hud-contract">契约</em>
-        </div>
+    <div class="rt-topline">
+      <div class="rt-brand">
+        <span class="rt-brand-sigil">†</span>
+        <div><strong>暗 夜 杀 机</strong><small>NIGHT HUNT · THE HUNT BEGINS</small></div>
       </div>
-
-      <div class="rt-hud-center">
-        <div class="rt-threat">
-          <span id="hud-detect">未被发现</span>
-          <b><i id="hud-alarm">0</i><small>/100 警报</small></b>
+      <div class="rt-topbar">
+        <div class="rt-hud-killer">
+          <i class="rt-hud-face" id="hud-killer-face"></i>
+          <div class="rt-hud-killer-copy">
+            <b id="hud-killer">杀手</b>
+            <span id="hud-killer-title">称号</span>
+            <em id="hud-contract">契约</em>
+          </div>
         </div>
-        <div class="rt-alarmbar"><i id="hud-alarm-bar"></i></div>
-        <div class="rt-objective"><span id="hud-progress">0 / 0</span><span id="hud-clock">00:00</span><em id="hud-stance">正常</em></div>
-      </div>
-
-      <div class="rt-hud-roster">
-        <div class="rt-roster-head"><span id="hud-alive-count">6</span> 人仍在屋里</div>
-        <div class="rt-roster-list" id="hud-alive"></div>
+        <div class="rt-hud-center">
+          <div class="rt-threat">
+            <span id="hud-detect">未被发现</span>
+            <b><i id="hud-alarm">0</i><small>/100 警报</small></b>
+          </div>
+          <div class="rt-alarmbar"><i id="hud-alarm-bar"></i></div>
+          <div class="rt-objective"><span id="hud-progress">0 / 0</span><span id="hud-clock">00:00</span><em id="hud-stance">正常</em></div>
+        </div>
         <button class="rt-mute" id="hud-mute" title="开关音效与背景音乐">音效 开</button>
       </div>
     </div>
 
-    <section class="rt-intel-panel rt-task-panel" aria-label="本局任务">
-      <header><b>本局任务</b><span id="hud-task-clock">00:00</span></header>
+    <div class="rt-objective-summary" data-hud-action="toggle-task-drawer" role="button" tabindex="0" aria-label="展开任务详情">
+      <i class="rt-objective-dot"></i>
+      <div><b id="hud-summary-task">本局契约</b><span><strong id="hud-summary-alive">6</strong> 名幸存者仍在猎场 · <span id="hud-summary-progress">0 / 0</span></span></div>
+      <span class="rt-summary-open">任务详情⌄</span>
+    </div>
+
+    <nav class="rt-right-tools" aria-label="情报面板">
+      <button type="button" data-hud-action="toggle-task-drawer"><span>☷</span><em>任务</em></button>
+      <button type="button" data-hud-action="toggle-map-event-feed"><span>◷</span><em>现场动态</em></button>
+      <button type="button" data-hud-action="toggle-survivor-roster"><span>♟</span><em>幸存者列表</em></button>
+      <button type="button" data-hud-action="toggle-person-dossier"><span>▤</span><em>人物详情</em></button>
+      <button type="button" data-hud-action="toggle-game-hud"><span>◉</span><em>隐藏界面</em></button>
+    </nav>
+
+    <section class="rt-task-drawer" id="task-drawer" hidden aria-label="任务详情">
+      <button type="button" class="rt-drawer-close" data-hud-action="toggle-task-drawer" aria-label="关闭任务详情">×</button>
+      <h3>当前任务 / OBJECTIVE</h3>
       <strong id="hud-task-name">任务目标</strong>
       <p id="hud-task-desc">完成契约目标，阻止幸存者逃离</p>
       <div class="rt-task-track"><i id="hud-task-fill"></i></div>
       <div class="rt-task-stats"><span id="hud-task-progress">0 / 0</span><span id="hud-task-kills">击杀 0 · 处决 0</span></div>
-      <div class="rt-task-alarm"><span>警报</span><b id="hud-task-alarm">0 / 100</b></div>
+      <div class="rt-task-alarm"><span>警报</span><b id="hud-task-alarm">0 / 100</b><span id="hud-task-clock">00:00</span></div>
+      <p class="rt-task-live-note">实时契约进度 · 完成目标即可结束猎杀</p>
     </section>
 
-    <section class="rt-intel-panel rt-survivor-detail" id="hud-survivor-detail" aria-label="幸存者详情">
-      <header><b>幸存者信息</b><span id="hud-survivor-room">位置未知</span></header>
-      <div class="rt-detail-empty">选择右上方幸存者查看状态</div>
-    </section>
-
-    <div class="rt-feed" id="hud-feed"></div>
+    <aside class="rt-hunt-sidebar" aria-label="猎场情报">
+      <section class="rt-intel-panel rt-event-panel" id="hud-event-panel">
+        <header><b>现场动态 · 即时情报</b><button type="button" data-hud-action="toggle-map-event-feed" aria-label="收起现场动态">×</button></header>
+        <div class="rt-feed" id="hud-feed"><div class="rt-feed-line">等待猎场动静……</div></div>
+      </section>
+      <section class="rt-intel-panel rt-roster-panel" id="hud-roster-panel">
+        <header><b>幸存者列表</b><span><i id="hud-alive-count">6</i> 人仍在猎场</span></header>
+        <div class="rt-roster-list" id="hud-alive"></div>
+      </section>
+      <section class="rt-intel-panel rt-dossier-panel" id="hud-dossier-panel">
+        <div id="hud-survivor-detail">
+          <header><b>人物详情</b><span>选择幸存者查看</span></header>
+          <div class="rt-detail-empty">点击幸存者档案，查看当前状态</div>
+        </div>
+      </section>
+    </aside>
 
     <div class="rt-bottom">
       <div class="rt-meters">
@@ -493,6 +519,37 @@ $('hud-alive').addEventListener('click', (event) => {
   if (state.sim) updateIntelHud(state.sim);
 });
 
+$('hud').addEventListener('click', (event) => {
+  const target = (event.target as HTMLElement).closest<HTMLElement>('[data-hud-action]');
+  if (!target) return;
+  const action = target.dataset.hudAction;
+  const hud = $('hud');
+  const toggle = (id: string) => {
+    const panel = $(id);
+    panel.hidden = !panel.hidden;
+    target.setAttribute('aria-expanded', String(!panel.hidden));
+  };
+  if (action === 'toggle-task-drawer') {
+    const drawer = $('task-drawer');
+    drawer.hidden = !drawer.hidden;
+  } else if (action === 'toggle-map-event-feed') {
+    toggle('hud-event-panel');
+  } else if (action === 'toggle-survivor-roster') {
+    toggle('hud-roster-panel');
+  } else if (action === 'toggle-person-dossier') {
+    toggle('hud-dossier-panel');
+  } else if (action === 'toggle-game-hud') {
+    hud.classList.toggle('rt-hud-hidden');
+  }
+});
+$('hud').addEventListener('keydown', (event) => {
+  const target = event.target as HTMLElement;
+  if ((event.key === 'Enter' || event.key === ' ') && target.dataset.hudAction === 'toggle-task-drawer') {
+    event.preventDefault();
+    $('task-drawer').hidden = !$('task-drawer').hidden;
+  }
+});
+
 $<HTMLButtonElement>('hud-mute').addEventListener('click', () => {
   const muted = toggleMute();
   $('hud-mute').textContent = muted ? '音效 关' : '音效 开';
@@ -605,6 +662,8 @@ function survivorStateLabel(stateName: Sim['survivors'][number]['state']): strin
 function updateIntelHud(sim: Sim) {
   const progress = Math.min(sim.contract.progress, sim.contract.target);
   $('hud-task-name').textContent = sim.contract.label;
+  $('hud-summary-task').textContent = sim.contract.label;
+  $('hud-summary-progress').textContent = `${progress} / ${sim.contract.target}`;
   $('hud-task-desc').textContent = sim.contract.kind === 'kill_count'
     ? '击杀指定数量的幸存者，完成本局契约。'
     : sim.contract.kind === 'marked_kill'
@@ -693,6 +752,7 @@ function updateHud(sim: Sim) {
   $('kp-ap-val').textContent = String(Math.round(sim.player.stamina));
   const alive = sim.survivors.filter((s) => s.health !== 'dead').length;
   $('hud-alive-count').textContent = String(alive);
+  $('hud-summary-alive').textContent = String(alive);
   updateIntelHud(sim);
 
   const powerState = $('hud-power-state');
