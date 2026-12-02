@@ -474,8 +474,7 @@ export function buildWorld(): World {
     const roomDoors = doors.filter((door) => door.a === room.id || door.b === room.id);
     if (!roomDoors.length) return true;
 
-    const step = 20;
-    const margin = 20;
+    // 与实时寻路网格保持相同的 10px 采样和 14px 身体半径，避免粗采样漏掉窄通道。\n    const step = 10;\n    const margin = 15;
     const cols = Math.max(1, Math.floor((room.w - margin * 2) / step) + 1);
     const rows = Math.max(1, Math.floor((room.h - margin * 2) / step) + 1);
     const points: Array<{ x: number; y: number; free: boolean }> = [];
@@ -487,7 +486,7 @@ export function buildWorld(): World {
           prop.room === room.id &&
           !prop.broken &&
           !(prop.kind === 'pallet' && !prop.down) &&
-          circleHitsRect(x, y, 16, prop),
+          circleHitsRect(x, y, 14, prop),
         );
         points.push({ x, y, free: !blocked });
       }
@@ -504,7 +503,7 @@ export function buildWorld(): World {
           best = index;
         }
       });
-      return bestDistance <= 52 ? best : -1;
+      return bestDistance <= 32 ? best : -1;
     };
 
     const targets = [
