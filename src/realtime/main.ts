@@ -124,13 +124,6 @@ app.innerHTML = `
     </aside>
 
     <div class="rt-bottom">
-      <div class="rt-meters">
-        <div class="rt-meter"><b id="hud-blood">0</b><small>本局血点</small></div>
-        <div class="rt-meter"><b id="hud-kills">0</b><small>击杀</small></div>
-        <div class="rt-meter"><b id="hud-escaped">0</b><small>逃离</small></div>
-        <div class="rt-stamina"><i id="hud-stamina-bar"></i><small>体力</small></div>
-      </div>
-
       <div class="rt-skills"><div class="rt-slots" id="hud-slots"></div></div>
 
       <div class="rt-keys">WASD 移动 · 鼠标转向 · 左键 挥刀/劈门 · Shift 冲刺 · Ctrl 蹲伏 · F 力量 · Q 大招 · E 互动 · 1–4 出牌 · R 重开</div>
