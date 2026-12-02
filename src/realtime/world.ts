@@ -509,7 +509,7 @@ export function buildWorld(): World {
           best = index;
         }
       });
-      return bestDistance <= 32 ? best : -1;
+      return bestDistance <= 18 ? best : -1;
     };
 
     const targets = [
