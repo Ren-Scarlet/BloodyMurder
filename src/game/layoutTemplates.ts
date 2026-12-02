@@ -83,17 +83,25 @@ export const LAYOUT_TEMPLATES = {
     preferredLinks: [['corridor','study'],['study','guestroom'],['hall','foyer'],['hall','corridor'],['corridor','bedroom'],['corridor','nursery'],['corridor','guestroom'],['corridor','study'],['study','library'],['library','wine'],['stairwell','basement'],['basement','workshop'],['laundry','storage'],['kitchen','dining'],['chapel','foyer']],
   },
   lampkin: {
-    style: 'street', dimensions: [22, 16], extraDoorCount: 4,
+    style: 'street', dimensions: [24, 18], extraDoorCount: 5,
+    // 小镇骨架：中央东西向主马路，两侧分成八栋独立住宅/附属建筑，
+    // 房屋之间留出院落与侧巷，不再把整条街做成上下两大片连续楼板。
     footprint: [
-      { left: 0, top: 0, width: 22, height: 7 },
-      { left: 0, top: 9, width: 22, height: 7 },
+      { left: 0, top: 0, width: 5, height: 8 },
+      { left: 6, top: 0, width: 5, height: 8 },
+      { left: 12, top: 0, width: 5, height: 8 },
+      { left: 18, top: 0, width: 6, height: 8 },
+      { left: 0, top: 10, width: 5, height: 8 },
+      { left: 6, top: 10, width: 5, height: 8 },
+      { left: 12, top: 10, width: 5, height: 8 },
+      { left: 18, top: 10, width: 6, height: 8 },
     ],
     fixedRooms: [
-      { room: 'street_exit_west', region: { left: 0, top: 7, width: 3, height: 2 } },
-      { room: 'street_west', region: { left: 3, top: 7, width: 5, height: 2 } },
-      { room: 'street_center', region: { left: 8, top: 7, width: 6, height: 2 } },
-      { room: 'street_east', region: { left: 14, top: 7, width: 5, height: 2 } },
-      { room: 'street_exit_east', region: { left: 19, top: 7, width: 3, height: 2 } },
+      { room: 'street_exit_west', region: { left: 0, top: 8, width: 3, height: 2 } },
+      { room: 'street_west', region: { left: 3, top: 8, width: 5, height: 2 } },
+      { room: 'street_center', region: { left: 8, top: 8, width: 8, height: 2 } },
+      { room: 'street_east', region: { left: 16, top: 8, width: 5, height: 2 } },
+      { room: 'street_exit_east', region: { left: 21, top: 8, width: 3, height: 2 } },
     ],
     roomOrder: ['attic','nursery','bedroom','guestroom','bathroom','balcony','foyer','hall','corridor','study','library','dining','kitchen','conservatory','exit','workshop','storage','laundry','stairwell','basement','wine','chapel','garage','street_exit_west','street_west','street_center','street_east','street_exit_east'],
     preferredLinks: [['street_exit_west','street_west'],['street_west','street_center'],['street_center','street_east'],['street_east','street_exit_east'],['hall','foyer'],['hall','corridor'],['corridor','bedroom'],['corridor','nursery'],['corridor','guestroom'],['bedroom','bathroom'],['kitchen','dining'],['dining','hall'],['stairwell','basement'],['basement','workshop'],['workshop','storage'],['laundry','basement'],['conservatory','balcony']],
