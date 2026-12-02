@@ -130,7 +130,7 @@ app.innerHTML = `
 
     <div class="rt-interact" id="hud-interact" hidden></div>
     <div class="rt-toast" id="hud-toast"></div>
-    <div class="rt-channel" id="hud-channel" hidden><i></i><span>处决中</span></div>
+    <div class="rt-channel" id="hud-channel" hidden><i></i><div class="rt-qte-track" id="hud-qte-track" hidden><b></b><em id="hud-qte-marker"></em></div><span>处决中</span></div>
     <div class="rt-crosshair" id="hud-crosshair"></div>
     <div class="rt-execution-caption" id="hud-execution-caption" hidden>
       <b id="exec-title"></b>
@@ -795,10 +795,18 @@ function updateHud(sim: Sim) {
   if (sim.player.executeTimer > 0) {
     channel.hidden = false;
     const label=channel.querySelector('span');
-    if(label)label.textContent=sim.player.executeKind==='qte'?(sim.player.executeTimer<=0.72&&sim.player.executeTimer>=0.32?'现在按空格！':'QTE：等待提示'):sim.player.executeKind==='special'?'地点处决中':'普通处决中';
-    const total=sim.player.executeKind==='qte'?1.15:2.3;
-    const bar = channel.querySelector('i');
-    if (bar) bar.style.width = `${Math.round((1 - sim.player.executeTimer / total) * 100)}%`;
+    const isQte = sim.player.executeKind === 'qte';
+    if(label)label.textContent=isQte?'左右移动指针，进入中央亮区时按空格':sim.player.executeKind==='special'?'地点处决中':'普通处决中';
+    const total=isQte?1.15:2.3;
+    const bar = channel.querySelector(':scope > i') as HTMLElement | null;
+    const track = $('hud-qte-track');
+    track.hidden = !isQte;
+    if (bar) bar.style.width = isQte ? '0%' : `${Math.round((1 - sim.player.executeTimer / total) * 100)}%`;
+    if (isQte) {
+      const progress = 1 - sim.player.executeTimer / 1.15;
+      const marker = 50 + 44 * Math.sin(progress * Math.PI * 2 * 1.35);
+      $('hud-qte-marker').style.left = `${marker}%`;
+    }
   } else {
     channel.hidden = true;
   }
