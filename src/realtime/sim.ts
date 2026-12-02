@@ -82,7 +82,7 @@ export function doorInFront(sim: Sim, range = 88, arc = 1.05): Door | null {
   let best: Door | null = null;
   let bestScore = Infinity;
   for (const door of sim.world.doors) {
-    if (door.state === 'broken') continue;
+    if (door.state === 'broken' || (door.a.startsWith('street') && door.b.startsWith('street'))) continue;
     const d = Math.hypot(door.x + door.w / 2 - p.x, door.y + door.h / 2 - p.y);
     if (d > range) continue;
     const to = Math.atan2(door.y + door.h / 2 - p.y, door.x + door.w / 2 - p.x);
@@ -276,7 +276,7 @@ export function nearestInteraction(sim: Sim): Interaction {
   }
 
   for (const door of sim.world.doors) {
-    if (door.state === 'broken') continue;
+    if (door.state === 'broken' || (door.a.startsWith('street') && door.b.startsWith('street'))) continue;
     consider({ kind: 'door', door }, door.x + door.w / 2, door.y + door.h / 2, 100);
   }
 
