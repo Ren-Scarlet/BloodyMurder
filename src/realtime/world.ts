@@ -33,7 +33,7 @@ export const WALL = 14;
 /** 房间地板边缘到墙内的安全内缩。 */
 export const INSET = 32;
 /** 门洞宽度范围。 */
-const DOOR_MIN = 68;
+const DOOR_MIN = 84;
 const DOOR_MAX = 116;
 
 export interface Rect {
@@ -763,7 +763,8 @@ export type BlockMode = 'body' | 'sight' | 'nav';
 
 /** 关着的门当一块比墙略厚的板，免得身体从门缝里挤过去。 */
 export function doorSlab(door: Door): Rect {
-  const pad = 7;
+  // 门框只负责视觉；身体半径已在碰撞检测中计算，不再额外侵占门洞净宽。
+  const pad = 0;
   if (door.side === 'n' || door.side === 's') {
     return { x: door.x, y: door.y - pad, w: door.w, h: door.h + pad * 2 };
   }
@@ -896,7 +897,7 @@ export function moveBody(
 ): { moved: number } {
   const length = Math.hypot(dx, dy);
   if (length < 0.0001) return { moved: 0 };
-  const steps = Math.max(1, Math.ceil(length / 4));
+  const steps = Math.max(1, Math.ceil(length / 2));
   const sx = dx / steps;
   const sy = dy / steps;
   let moved = 0;
