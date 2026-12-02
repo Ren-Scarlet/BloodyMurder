@@ -1710,3 +1710,15 @@ body {
   .rt-kp-res-line b,.rt-kp-ap b { font-size:10px; }
   .rt-kp-res-icon { width:14px; height:14px; }
 }
+
+
+/* 人物立绘统一放大裁切，避免完整全身图缩成细长小牌子。 */
+.rt-kp-face {
+  flex-basis: 132px !important;
+  width: 112px !important;
+  height: 132px !important;
+  background-size: cover !important;
+  background-position: center 32% !important;
+}
+.rt-hud-face { background-size: cover !important; background-position: center 28% !important; }
+.rt-detail-person img { object-fit: cover !important; object-position: center 28% !important; }
