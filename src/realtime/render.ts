@@ -794,7 +794,9 @@ export class Renderer {
     const p = sim.player;
 
     // 玩家用杀手本人的立绘：一眼就知道这局你扮的是谁
-    drawPortrait(ctx, p.x, p.y, sim.killer.portrait, {
+    const swingT = p.swingTimer > 0 ? 1 - p.swingTimer / 0.32 : 0;
+    const lunge = p.swingTimer > 0 ? Math.sin(swingT * Math.PI) * 9 : 0;
+    drawPortrait(ctx, p.x + Math.cos(p.angle) * lunge, p.y + Math.sin(p.angle) * lunge, sim.killer.portrait, {
       r: p.r + (p.crouching ? 10 : 13),
       angle: p.angle,
       ring: p.undetectable ? '#6f9a80' : '#c05a46',
@@ -803,32 +805,29 @@ export class Renderer {
     // 挥刀：旧版是「杀手抖动 + 一道从左上到右下的刀光」，不是画一圈弧线。
     // 弧线会像贴纸一样绕着人转，没有发力感；刀光一闪才像真的砍下去。
     if (p.swingTimer > 0) {
-      const t = 1 - p.swingTimer / 0.24;
-      // 杀手轻微前倾抖动（killerAttack）
+      const t = swingT;
+      // 先前冲，再以左上至右下的斜线挥砍；不再像绕角色画一圈光环。
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.rotate(p.angle + (t < 0.5 ? -0.12 : 0.1) * Math.sin(t * Math.PI));
-      // 刀光：一条从身前斜劈出去的红橙光痕，很快淡出（bladeSlash）
-      const slashLen = 86;
-      const alpha = t < 0.4 ? t / 0.4 : 1 - (t - 0.4) / 0.6;
-      const grad = ctx.createLinearGradient(18, 0, slashLen, 0);
-      grad.addColorStop(0, 'rgba(255,220,190,0)');
-      grad.addColorStop(0.35, `rgba(255,210,170,${0.9 * alpha})`);
-      grad.addColorStop(0.7, `rgba(233,75,62,${0.85 * alpha})`);
-      grad.addColorStop(1, 'rgba(216,44,36,0)');
+      ctx.rotate(p.angle + (t < 0.5 ? -0.2 : 0.14) * Math.sin(t * Math.PI));
+      const alpha = t < 0.32 ? t / 0.32 : Math.max(0, 1 - (t - 0.32) / 0.68);
+      const grad = ctx.createLinearGradient(14, -24, 82, 28);
+      grad.addColorStop(0, 'rgba(255,230,205,0)');
+      grad.addColorStop(0.32, `rgba(255,218,174,${0.95 * alpha})`);
+      grad.addColorStop(0.68, `rgba(226,64,54,${0.9 * alpha})`);
+      grad.addColorStop(1, 'rgba(180,28,24,0)');
       ctx.strokeStyle = grad;
-      ctx.lineWidth = 6;
+      ctx.lineWidth = 7;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(14, -2);
-      ctx.lineTo(slashLen, 6);
+      ctx.moveTo(14, -24);
+      ctx.lineTo(82, 28);
       ctx.stroke();
-      // 刀光外发光
-      ctx.strokeStyle = `rgba(237,89,71,${0.4 * alpha})`;
-      ctx.lineWidth = 12;
+      ctx.strokeStyle = `rgba(237,89,71,${0.38 * alpha})`;
+      ctx.lineWidth = 14;
       ctx.beginPath();
-      ctx.moveTo(14, -2);
-      ctx.lineTo(slashLen, 6);
+      ctx.moveTo(14, -24);
+      ctx.lineTo(82, 28);
       ctx.stroke();
       ctx.restore();
     }
@@ -866,6 +865,8 @@ export class Renderer {
     const p = sim.player;
     const hear = this.visionRadius(sim) * 1.7;
     for (const n of sim.noises) {
+      // 杀手自己的脚步仍参与 AI 听觉判定，但不再在脚底画出一圈圈光环。
+      if (n.source === 'walk' || n.source === 'sprint') continue;
       if (n.power < 30) continue;
       const d = Math.hypot(n.x - p.x, n.y - p.y);
       const audible = 1 - d / hear;
