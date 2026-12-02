@@ -1,8 +1,7 @@
 import { buildLayout } from '../src/game/rooms';
 import { HUNTING_GROUNDS, applyHuntingGround } from '../src/game/maps';
 import { buildWorld, blockedAt } from '../src/realtime/world';
-import { buildNav, findPath } from '../src/realtime/nav';
-import { createSeededRandom, withRandomSource } from '../src/game/random';
+import { buildNav, findPath } from '../src/realtime/nav'; 
 import { LAYOUT_TEMPLATES } from '../src/game/layoutTemplates';
 
 let pass = 0;
