@@ -196,7 +196,7 @@ export type Interaction =
   | { kind: 'exit' | 'none' }
   | { kind: 'downed'; target: Survivor }
   | { kind: 'corpse'; corpse: CorpseMarker }
-  | { kind: 'special'; method: ExecutionMethod }
+  | { kind: 'special'; method: ExecutionMethod; prop: Prop }
   | { kind: 'breaker'; circuit: PowerCircuit }
   | { kind: 'door'; door: Door }
   | { kind: 'locker'; prop: Prop; inside: Survivor | null }
@@ -210,7 +210,7 @@ export type Interaction =
 export function nearestInteraction(sim: Sim): Interaction {
   const p = sim.player;
   if(p.carriedCorpseId){const locker=sim.world.props.filter(v=>v.kind==='locker'&&!v.broken).map(prop=>({prop,d:Math.hypot(prop.x+prop.w/2-p.x,prop.y+prop.h/2-p.y)})).filter(v=>v.d<90).sort((a,b)=>a.d-b.d)[0];return locker?{kind:'locker',prop:locker.prop,inside:null}:{kind:'none'};}
-  if(p.carryId){const methods=executionMethodsAtRoom(p.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);if(methods.length){const method=methods.find(m=>m.id===sim.selectedExecutionMethodId)??methods[0];return {kind:'special',method};}return {kind:'none'};}
+  if(p.carryId){const facilities=sim.world.props.filter(v=>v.kind==='executionSite'&&!v.broken&&v.room===p.room.id&&v.executionMethodId&&(sim.executionSiteUses[v.executionMethodId]??0)<3).map(prop=>({prop,d:Math.hypot(prop.x+prop.w/2-p.x,prop.y+prop.h/2-p.y)})).filter(v=>v.d<86).sort((a,b)=>a.d-b.d);const chosen=facilities.find(v=>v.prop.executionMethodId===sim.selectedExecutionMethodId)??facilities[0];if(chosen){const method=executionMethodsAtRoom(p.room.id as never).find(m=>m.id===chosen.prop.executionMethodId);if(method)return {kind:'special',method,prop:chosen.prop};}return {kind:'none'};}
 
   if (sim.exitOpen) {
     const gate = sim.world.gate;
@@ -286,7 +286,7 @@ export function nearestInteraction(sim: Sim): Interaction {
 /** HUD 用的一行提示。 */
 export function interactionHint(sim: Sim): string {
   if(sim.player.carriedCorpseId)return 'E 放下尸体 / 靠近衣柜可藏匿';
-  if(sim.player.carryId){const methods=executionMethodsAtRoom(sim.player.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);if(methods.length){const method=methods.find(m=>m.id===sim.selectedExecutionMethodId)??methods[0];return 'E '+method.name+' · Q切换 · G放下目标';}return 'E 放下目标 · G也可放下';}
+  if(sim.player.carryId){const near=nearestInteraction(sim);return near.kind==='special'?'E 在'+near.method.name+'前执行地点处决 · Q切换 · G放下目标':'把目标带到房间里的处决设施旁 · Q切换设施 · G放下';}
   const it = nearestInteraction(sim);
   switch (it.kind) {
     case 'exit':
@@ -323,8 +323,9 @@ function interact(sim: Sim, forceDrop = false) {
   if(p.carriedCorpseId){const body=sim.corpses.find(v=>v.id===p.carriedCorpseId);const locker=sim.world.props.filter(v=>v.kind==='locker'&&!v.broken).map(prop=>({prop,d:Math.hypot(prop.x+prop.w/2-p.x,prop.y+prop.h/2-p.y)})).filter(v=>v.d<90).sort((a,b)=>a.d-b.d)[0];if(body&&locker&&!forceDrop){body.carried=false;body.hidden=true;body.x=locker.prop.x+locker.prop.w/2;body.y=locker.prop.y+locker.prop.h/2;body.room=sim.world.roomById.get(locker.prop.room as never)??p.room;p.carriedCorpseId=null;pushFeed(sim,'你把 '+body.name+' 的尸体藏进衣柜','good');sfxAt('cabinet',sim,body.x,body.y,0.8);return;}if(body){body.carried=false;body.x=p.x+Math.cos(p.angle)*30;body.y=p.y+Math.sin(p.angle)*30;body.room=roomAtPoint(sim.world,body.x,body.y)??p.room;}p.carriedCorpseId=null;pushFeed(sim,'你放下了搬运的尸体','info');return;}
   if (p.carryId) {
     const carried=sim.survivors.find(s=>s.id===p.carryId);
-    const methods=executionMethodsAtRoom(p.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);
-    if(!forceDrop&&methods.length&&carried&&carried.health==='downed'){const method=methods.find(m=>m.id===sim.selectedExecutionMethodId)??methods[0];p.executeTimer=EXECUTE_TIME;p.executeTarget=carried.id;p.executeKind='special';p.executeSiteId=method.id;sim.selectedExecutionMethodId=method.id;sfxAt('execute',sim,carried.x,carried.y,1);pushFeed(sim,'开始地点处决：'+method.name,'bad');return;}
+    const site=nearestInteraction(sim);
+    if(!forceDrop&&site.kind==='special'&&carried&&carried.health==='downed'){const method=site.method;p.executeTimer=EXECUTE_TIME;p.executeTarget=carried.id;p.executeKind='special';p.executeSiteId=method.id;sim.selectedExecutionMethodId=method.id;sfxAt('execute',sim,carried.x,carried.y,1);pushFeed(sim,'在'+method.name+'前开始地点处决','bad');return;}
+    if(!forceDrop){sim.toast='请把幸存者带到对应处决设施旁，再按 E';sim.toastTimer=1.5;return;}
     if(carried&&carried.health==='downed'){const x=p.x+Math.cos(p.angle)*30,y=p.y+Math.sin(p.angle)*30;carried.x=x;carried.y=y;carried.room=roomAtPoint(sim.world,x,y)??p.room;carried.path=[];carried.pathGoal=null;carried.repathTimer=0;pushFeed(sim,'你把 '+carried.name+' 放回地面','info');sim.floats.push({x,y:y-18,text:'已放下',life:1.2,color:'#d9b06a'});}
     p.carryId=null;p.carryDistanceRooms=0;return;
   }
@@ -517,7 +518,7 @@ function attack(sim: Sim) {
 
 
 function addCorpse(sim: Sim,target: Survivor,deathMethod: string) {if(sim.corpses.some(body=>body.personId===target.id))return;sim.corpses.push({id:'corpse-'+target.id,personId:target.id,name:target.name,portrait:target.portrait,gender:target.gender,x:target.x,y:target.y,room:target.room,carried:false,hidden:false,deathMethod});}
-function cycleExecutionSite(sim: Sim) {const p=sim.player;if(!p.carryId)return;const methods=executionMethodsAtRoom(p.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);if(!methods.length){sim.toast='当前房间没有可用的地点处决设施';sim.toastTimer=1.4;return;}const i=methods.findIndex(m=>m.id===sim.selectedExecutionMethodId);const method=methods[(i+1+methods.length)%methods.length];sim.selectedExecutionMethodId=method.id;sim.toast='已选择：'+method.name+'（'+(sim.executionSiteUses[method.id]??0)+'/3）';sim.toastTimer=1.5;}
+function cycleExecutionSite(sim: Sim) {const p=sim.player;if(!p.carryId)return;const methods=sim.world.props.filter(v=>v.kind==='executionSite'&&!v.broken&&v.room===p.room.id&&v.executionMethodId&&(sim.executionSiteUses[v.executionMethodId]??0)<3).map(v=>executionMethodsAtRoom(p.room.id as never).find(m=>m.id===v.executionMethodId)).filter((m):m is ExecutionMethod=>Boolean(m));if(!methods.length){sim.toast='当前房间没有可用的实体处决设施';sim.toastTimer=1.4;return;}const i=methods.findIndex(m=>m.id===sim.selectedExecutionMethodId);const method=methods[(i+1+methods.length)%methods.length];sim.selectedExecutionMethodId=method.id;sim.toast='已选择设施：'+method.name+'（走到设施旁按 E）';sim.toastTimer=1.5;}
 function startQteExecution(sim: Sim) {
   const p=sim.player;if(p.carryId||p.carriedCorpseId||sim.frenzy<50||p.executeTimer>0||p.stunned>0)return;
   const target=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0]?.s;
