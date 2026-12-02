@@ -181,7 +181,8 @@ for (const ground of HUNTING_GROUNDS) {
   for (const room of world.rooms) {
     if (room.id === world.entry.id) continue;
     const roomDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id);
-    const reachable = room.id.startsWith('street')
+    const openStreetAccess = room.id.startsWith('street') || room.neighbors.some((id) => id.startsWith('street'));
+    const reachable = openStreetAccess
       ? findPath(world, grid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
       : roomDoors.some((door) => {
       const cx = door.x + door.w / 2;
@@ -213,10 +214,12 @@ for (const ground of HUNTING_GROUNDS) {
     if (!room) return id;
     const actualDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id)
       .map((door) => `${door.a}<->${door.b}(${door.state})`);
-    const streetPath = room.id.startsWith('street')
+    const streetPath = room.id.startsWith('street') || room.neighbors.some((id) => id.startsWith('street'))
       ? findPath(world, grid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
       : null;
-    const unlockedReachable = world.doors
+    const unlockedReachable = streetPath === true
+      ? findPath(world, unlockedGrid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
+      : world.doors
       .filter((door) => door.a === room.id || door.b === room.id)
       .some((door) => {
         const cx = door.x + door.w / 2, cy = door.y + door.h / 2;
@@ -226,7 +229,9 @@ for (const ground of HUNTING_GROUNDS) {
         return findPath(world, unlockedGrid, { x: world.entry.cx, y: world.entry.cy },
           { x: cx + dx * 72, y: cy + dy * 72 }, 14).length > 0;
       });
-    const noPropsReachable = world.doors
+    const noPropsReachable = streetPath === true
+      ? findPath(noPropsWorld, noPropsGrid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
+      : world.doors
       .filter((door) => door.a === room.id || door.b === room.id)
       .some((door) => {
         const cx = door.x + door.w / 2, cy = door.y + door.h / 2;
