@@ -340,14 +340,38 @@ export function buildWorld(): World {
 
   const circuits: PowerCircuit[] = [];
   const lockedPerRoom = new Set<RoomId>();
-  for (const door of candidates.slice(0, 2)) {
-    // 一间房最多锁一扇门：两扇都锁上就真的把人关死在里面了
+  const lockedDoorIds = new Set<string>();
+  // 门数不少于两扇只是初筛；真正上锁前还要验证移除这扇门后整张房间图仍连通。
+  const remainsConnected = (excluded: Set<string>): boolean => {
+    const reached = new Set<RoomId>([ENTRY_ROOM]);
+    const queue: RoomId[] = [ENTRY_ROOM];
+    for (let cursor = 0; cursor < queue.length; cursor += 1) {
+      const current = queue[cursor];
+      for (const door of doors) {
+        if (excluded.has(door.id)) continue;
+        const next = door.a === current ? door.b : door.b === current ? door.a : null;
+        if (!next || reached.has(next)) continue;
+        reached.add(next);
+        queue.push(next);
+      }
+    }
+    return reached.size === rooms.length && reached.has(EXIT_ROOM);
+  };
+
+  for (const door of candidates) {
+    if (circuits.length >= 2) break;
+    // 一间房最多锁一扇门，且锁门后必须仍能从入口到达所有房间和出口。
     if (lockedPerRoom.has(door.a) || lockedPerRoom.has(door.b)) continue;
+    const trialLocks = new Set(lockedDoorIds);
+    trialLocks.add(door.id);
+    if (!remainsConnected(trialLocks)) continue;
+
     const roomId = (perRoom.get(door.a) ?? 0) >= (perRoom.get(door.b) ?? 0) ? door.a : door.b;
     const room = roomById.get(roomId);
     if (!room) continue;
     lockedPerRoom.add(door.a);
     lockedPerRoom.add(door.b);
+    lockedDoorIds.add(door.id);
     const id = `c${circuits.length}`;
     door.state = 'locked';
     door.hp = 3;
@@ -373,10 +397,86 @@ export function buildWorld(): World {
 
   const props: Prop[] = [];
   let propSeq = 0;
+  const intersects = (a: Rect, b: Rect, gap = 8): boolean =>
+    a.x < b.x + b.w + gap && a.x + a.w + gap > b.x &&
+    a.y < b.y + b.h + gap && a.y + a.h + gap > b.y;
+
+  // 门洞内侧必须留出一条可供玩家和 NPC 穿过的入口走廊。
+  // 家具、电话、衣柜、图腾等所有实体物件都走同一套安全摆放检查。
+  const doorApproaches = (room: WorldRoom): Rect[] => doors
+    .filter((door) => door.a === room.id || door.b === room.id)
+    .map((door) => {
+      const cx = door.x + door.w / 2;
+      const cy = door.y + door.h / 2;
+      const depth = 96;
+      const sideGap = 28;
+      if (door.w >= door.h) {
+        const fromNorth = Math.abs(cy - room.y) <= Math.abs(cy - (room.y + room.h));
+        return {
+          x: door.x - sideGap,
+          y: fromNorth ? room.y : room.y + room.h - depth,
+          w: door.w + sideGap * 2,
+          h: depth,
+        };
+      }
+      const fromWest = Math.abs(cx - room.x) <= Math.abs(cx - (room.x + room.w));
+      return {
+        x: fromWest ? room.x : room.x + room.w - depth,
+        y: door.y - sideGap,
+        w: depth,
+        h: door.h + sideGap * 2,
+      };
+    });
+
+  const fitsRoom = (room: WorldRoom, rect: Rect): boolean => {
+    const margin = 12;
+    if (
+      rect.x < room.x + margin || rect.y < room.y + margin ||
+      rect.x + rect.w > room.x + room.w - margin ||
+      rect.y + rect.h > room.y + room.h - margin
+    ) return false;
+    if (doorApproaches(room).some((zone) => intersects(rect, zone, 0))) return false;
+    if (props.some((other) => other.room === room.id && !other.broken && intersects(rect, other, 10))) return false;
+    return true;
+  };
+
+  const safePosition = (room: WorldRoom, desired: Rect): Rect | null => {
+    const maxX = room.x + room.w - desired.w - 12;
+    const maxY = room.y + room.h - desired.h - 12;
+    const preferred = {
+      x: clamp(desired.x, room.x + 12, maxX),
+      y: clamp(desired.y, room.y + 12, maxY),
+      w: desired.w,
+      h: desired.h,
+    };
+    if (fitsRoom(room, preferred)) return preferred;
+
+    // 原位置撞上门口或其他物件时，按离原位置最近的空位重排，而不是硬塞进去。
+    const candidates: Array<Rect & { distance: number }> = [];
+    for (let y = room.y + 12; y <= maxY; y += 24) {
+      for (let x = room.x + 12; x <= maxX; x += 24) {
+        const candidate = { x, y, w: desired.w, h: desired.h };
+        if (!fitsRoom(room, candidate)) continue;
+        candidates.push({
+          ...candidate,
+          distance: Math.hypot(candidate.x - desired.x, candidate.y - desired.y),
+        });
+      }
+    }
+    candidates.sort((a, b) => a.distance - b.distance);
+    return candidates[0] ?? null;
+  };
+
   const addProp = (p: Omit<Prop, 'id' | 'broken' | 'hp' | 'down'> & { hp?: number }) => {
+    const room = roomById.get(p.room);
+    if (!room) return;
+    const placed = safePosition(room, p);
+    // 极小房间优先保留通路；放不下的普通物件宁可不生成，也不能堵住门。
+    if (!placed) return;
     propSeq += 1;
     props.push({
       ...p,
+      ...placed,
       id: `p${propSeq}`,
       broken: false,
       down: false,
@@ -414,7 +514,9 @@ export function buildWorld(): World {
     const names = FURNITURE[room.id] ?? ['杂物'];
     // 每间屋子只摆 2 件家具时，房间大得像个空仓库。
     // 密度提上来之后才有「住过人的屋子」的样子，同时也多了可绕的障碍。
-    const count = room.w * room.h > UNIT * UNIT * 6 ? 5 : 3;
+    const areaUnits = (room.w * room.h) / (UNIT * UNIT);
+    // 小房间不再硬塞 3 件家具；面积越小，家具数量越少。
+    const count = areaUnits <= 4 ? 1 : areaUnits <= 6 ? 2 : areaUnits <= 10 ? 3 : 4;
     for (let i = 0; i < count; i += 1) {
       const h1 = hash(`${room.id}:f${i}`);
       const h2 = hash(`${room.id}:g${i}`);
