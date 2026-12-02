@@ -856,6 +856,8 @@ export interface PortraitOpts {
 export function drawPortrait(ctx: Ctx, x: number, y: number, src: string, opts: PortraitOpts): void {
   const { r, angle, ring, hurt, downed, dead } = opts;
   const el = image(src);
+  const w = r * 1.42;
+  const h = r * 2.25;
 
   ctx.save();
   ctx.translate(x, y);
@@ -865,65 +867,46 @@ export function drawPortrait(ctx: Ctx, x: number, y: number, src: string, opts: 
     ctx.rotate(-angle);
   }
 
-  // 落地影
-  ctx.fillStyle = 'rgba(0,0,0,.5)';
-  ctx.beginPath();
-  ctx.ellipse(0, r * 0.78, r * 0.92, r * 0.42, 0, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 立绘本体
+  // 使用完整竖版立绘，不再裁成圆形头像，也不绘制脚底圆影。
   ctx.save();
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
+  ctx.roundRect(-w / 2, -h / 2, w, h, Math.max(3, r * 0.12));
   ctx.clip();
   if (el) {
-    const scale = Math.max((r * 2) / el.naturalWidth, (r * 2) / el.naturalHeight);
+    const scale = Math.min(w / el.naturalWidth, h / el.naturalHeight);
     const dw = el.naturalWidth * scale;
     const dh = el.naturalHeight * scale;
-    // 肖像构图偏上，往上挪一点让脸落在圆心
-    ctx.drawImage(el, -dw / 2, -dh / 2 - dh * 0.06, dw, dh);
+    ctx.drawImage(el, -dw / 2, -dh / 2, dw, dh);
   } else {
-    const grad = ctx.createRadialGradient(0, -r * 0.2, r * 0.1, 0, 0, r);
-    grad.addColorStop(0, '#5b5348');
-    grad.addColorStop(1, '#2a2721');
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.arc(0, 0, r, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillStyle = '#292725';
+    ctx.fillRect(-w / 2, -h / 2, w, h);
   }
   if (hurt) {
-    ctx.fillStyle = 'rgba(126,38,30,.34)';
-    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillStyle = 'rgba(126,38,30,.30)';
+    ctx.fillRect(-w / 2, -h / 2, w, h);
   }
   if (dead) {
     ctx.fillStyle = 'rgba(8,10,9,.62)';
-    ctx.fillRect(-r, -r, r * 2, r * 2);
+    ctx.fillRect(-w / 2, -h / 2, w, h);
   }
   ctx.restore();
 
-  // 外圈：压住立绘边缘，同时给一点体积
   ctx.strokeStyle = ring;
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.arc(0, 0, r, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(0,0,0,.5)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.arc(0, 0, r + 1.5, 0, Math.PI * 2);
+  ctx.roundRect(-w / 2, -h / 2, w, h, Math.max(3, r * 0.12));
   ctx.stroke();
   ctx.restore();
 
-  // 朝向箭头：贴在圆外，不挡脸
   if (downed || dead) return;
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(angle);
   ctx.fillStyle = ring;
   ctx.beginPath();
-  ctx.moveTo(r + 9, 0);
-  ctx.lineTo(r + 2, -4.2);
-  ctx.lineTo(r + 2, 4.2);
+  ctx.moveTo(w / 2 + 8, 0);
+  ctx.lineTo(w / 2 + 1, -4);
+  ctx.lineTo(w / 2 + 1, 4);
   ctx.closePath();
   ctx.fill();
   ctx.restore();
