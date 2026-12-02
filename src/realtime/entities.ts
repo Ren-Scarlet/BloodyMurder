@@ -22,8 +22,6 @@ const KILLER_RT: Record<
     terror: number;
     powerName: string;
     powerHint: string;
-    ultName: string;
-    ultHint: string;
   }
 > = {
   设陷者: {
@@ -32,8 +30,6 @@ const KILLER_RT: Record<
     terror: 300,
     powerName: '捕兽夹',
     powerHint: 'F 在脚下布设捕兽夹，最多 2 个；踩中的人受伤并被钉住',
-    ultName: '残忍回收',
-    ultHint: 'Q 立刻回收全部夹子并补满夹子数量',
   },
   护士: {
     powerId: 'nurse_blink',
@@ -41,8 +37,6 @@ const KILLER_RT: Record<
     terror: 320,
     powerName: '斯宾塞的濒死之息',
     powerHint: 'F 朝准星方向瞬移，可以穿过墙',
-    ultName: '三重喘息',
-    ultHint: 'Q 进入 5 秒连闪状态，期间瞬移冷却归零',
   },
   女猎手: {
     powerId: 'huntress_axe',
@@ -50,8 +44,6 @@ const KILLER_RT: Record<
     terror: 280,
     powerName: '狩猎飞斧',
     powerHint: 'F 朝准星投出飞斧，命中造成 1 点伤害并减速',
-    ultName: '斧雨',
-    ultHint: 'Q 补满斧头并让接下来 8 秒投掷无冷却',
   },
   迈克尔·迈尔斯: {
     powerId: 'myers_stalk',
@@ -59,8 +51,6 @@ const KILLER_RT: Record<
     terror: 240,
     powerName: '尾随',
     powerHint: '按住 F 盯着视野里的人累积恶意，恶意越高移动越快',
-    ultName: '恶魔附身',
-    ultHint: 'Q 恶意满值时开启：下一刀直接击倒，持续 12 秒',
   },
   贞子: {
     powerId: 'sadako_teleport',
@@ -68,8 +58,6 @@ const KILLER_RT: Record<
     terror: 300,
     powerName: '恐惧洪流',
     powerHint: 'F 化入电视信号，随机出现在远处的房间',
-    ultName: '咒怨',
-    ultHint: 'Q 全场尖叫，附近的人恐惧崩溃并暴露位置',
   },
   鬼面: {
     powerId: 'ghost_stalk',
@@ -77,8 +65,6 @@ const KILLER_RT: Record<
     terror: 0,
     powerName: '夜幕',
     powerHint: 'F 切换潜行：蹲下移动、没有恐惧半径，但速度降低',
-    ultName: '暴露',
-    ultHint: 'Q 盯住一个人 2 秒完成标记，被标记者一刀即倒',
   },
 };
 
@@ -96,8 +82,6 @@ export function killerConfigs(): KillerConfig[] {
       terror: rt.terror,
       powerName: rt.powerName,
       powerHint: rt.powerHint,
-      ultName: rt.ultName,
-      ultHint: rt.ultHint,
     };
   });
 }
@@ -266,12 +250,9 @@ export function createSim(world: World, killer: KillerConfig): Sim {
     loseReason: '',
     resultShown: 0,
     powerCooldown: 0,
-    ultCooldown: 0,
     powerCooldownMax: 1,
-    ultCooldownMax: 1,
     frenzy: 0,
     powerLabel: killer.powerName,
-    ultLabel: killer.ultName,
     toast: '',
     toastTimer: 0,
     exitOpen: false,
