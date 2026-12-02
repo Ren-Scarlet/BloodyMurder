@@ -92,21 +92,10 @@ export const WEAPON_ROOMS: RoomId[] = ['kitchen', 'workshop', 'conservatory'];
 
 /** 每局固定布置 3 间乌鸦房；避开电话房，保持旧版「乌鸦提供环境线索」的规则。 */
 export const CROW_ROOMS: RoomId[] = [];
-function refreshCrowRooms(ground: LayoutGround): void {
+function refreshCrowRooms(_ground: LayoutGround): void {
   const pool = ROOMS.map((room) => room.id).filter((id) => !PHONE_ROOMS.includes(id) && id !== EXIT_ROOM);
-  let seed = 2166136261;
-  for (const ch of `crow|${ground}`) {
-    seed ^= ch.codePointAt(0) ?? 0;
-    seed = Math.imul(seed, 16777619) >>> 0;
-  }
-  const picked: RoomId[] = [];
-  const candidates = [...pool];
-  while (picked.length < 3 && candidates.length) {
-    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
-    const index = Math.floor((seed / 0x100000000) * candidates.length);
-    picked.push(candidates.splice(index, 1)[0]);
-  }
-  CROW_ROOMS.splice(0, CROW_ROOMS.length, ...picked);
+  CROW_ROOMS.splice(0, CROW_ROOMS.length, ...shuffle(pool).slice(0, 3));
+
 }
 
 /* ==================================================================== */
