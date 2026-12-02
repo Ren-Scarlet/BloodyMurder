@@ -913,7 +913,7 @@ export function drawPortrait(ctx: Ctx, x: number, y: number, src: string, opts: 
   ctx.fillStyle = '#17191a';
   ctx.fillRect(-size / 2, -size / 2, size, size);
   if (el && el.naturalWidth > 0 && el.naturalHeight > 0) {
-    const scale = Math.min(size / el.naturalWidth, size / el.naturalHeight);
+    const scale = Math.max(size / el.naturalWidth, size / el.naturalHeight);
     const dw = el.naturalWidth * scale;
     const dh = el.naturalHeight * scale;
     ctx.drawImage(el, -dw / 2, -dh / 2, dw, dh);
