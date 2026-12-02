@@ -98,6 +98,55 @@ for (const ground of HUNTING_GROUNDS) {
   check(`${ground.name}：入口到出口存在可走路线`, route.length > 0,
     `房间数=${world.rooms.length} 门数=${world.doors.length}`);
 
+  const openWorld = {
+    ...world,
+    props: [],
+    doors: world.doors.map((door) => ({ ...door, state: 'open' as const, closed: 0 })),
+  };
+  const openGrid = buildNav(openWorld);
+  const nearestGridCell = (point: { x: number; y: number }): number => {
+    const sx = Math.floor(point.x / 10), sy = Math.floor(point.y / 10);
+    for (let ring = 0; ring <= 12; ring += 1) {
+      for (let oy = -ring; oy <= ring; oy += 1) {
+        for (let ox = -ring; ox <= ring; ox += 1) {
+          if (Math.max(Math.abs(ox), Math.abs(oy)) !== ring) continue;
+          const x = sx + ox, y = sy + oy;
+          if (x >= 0 && y >= 0 && x < openGrid.cols && y < openGrid.rows &&
+              openGrid.free[y * openGrid.cols + x] === 1) return y * openGrid.cols + x;
+        }
+      }
+    }
+    return -1;
+  };
+  const floodStart = nearestGridCell({ x: world.entry.cx, y: world.entry.cy });
+  const floodGoal = nearestGridCell({ x: world.exit.cx, y: world.exit.cy });
+  let floodReachable = false;
+  if (floodStart >= 0 && floodGoal >= 0) {
+    const seen = new Uint8Array(openGrid.free.length);
+    const queue = [floodStart];
+    seen[floodStart] = 1;
+    const steps: Array<[number, number]> = [[1,0],[-1,0],[0,1],[0,-1],[1,1],[1,-1],[-1,1],[-1,-1]];
+    for (let cursor = 0; cursor < queue.length; cursor += 1) {
+      const key = queue[cursor];
+      if (key === floodGoal) { floodReachable = true; break; }
+      const x = key % openGrid.cols, y = Math.floor(key / openGrid.cols);
+      for (const [dx, dy] of steps) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || ny < 0 || nx >= openGrid.cols || ny >= openGrid.rows) continue;
+        const next = ny * openGrid.cols + nx;
+        if (seen[next] || openGrid.free[next] !== 1) continue;
+        if (dx && dy) {
+          if (openGrid.free[y * openGrid.cols + nx] !== 1 ||
+              openGrid.free[ny * openGrid.cols + x] !== 1) continue;
+        }
+        seen[next] = 1;
+        queue.push(next);
+      }
+    }
+  }
+  check(`${ground.name}：无家具地图网格连通`, floodReachable,
+    `入口格=${floodStart} 出口格=${floodGoal}`);
+
   const graphReached = new Set<string>([world.entry.id]);
   const graphQueue = [world.entry.id];
   for (let cursor = 0; cursor < graphQueue.length; cursor += 1) {
