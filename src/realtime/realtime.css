@@ -1722,3 +1722,38 @@ body {
 }
 .rt-hud-face { background-size: cover !important; background-position: center 28% !important; }
 .rt-detail-person img { object-fit: cover !important; object-position: center 28% !important; }
+
+/* -------------------------------- 暂停菜单 -------------------------------- */
+.rt-pause-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgba(3, 4, 6, 0.84);
+  backdrop-filter: blur(7px);
+  pointer-events: auto;
+}
+.rt-pause-screen[hidden] { display: none !important; }
+.rt-pause-card {
+  width: min(440px, calc(100vw - 36px));
+  padding: 30px 34px 26px;
+  border: 1px solid rgba(190, 155, 105, 0.48);
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(24, 25, 25, 0.98), rgba(9, 11, 13, 0.99));
+  box-shadow: 0 24px 90px rgba(0, 0, 0, 0.78);
+  color: #e7dfcf;
+  text-align: center;
+  pointer-events: auto;
+}
+.rt-pause-kicker {
+  color: #c8a36d;
+  font-size: 11px;
+  letter-spacing: 0.2em;
+  margin-bottom: 12px;
+}
+.rt-pause-card h2 { margin: 0 0 10px; font-size: 25px; letter-spacing: 0.12em; }
+.rt-pause-card p { margin: 0 0 24px; color: #9da19c; font-size: 13px; line-height: 1.7; }
+.rt-pause-card button { display: block; width: 100%; min-height: 44px; margin-top: 10px; pointer-events: auto; }
+.rt-pause-card small { display: block; margin-top: 18px; color: #777f7a; font-size: 11px; }
