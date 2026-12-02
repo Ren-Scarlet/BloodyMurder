@@ -335,12 +335,30 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         s.archetype === 'curious' ? 18 :
         s.archetype === 'steady' ? 32 :
         s.archetype === 'alarmist' ? 56 : 76;
-      if (best.power >= investigateAt) {
-        setState(s, 'investigate', s.archetype === 'curious' ? 7 : 5.5);
-        s.dialogue = randomOf(['什么声音？', '刚才是什么？', '我去看看。']);
+      const source = best.source;
+      const isSupernatural = sim.killer.school === 'supernatural';
+      const soundIsThreatening = source === 'scream' || source === 'trap' || source === 'power' || source === 'pallet';
+      const shouldApproach =
+        best.power >= investigateAt &&
+        !(s.archetype === 'avoidant' && soundIsThreatening && best.power < 92) &&
+        !(s.archetype === 'alarmist' && source === 'scream');
+      if (shouldApproach) {
+        // 好奇者追着异常走；谨慎者会放慢脚步查看。超自然异响既吸引注意，也增加恐惧。
+        setState(s, 'investigate', source === 'scream' ? 4.5 : s.archetype === 'curious' ? 8 : 5.5);
+        s.dialogue = source === 'scream'
+          ? randomOf(['刚才有人尖叫？', '那边发生什么了？', '我得去看看。'])
+          : source === 'power' && isSupernatural
+            ? randomOf(['这声音不太对劲……', '刚才那是什么？', '我好像听到了什么。'])
+            : randomOf(['什么声音？', '刚才是什么？', '我去看看。']);
         s.dialogueTimer = 2.2;
+        if (isSupernatural && source === 'power') s.fear = Math.min(100, s.fear + 5);
       } else {
         s.alert = Math.min(100, s.alert + (s.archetype === 'alarmist' ? 12 : 5));
+        if (source === 'scream' && s.archetype === 'alarmist') {
+          const phone = nearestPhone(sim, s);
+          if (phone) setState(s, 'call');
+        }
+        if (isSupernatural && soundIsThreatening) s.fear = Math.min(100, s.fear + 3);
       }
     }
   }
