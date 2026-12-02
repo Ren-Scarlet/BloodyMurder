@@ -468,21 +468,106 @@ export function buildWorld(): World {
     return candidates[0] ?? null;
   };
 
+  // 除了门口净空，还要保证同一房间的多个门洞彼此可达。
+  // 否则家具可能不堵门，却把房间内部切成两个互不相通的区域。
+  const roomDoorAccessConnected = (room: WorldRoom): boolean => {
+    const roomDoors = doors.filter((door) => door.a === room.id || door.b === room.id);
+    if (!roomDoors.length) return true;
+
+    const step = 20;
+    const margin = 20;
+    const cols = Math.max(1, Math.floor((room.w - margin * 2) / step) + 1);
+    const rows = Math.max(1, Math.floor((room.h - margin * 2) / step) + 1);
+    const points: Array<{ x: number; y: number; free: boolean }> = [];
+    for (let gy = 0; gy < rows; gy += 1) {
+      for (let gx = 0; gx < cols; gx += 1) {
+        const x = room.x + margin + gx * step;
+        const y = room.y + margin + gy * step;
+        const blocked = props.some((prop) =>
+          prop.room === room.id &&
+          !prop.broken &&
+          !(prop.kind === 'pallet' && !prop.down) &&
+          circleHitsRect(x, y, 16, prop),
+        );
+        points.push({ x, y, free: !blocked });
+      }
+    }
+
+    const nearestFreeCell = (target: { x: number; y: number }): number => {
+      let best = -1;
+      let bestDistance = Infinity;
+      points.forEach((point, index) => {
+        if (!point.free) return;
+        const distance = Math.hypot(point.x - target.x, point.y - target.y);
+        if (distance < bestDistance) {
+          bestDistance = distance;
+          best = index;
+        }
+      });
+      return bestDistance <= 52 ? best : -1;
+    };
+
+    const targets = roomDoors.map((door) => {
+      const cx = door.x + door.w / 2;
+      const cy = door.y + door.h / 2;
+      const horizontal = door.w >= door.h;
+      const dx = horizontal ? 0 : room.cx < cx ? -1 : 1;
+      const dy = horizontal ? room.cy < cy ? -1 : 1 : 0;
+      return { x: cx + dx * 72, y: cy + dy * 72 };
+    });
+    const targetCells = targets.map(nearestFreeCell);
+    if (targetCells.some((cell) => cell < 0)) return false;
+
+    const start = targetCells[0];
+    const visited = new Uint8Array(points.length);
+    const queue = [start];
+    visited[start] = 1;
+    const directions: Array<[number, number]> = [
+      [1, 0], [-1, 0], [0, 1], [0, -1],
+      [1, 1], [1, -1], [-1, 1], [-1, -1],
+    ];
+    for (let cursor = 0; cursor < queue.length; cursor += 1) {
+      const current = queue[cursor];
+      const gx = current % cols;
+      const gy = Math.floor(current / cols);
+      for (const [dx, dy] of directions) {
+        const nx = gx + dx;
+        const ny = gy + dy;
+        if (nx < 0 || ny < 0 || nx >= cols || ny >= rows) continue;
+        const next = ny * cols + nx;
+        if (visited[next] || !points[next].free) continue;
+        if (dx && dy) {
+          const sideA = gy * cols + nx;
+          const sideB = ny * cols + gx;
+          if (!points[sideA]?.free || !points[sideB]?.free) continue;
+        }
+        visited[next] = 1;
+        queue.push(next);
+      }
+    }
+    return targetCells.every((cell) => visited[cell] === 1);
+  };
+
   const addProp = (p: Omit<Prop, 'id' | 'broken' | 'hp' | 'down'> & { hp?: number }) => {
     const room = roomById.get(p.room);
     if (!room) return;
     const placed = safePosition(room, p);
     // 极小房间优先保留通路；放不下的普通物件宁可不生成，也不能堵住门。
     if (!placed) return;
-    propSeq += 1;
-    props.push({
+    const prop: Prop = {
       ...p,
       ...placed,
-      id: `p${propSeq}`,
+      id: `p${propSeq + 1}`,
       broken: false,
       down: false,
       hp: p.hp ?? (p.kind === 'pallet' ? 2 : 99),
-    });
+    };
+    props.push(prop);
+    if (!roomDoorAccessConnected(room)) {
+      props.pop();
+      return;
+    }
+    propSeq += 1;
   };
 
   const FURNITURE: Record<string, string[]> = {
