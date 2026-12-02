@@ -84,8 +84,15 @@ for (const ground of HUNTING_GROUNDS) {
       unreachableIds.push(room.id);
     }
   }
+  const unreachableDetails = unreachableIds.map((id) => {
+    const room = world.roomById.get(id as never);
+    if (!room) return id;
+    const actualDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id)
+      .map((door) => `${door.a}<->${door.b}`);
+    return `${id}[邻居:${room.neighbors.join('/')};实际门:${actualDoors.join('/') || '无'}]`;
+  });
   check(`${ground.name}：入口可到达所有房间`, unreachableRooms === 0,
-    `不可达房间数=${unreachableRooms} ${unreachableIds.join(',')}`);
+    `不可达房间数=${unreachableRooms} ${unreachableDetails.join('; ')}`);
 }
 
 console.log(`\n实时地图通行 ${pass} 通过 / ${fail} 失败`);
