@@ -172,51 +172,47 @@ interface EdgeHit {
   start: number;
 }
 
-function neighborAcross(
+function neighborsAcross(
   rooms: WorldRoom[],
   room: WorldRoom,
   side: 'n' | 's' | 'e' | 'w',
   unit: number,
-): EdgeHit {
+): EdgeHit[] {
   const col = Math.round(room.x / unit);
   const row = Math.round(room.y / unit);
   const cols = Math.round(room.w / unit);
   const rows = Math.round(room.h / unit);
+  const hits: EdgeHit[] = [];
 
   if (side === 'n' || side === 's') {
     const probe = side === 'n' ? row - 1 : row + rows;
-    let best: EdgeHit = { room: null, overlap: 0, start: 0 };
-    for (let c = col; c < col + cols; c += 1) {
-      const found = roomAtCell(rooms, c, probe, unit);
-      if (!found) continue;
-      // 计算这一段连续重叠的长度
-      let len = 0;
-      let cursor = c;
-      while (cursor < col + cols && roomAtCell(rooms, cursor, probe, unit) === found) {
-        len += 1;
+    let cursor = col;
+    while (cursor < col + cols) {
+      const found = roomAtCell(rooms, cursor, probe, unit);
+      if (!found) {
         cursor += 1;
+        continue;
       }
-      if (len > best.overlap) best = { room: found, overlap: len, start: c };
-      c = cursor - 1;
+      const start = cursor;
+      while (cursor < col + cols && roomAtCell(rooms, cursor, probe, unit) === found) cursor += 1;
+      hits.push({ room: found, overlap: cursor - start, start });
     }
-    return best;
+    return hits;
   }
 
   const probe = side === 'w' ? col - 1 : col + cols;
-  let best: EdgeHit = { room: null, overlap: 0, start: 0 };
-  for (let r = row; r < row + rows; r += 1) {
-    const found = roomAtCell(rooms, probe, r, unit);
-    if (!found) continue;
-    let len = 0;
-    let cursor = r;
-    while (cursor < row + rows && roomAtCell(rooms, probe, cursor, unit) === found) {
-      len += 1;
+  let cursor = row;
+  while (cursor < row + rows) {
+    const found = roomAtCell(rooms, probe, cursor, unit);
+    if (!found) {
       cursor += 1;
+      continue;
     }
-    if (len > best.overlap) best = { room: found, overlap: len, start: r };
-    r = cursor - 1;
+    const start = cursor;
+    while (cursor < row + rows && roomAtCell(rooms, probe, cursor, unit) === found) cursor += 1;
+    hits.push({ room: found, overlap: cursor - start, start });
   }
-  return best;
+  return hits;
 }
 
 export function buildWorld(): World {
@@ -251,68 +247,73 @@ export function buildWorld(): World {
   };
 
   /**
-   * 一条边最多开一个门洞：从「与邻居共边的那一段」里取中间 35%（夹在 68–116px），
-   * 剩下的部分补成实墙。共边但不是门邻居的边整段是实墙——所以没有门的墙是走不过去的。
+   * 一面墙可以连接多间相邻房间：每段真实共边独立判断是否开门，
+   * 不能只取重叠最长的邻居，否则主题门网中的其他连接会变成假门。
    */
-  const fillEdge = (room: WorldRoom, side: 'n' | 's' | 'e' | 'w', hit: EdgeHit) => {
+  const fillEdge = (room: WorldRoom, side: 'n' | 's' | 'e' | 'w', hits: EdgeHit[]) => {
     const horizontal = side === 'n' || side === 's';
     const lineX = side === 'w' ? room.x : room.x + room.w;
     const lineY = side === 'n' ? room.y : room.y + room.h;
     const from = horizontal ? room.x : room.y;
     const to = horizontal ? room.x + room.w : room.y + room.h;
 
-    const isDoor = Boolean(hit.room && room.neighbors.includes(hit.room.id));
-    if (!isDoor) {
-      if (horizontal) pushWall(from, lineY - WALL / 2, to - from, WALL);
-      else pushWall(lineX - WALL / 2, from, WALL, to - from);
-      return;
+    const openings = hits
+      .filter((hit) => hit.room && room.neighbors.includes(hit.room.id))
+      .map((hit) => {
+        const overlapPx = hit.overlap * UNIT;
+        const overlapFrom = hit.start * UNIT;
+        // 门宽不能超过共享边长度；窄门仍保留足够的角色碰撞净宽。
+        const doorPx = Math.min(overlapPx - 20, clamp(overlapPx * 0.35, DOOR_MIN, DOOR_MAX));
+        const doorFrom = overlapFrom + (overlapPx - doorPx) / 2;
+        return { hit, start: doorFrom, end: doorFrom + doorPx, size: doorPx };
+      })
+      .filter((opening) => opening.size >= 40)
+      .sort((a, b) => a.start - b.start);
+
+    let wallCursor = from;
+    for (const opening of openings) {
+      if (opening.start > wallCursor) {
+        if (horizontal) pushWall(wallCursor, lineY - WALL / 2, opening.start - wallCursor, WALL);
+        else pushWall(lineX - WALL / 2, wallCursor, WALL, opening.start - wallCursor);
+      }
+
+      const other = opening.hit.room!;
+      const key = [room.id, other.id].sort().join('|');
+      if (!doorKeys.has(key)) {
+        doorKeys.add(key);
+        const rect: Rect = horizontal
+          ? { x: opening.start, y: lineY - WALL / 2, w: opening.size, h: WALL }
+          : { x: lineX - WALL / 2, y: opening.start, w: WALL, h: opening.size };
+        const seed = hash(`door:${key}`);
+        doors.push({
+          id: `door-${doors.length}`,
+          x: rect.x,
+          y: rect.y,
+          w: rect.w,
+          h: rect.h,
+          side,
+          a: room.id,
+          b: other.id,
+          state: seed > 0.55 ? 'closed' : 'open',
+          hp: 2,
+          maxHp: 2,
+          closed: seed > 0.55 ? 1 : 0,
+          circuit: null,
+          flip: hash(`flip:${key}`) > 0.5,
+        });
+      }
+      wallCursor = Math.max(wallCursor, opening.end);
     }
 
-    const overlapPx = hit.overlap * UNIT;
-    const overlapFrom = hit.start * UNIT;
-    const doorPx = clamp(overlapPx * 0.35, DOOR_MIN, DOOR_MAX);
-    const doorFrom = overlapFrom + (overlapPx - doorPx) / 2;
-    const doorTo = doorFrom + doorPx;
-
-    if (horizontal) {
-      pushWall(from, lineY - WALL / 2, doorFrom - from, WALL);
-      pushWall(doorTo, lineY - WALL / 2, to - doorTo, WALL);
-    } else {
-      pushWall(lineX - WALL / 2, from, WALL, doorFrom - from);
-      pushWall(lineX - WALL / 2, doorTo, WALL, to - doorTo);
+    if (wallCursor < to) {
+      if (horizontal) pushWall(wallCursor, lineY - WALL / 2, to - wallCursor, WALL);
+      else pushWall(lineX - WALL / 2, wallCursor, WALL, to - wallCursor);
     }
-
-    // 门洞同时也是「门」。两边房间看到的几何完全一致，用房间对做去重键。
-    const other = hit.room!;
-    const key = [room.id, other.id].sort().join('|');
-    if (doorKeys.has(key)) return;
-    doorKeys.add(key);
-    const rect: Rect = horizontal
-      ? { x: doorFrom, y: lineY - WALL / 2, w: doorPx, h: WALL }
-      : { x: lineX - WALL / 2, y: doorFrom, w: WALL, h: doorPx };
-    // 开局一半的门是关着的：关着的门挡人、挡视线，推开会响——这正是「听见有人进屋」的来源。
-    const h = hash(`door:${key}`);
-    doors.push({
-      id: `door-${doors.length}`,
-      x: rect.x,
-      y: rect.y,
-      w: rect.w,
-      h: rect.h,
-      side,
-      a: room.id,
-      b: other.id,
-      state: h > 0.55 ? 'closed' : 'open',
-      hp: 2,
-      maxHp: 2,
-      closed: h > 0.55 ? 1 : 0,
-      circuit: null,
-      flip: hash(`flip:${key}`) > 0.5,
-    });
   };
 
   for (const room of rooms) {
     for (const side of ['n', 's', 'e', 'w'] as const) {
-      fillEdge(room, side, neighborAcross(rooms, room, side, UNIT));
+      fillEdge(room, side, neighborsAcross(rooms, room, side, UNIT));
     }
   }
 
