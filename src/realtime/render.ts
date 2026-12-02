@@ -248,7 +248,6 @@ export class Renderer {
       this.drawGlobalFog(sim);
     } else {
       this.drawDarkness(sim);
-      this.drawBeamFx(sim);
       this.drawLights(sim);
     }
     // 地图情报标识必须画在黑暗/战争迷雾之后，否则会被遮罩盖掉。
@@ -1037,124 +1036,6 @@ export class Renderer {
    * 改成先在 1/2 分辨率的离屏画布上画（梯度本身是连续的，缩放上去边缘自然就软了），
    * 再一次性叠回主画布：观感一样，代价只有一次图像缩放。
    */
-  private drawBeamFx(sim: Sim) {
-    const ctx = this.ctx;
-    const p = sim.player;
-    const pts = this.cone;
-    if (pts.length < 3) return;
-    const len = this.coneLen;
-    const S = 2;
-
-    const gw = Math.max(2, Math.ceil(this.vw / S));
-    const gh = Math.max(2, Math.ceil(this.vh / S));
-    if (this.fxCv.width !== gw || this.fxCv.height !== gh) {
-      this.fxCv.width = gw;
-      this.fxCv.height = gh;
-    }
-    const fx = this.fxCv.getContext('2d');
-    if (!fx) return;
-    fx.setTransform(1, 0, 0, 1, 0, 0);
-    fx.globalCompositeOperation = 'source-over';
-    fx.globalAlpha = 1;
-    fx.clearRect(0, 0, gw, gh);
-    fx.setTransform(1 / S, 0, 0, 1 / S, -this.camera.x / S, -this.camera.y / S);
-    fx.globalCompositeOperation = 'lighter';
-
-    const conePath = (c: CanvasRenderingContext2D) => {
-      c.beginPath();
-      c.moveTo(p.x, p.y);
-      for (const pt of pts) c.lineTo(pt.x, pt.y);
-      c.closePath();
-    };
-
-    // 1. 手电照度：锥形里那层光。旧版是屠夫红光，这里压成偏红的暗调，
-    //    可见性主要交给「当前房间环境光」，手电只负责指向和氛围。
-    fx.save();
-    conePath(fx);
-    fx.clip();
-    const glow = fx.createRadialGradient(p.x, p.y, 8, p.x, p.y, len);
-    glow.addColorStop(0, 'rgba(255,120,96,0.20)');
-    glow.addColorStop(0.3, 'rgba(220,70,58,0.14)');
-    glow.addColorStop(0.7, 'rgba(150,40,34,0.07)');
-    glow.addColorStop(1, 'rgba(90,20,16,0)');
-    fx.fillStyle = glow;
-    fx.fillRect(this.camera.x, this.camera.y, this.vw, this.vh);
-
-    // 2. 红光：外围溢光 → 主光束 → 落点高光 → 灯口，四层叠出锥形衰减
-    fx.save();
-    fx.translate(p.x, p.y);
-    fx.rotate(p.angle);
-    const flick = 0.94 + Math.sin(sim.time * 9.1) * 0.04 + Math.sin(sim.time * 23.7) * 0.02;
-    fx.globalAlpha = flick;
-
-    const spill = fx.createLinearGradient(0, 0, len, 0);
-    spill.addColorStop(0, 'rgba(150,6,18,.05)');
-    spill.addColorStop(0.5, 'rgba(120,3,14,.06)');
-    spill.addColorStop(1, 'rgba(90,0,10,0)');
-    fx.fillStyle = spill;
-    fx.beginPath();
-    fx.moveTo(0, 0);
-    fx.lineTo(len * 1.02, -len * 0.36);
-    fx.lineTo(len * 1.02, len * 0.36);
-    fx.closePath();
-    fx.fill();
-
-    const beam = fx.createLinearGradient(0, 0, len, 0);
-    beam.addColorStop(0, 'rgba(255,110,104,.05)');
-    beam.addColorStop(0.18, 'rgba(240,40,58,.09)');
-    beam.addColorStop(0.52, 'rgba(210,20,40,.09)');
-    beam.addColorStop(0.8, 'rgba(170,6,24,.05)');
-    beam.addColorStop(1, 'rgba(120,0,10,0)');
-    fx.fillStyle = beam;
-    fx.beginPath();
-    fx.moveTo(0, 0);
-    fx.lineTo(len, -len * 0.3);
-    fx.lineTo(len, len * 0.3);
-    fx.closePath();
-    fx.fill();
-
-    const pool = fx.createRadialGradient(len * 0.4, 0, len * 0.01, len * 0.4, 0, len * 0.32);
-    pool.addColorStop(0, 'rgba(255,96,92,.22)');
-    pool.addColorStop(0.35, 'rgba(236,24,44,.15)');
-    pool.addColorStop(0.72, 'rgba(180,6,24,.06)');
-    pool.addColorStop(1, 'rgba(130,0,14,0)');
-    fx.fillStyle = pool;
-    fx.beginPath();
-    fx.ellipse(len * 0.4, 0, len * 0.26, len * 0.2, 0, 0, Math.PI * 2);
-    fx.fill();
-
-    const emitter = fx.createRadialGradient(0, 0, 1, 0, 0, len * 0.16);
-    emitter.addColorStop(0, 'rgba(255,150,140,.10)');
-    emitter.addColorStop(0.4, 'rgba(224,18,36,.06)');
-    emitter.addColorStop(1, 'rgba(150,0,16,0)');
-    fx.fillStyle = emitter;
-    fx.beginPath();
-    fx.arc(0, 0, len * 0.16, 0, Math.PI * 2);
-    fx.fill();
-    fx.restore();
-    fx.restore();
-
-    // 3. 脚边一圈：站在锥形边上时，脚下不该是全画最黑的地方
-    fx.save();
-    fx.beginPath();
-    fx.arc(p.x, p.y, NEAR_RADIUS * 0.92, 0, Math.PI * 2);
-    fx.clip();
-    const near = fx.createRadialGradient(p.x, p.y, 4, p.x, p.y, NEAR_RADIUS * 0.92);
-    near.addColorStop(0, 'rgba(255,246,226,0.09)');
-    near.addColorStop(0.6, 'rgba(236,220,190,0.045)');
-    near.addColorStop(1, 'rgba(180,160,130,0)');
-    fx.fillStyle = near;
-    fx.fillRect(this.camera.x, this.camera.y, this.vw, this.vh);
-    fx.restore();
-
-    // 4. 一次性叠回主画布
-    ctx.save();
-    ctx.globalCompositeOperation = 'lighter';
-    ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(this.fxCv, 0, 0, this.vw, this.vh);
-    ctx.restore();
-  }
-
   /** 被标记者即使在地图另一头也要标出来——否则「标记」没有意义。 */
   private drawRevealMarkers(sim: Sim) {
     const ctx = this.ctx;
