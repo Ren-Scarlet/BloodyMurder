@@ -84,6 +84,20 @@ app.innerHTML = `
       </div>
     </div>
 
+    <section class="rt-intel-panel rt-task-panel" aria-label="本局任务">
+      <header><b>本局任务</b><span id="hud-task-clock">00:00</span></header>
+      <strong id="hud-task-name">任务目标</strong>
+      <p id="hud-task-desc">完成契约目标，阻止幸存者逃离</p>
+      <div class="rt-task-track"><i id="hud-task-fill"></i></div>
+      <div class="rt-task-stats"><span id="hud-task-progress">0 / 0</span><span id="hud-task-kills">击杀 0 · 处决 0</span></div>
+      <div class="rt-task-alarm"><span>警报</span><b id="hud-task-alarm">0 / 100</b></div>
+    </section>
+
+    <section class="rt-intel-panel rt-survivor-detail" id="hud-survivor-detail" aria-label="幸存者详情">
+      <header><b>幸存者信息</b><span id="hud-survivor-room">位置未知</span></header>
+      <div class="rt-detail-empty">选择右上方幸存者查看状态</div>
+    </section>
+
     <div class="rt-feed" id="hud-feed"></div>
 
     <div class="rt-bottom">
@@ -160,6 +174,16 @@ app.innerHTML = `
         </div>
       </div>
     </div>
+    <div class="rt-pause-screen" id="pause-screen" hidden>
+      <div class="rt-pause-card">
+        <div class="rt-pause-kicker">PAUSED · 暂停</div>
+        <h2>猎杀暂歇</h2>
+        <p>猎场时间已停止。准备好后继续你的狩猎。</p>
+        <button id="resume-btn" class="rt-primary">继续游戏</button>
+        <button id="pause-menu-btn" class="rt-ghost">返回主界面</button>
+        <small>按 ESC 也可以继续游戏</small>
+      </div>
+    </div>
   </div>
 
   <div id="menu" class="rt-overlay">
@@ -230,6 +254,8 @@ const state: AppState = {
   wins: save.wins ?? 0,
   paused: false,
 };
+
+let selectedSurvivorId: string | null = null;
 
 // 调试钩子：仅用于本地冒烟测试读状态，不参与游戏逻辑。
 (window as unknown as { __rt: AppState }).__rt = state;
@@ -383,13 +409,9 @@ function startGame() {
       </div>`,
     )
     .join('');
-  $('hud-alive').innerHTML = sim.survivors
-    .map(
-      (s) => `<div class="rt-face" data-sid="${s.id}" title="${s.name}">
-        <img src="${s.portrait}" alt="" onerror="this.style.display='none'">
-      </div>`,
-    )
-    .join('');
+  selectedSurvivorId = sim.survivors.find((s) => s.health !== 'dead')?.id ?? sim.survivors[0]?.id ?? null;
+  $('hud-alive').innerHTML = '';
+  updateIntelHud(sim);
   $('hud-feed').innerHTML = '';
   $('hud-mute').textContent = isMuted() ? '音效 关' : '音效 开';
 
@@ -432,15 +454,43 @@ $<HTMLButtonElement>('again-btn').addEventListener('click', () => {
   state.paused = false;
   startGame();
 });
-$<HTMLButtonElement>('menu-btn').addEventListener('click', () => {
+$<HTMLButtonElement>('menu-btn').addEventListener('click', returnToMainMenu);
+
+function setPaused(paused: boolean) {
+  if (state.screen !== 'play') return;
+  state.paused = paused;
+  $('pause-screen').hidden = !paused;
+  keys.clear();
+  pressed.clear();
+  attackPressed = false;
+}
+
+function returnToMainMenu() {
+  $('pause-screen').hidden = true;
   $('result').hidden = true;
   $('hud').hidden = true;
   $('menu').hidden = false;
   state.screen = 'menu';
   state.paused = false;
   state.sim = null;
+  state.world = null;
+  state.grid = null;
+  keys.clear();
+  pressed.clear();
+  attackPressed = false;
+  stopMusic();
   playMenuMusic();
   renderMenu();
+}
+
+$('resume-btn').addEventListener('click', () => setPaused(false));
+$('pause-menu-btn').addEventListener('click', returnToMainMenu);
+
+$('hud-alive').addEventListener('click', (event) => {
+  const target = (event.target as HTMLElement).closest<HTMLElement>('[data-sid]');
+  if (!target) return;
+  selectedSurvivorId = target.dataset.sid ?? null;
+  if (state.sim) updateIntelHud(state.sim);
 });
 
 $<HTMLButtonElement>('hud-mute').addEventListener('click', () => {
@@ -461,6 +511,12 @@ let attackPressed = false;
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
+  if (key === 'escape' && state.screen === 'play') {
+    event.preventDefault();
+    setPaused(!state.paused);
+    return;
+  }
+  if (state.paused) return;
   if ([' ', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright'].includes(key)) event.preventDefault();
   if (state.screen === 'play' && ['w', 'a', 's', 'd'].includes(key)) event.preventDefault();
   if (!keys.has(key)) pressed.add(key);
@@ -526,6 +582,84 @@ function readInput(): InputState {
 
 /* ------------------------------- 主循环 ------------------------------- */
 
+function escapeRt(value: string): string {
+  return value.replace(/[&<>"']/g, (ch) => ({
+    '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+  })[ch] ?? ch);
+}
+
+function survivorHealthLabel(health: Sim['survivors'][number]['health']): string {
+  return health === 'healthy' ? '健康' : health === 'injured' ? '受伤' : health === 'downed' ? '倒地' : '死亡';
+}
+
+function survivorStateLabel(stateName: Sim['survivors'][number]['state']): string {
+  const labels: Record<Sim['survivors'][number]['state'], string> = {
+    idle: '待命', patrol: '巡逻', investigate: '调查动静', search: '搜索',
+    chase: '追逐中', flee: '逃跑中', hide: '躲藏中', call: '正在报警',
+    armed: '持有武器', loot: '搜寻补给', escape: '正在逃离',
+    rescue: '救援中', downed: '倒地', dead: '死亡',
+  };
+  return labels[stateName] ?? '行动中';
+}
+
+function updateIntelHud(sim: Sim) {
+  const progress = Math.min(sim.contract.progress, sim.contract.target);
+  $('hud-task-name').textContent = sim.contract.label;
+  $('hud-task-desc').textContent = sim.contract.kind === 'kill_count'
+    ? '击杀指定数量的幸存者，完成本局契约。'
+    : sim.contract.kind === 'marked_kill'
+      ? '找到并处理被标记的高价值目标。'
+      : '完成指定次数的处决。';
+  $('hud-task-progress').textContent = `${progress} / ${sim.contract.target}`;
+  $('hud-task-fill').style.width = `${Math.round(progress / Math.max(1, sim.contract.target) * 100)}%`;
+  $('hud-task-clock').textContent = `${String(Math.floor(sim.time / 60)).padStart(2, '0')}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`;
+  $('hud-task-kills').textContent = `击杀 ${sim.kills} · 处决 ${sim.executions}`;
+  $('hud-task-alarm').textContent = `${Math.round(sim.alarm)} / 100`;
+
+  if (!sim.survivors.some((s) => s.id === selectedSurvivorId)) {
+    selectedSurvivorId = sim.survivors.find((s) => s.health !== 'dead')?.id ?? sim.survivors[0]?.id ?? null;
+  }
+
+  const list = $('hud-alive');
+  list.innerHTML = sim.survivors.map((s) => {
+    const selected = s.id === selectedSurvivorId;
+    const stateClass = s.health === 'dead' ? 'is-dead' : s.health === 'downed' ? 'is-down' : s.health === 'injured' ? 'is-hurt' : '';
+    const tags = [s.marked ? '指定目标' : '', s.highValue ? '高价值' : '', s.bloodSacrifice ? '祭品' : ''].filter(Boolean).join(' · ');
+    return `<button type="button" class="rt-survivor-row ${stateClass} ${selected ? 'is-selected' : ''}" data-sid="${escapeRt(s.id)}" aria-pressed="${selected}">
+      <img src="${escapeRt(s.portrait)}" alt="" onerror="this.style.display='none'">
+      <span class="rt-survivor-copy"><b>${escapeRt(s.name)}</b><small>${survivorHealthLabel(s.health)} · ${survivorStateLabel(s.state)}</small>${tags ? `<em>${escapeRt(tags)}</em>` : ''}</span>
+      <i class="rt-survivor-health">${s.health === 'dead' ? '✕' : s.health === 'downed' ? '倒地' : s.health === 'injured' ? '受伤' : '存活'}</i>
+    </button>`;
+  }).join('');
+
+  const selected = sim.survivors.find((s) => s.id === selectedSurvivorId);
+  const detail = $('hud-survivor-detail');
+  if (!selected) {
+    detail.innerHTML = '<header><b>幸存者信息</b><span>暂无目标</span></header><div class="rt-detail-empty">当前没有可查看的幸存者</div>';
+    return;
+  }
+  const flags = [
+    selected.marked ? '契约指定目标' : '',
+    selected.highValue ? '高价值目标' : '',
+    selected.bloodSacrifice ? '血祭目标' : '',
+    selected.armed ? '持有武器' : '',
+    selected.hidden ? '藏匿中' : '',
+  ].filter(Boolean);
+  detail.innerHTML = `
+    <header><b>幸存者信息</b><span>${escapeRt(selected.room.name)}</span></header>
+    <div class="rt-detail-person">
+      <img src="${escapeRt(selected.portrait)}" alt="">
+      <div><strong>${escapeRt(selected.name)}</strong><small>${survivorHealthLabel(selected.health)} · ${survivorStateLabel(selected.state)}</small></div>
+    </div>
+    <div class="rt-detail-vitals"><span>生命 <b>${Math.max(0, Math.round(selected.hp))}</b></span><span>警戒 <b>${Math.round(selected.alert)}%</b></span><span>恐惧 <b>${Math.round(selected.fear)}%</b></span></div>
+    <div class="rt-detail-bars">
+      <div><span>警戒值</span><i><b style="width:${Math.max(0, Math.min(100, selected.alert))}%"></b></i></div>
+      <div><span>恐惧值</span><i><b class="fear" style="width:${Math.max(0, Math.min(100, selected.fear))}%"></b></i></div>
+    </div>
+    <div class="rt-detail-flags">${flags.length ? flags.map((flag) => `<span>${escapeRt(flag)}</span>`).join('') : '<span>暂无特殊状态</span>'}</div>
+  `;
+}
+
 function updateHud(sim: Sim) {
   $('hud-progress').textContent = `契约 ${Math.min(sim.contract.progress, sim.contract.target)} / ${sim.contract.target}`;
   const alarmBar = $('hud-alarm-bar');
@@ -559,6 +693,7 @@ function updateHud(sim: Sim) {
   $('kp-ap-val').textContent = String(Math.round(sim.player.stamina));
   const alive = sim.survivors.filter((s) => s.health !== 'dead').length;
   $('hud-alive-count').textContent = String(alive);
+  updateIntelHud(sim);
 
   const powerState = $('hud-power-state');
   const powerBox = $('hud-power');
