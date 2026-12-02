@@ -190,27 +190,51 @@ function nearestTotem(sim: Sim, s: Survivor) {
 }
 
 function walkTo(sim: Sim, grid: NavGrid, s: Survivor, target: { x: number; y: number }, dt: number, speedScale = 1): boolean {
-  const dx = target.x - s.x;
-  const dy = target.y - s.y;
-  if (Math.hypot(dx, dy) < 10) return true;
+  // 卡在墙角/家具边缘时，先走到当前房间内可站立的脱困点，再继续原目标。
+  const recovery = s.recoveryTarget;
+  const goal = recovery ?? target;
+  if (Math.hypot(goal.x - s.x, goal.y - s.y) < (recovery ? 18 : 10)) {
+    if (recovery) {
+      s.recoveryTarget = null;
+      s.path = [];
+      s.pathGoal = null;
+      s.repathTimer = 0;
+      s.stuckTimer = 0;
+      return false;
+    }
+    return true;
+  }
 
   s.repathTimer -= dt;
   const needsPath =
     !s.path.length ||
     s.repathTimer <= 0 ||
     !s.pathGoal ||
-    Math.hypot(s.pathGoal.x - target.x, s.pathGoal.y - target.y) > 40;
+    Math.hypot(s.pathGoal.x - goal.x, s.pathGoal.y - goal.y) > 40;
 
   if (needsPath) {
-    s.path = lineClear(sim.world, s.x, s.y, target.x, target.y, s.r)
-      ? [{ ...target }]
-      : findPath(sim.world, grid, s, target, s.r + 2);
-    s.pathGoal = { ...target };
+    s.path = lineClear(sim.world, s.x, s.y, goal.x, goal.y, s.r)
+      ? [{ ...goal }]
+      : findPath(sim.world, grid, s, goal, s.r + 2);
+    s.pathGoal = { ...goal };
     s.repathTimer = s.state === 'flee' || s.state === 'escape' ? 0.45 : 0.9;
   }
 
   while (s.path.length && Math.hypot(s.path[0].x - s.x, s.path[0].y - s.y) < 12) s.path.shift();
-  if (!s.path.length) return false;
+  if (!s.path.length) {
+    s.stuckTimer += dt;
+    if (s.stuckTimer >= 1.0 && !s.recoveryTarget) {
+      const escape = safeRoomPoint(sim, s.room, Math.floor(random() * 10000));
+      if (Math.hypot(escape.x - s.x, escape.y - s.y) > 24) {
+        s.recoveryTarget = escape;
+        s.path = findPath(sim.world, grid, s, escape, s.r + 2);
+        s.pathGoal = { ...escape };
+        s.repathTimer = 0.35;
+      }
+      s.stuckTimer = 0;
+    }
+    return false;
+  }
 
   const next = s.path[0];
   const angle = Math.atan2(next.y - s.y, next.x - s.x);
@@ -220,9 +244,21 @@ function walkTo(sim: Sim, grid: NavGrid, s: Survivor, target: { x: number; y: nu
   moveBody(sim.world, s, Math.cos(angle) * speed * dt, Math.sin(angle) * speed * dt);
   const moved = Math.hypot(s.x - before.x, s.y - before.y);
   if (moved < 0.4) {
+    s.stuckTimer += dt;
     pushDoor(sim, s);
     s.repathTimer = 0;
-    if (random() < 0.02) s.path = [];
+    if (s.stuckTimer >= 1.0 && !s.recoveryTarget) {
+      const escape = safeRoomPoint(sim, s.room, Math.floor(random() * 10000));
+      if (Math.hypot(escape.x - s.x, escape.y - s.y) > 24) {
+        s.recoveryTarget = escape;
+        s.path = findPath(sim.world, grid, s, escape, s.r + 2);
+        s.pathGoal = { ...escape };
+        s.repathTimer = 0.35;
+      }
+      s.stuckTimer = 0;
+    }
+  } else {
+    s.stuckTimer = 0;
   }
   return false;
 }
@@ -283,6 +319,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
   s.lastAnomalyAge += dt;
   if (s.lastAnomalyAge > 45) s.lastAnomaly = null;
   s.lastSeenAge += dt;
+  s.threatMemoryTimer = Math.max(0, s.threatMemoryTimer - dt);
   updateRoom(sim, s);
   updateRoutine(sim, s);
 
@@ -351,32 +388,44 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
 
   /* ------------------------------ 感知 ------------------------------ */
   if (sees) {
-    // 看见杀手不等于确认自己正遭到袭击。先积累怀疑与恐惧，
-    // 让 NPC 继续原本的生活/工作；只有杀手逼近到危险距离才升级为逃跑。
+    // 看见杀手先积累戒备；但抱着尸体/活人时是明确的暴力证据，任何人格都会立刻逃离。
     const closeThreat = distToKiller < 132;
+    const carryingEvidence = Boolean(p.carryId || p.carriedCorpseId);
+    const corpseWitness = carryingEvidence && distToKiller < 430;
     const pressure = closeThreat ? 1 : 0.38;
     s.alert = Math.min(100, s.alert + (closeThreat ? 26 : 9) * pressure * dt);
     s.fear = Math.min(100, s.fear + (s.archetype === 'avoidant' ? 11 : 7) * pressure * dt);
     s.lastSeen = { x: p.x, y: p.y };
     s.lastSeenAge = 0;
+    if (closeThreat) s.threatMemoryTimer = Math.max(s.threatMemoryTimer, 5.5);
     sim.detected = s.alert >= 35;
 
-    // 近距离持续对峙才会触发恐慌；远处看见屠夫只会提高戒备，
-    // 不会让整张地图的 NPC 同时逃跑，也不会凭空拉高全局警报。
-    if (
+    if (corpseWitness) {
+      s.alert = 100;
+      s.fear = Math.min(100, s.fear + 22 * dt + 18);
+      s.threatMemoryTimer = Math.max(s.threatMemoryTimer, 28);
+      if (s.state !== 'hide') setState(s, 'flee');
+      s.sprintBurst = Math.max(s.sprintBurst, 1.1);
+      if (s.dialogueTimer <= 0.4) {
+        s.dialogue = randomOf(['他手里的是……尸体？！', '快离开这里！', '救命！他杀了人！']);
+        s.dialogueTimer = 2.2;
+      }
+    } else if (
       closeThreat &&
       s.alert >= (s.archetype === 'avoidant' ? 62 : 76) &&
       (s.state === 'patrol' || s.state === 'idle' || s.state === 'search' || s.state === 'investigate' || s.state === 'loot')
     ) {
       scream(sim, s, randomOf(['那个人不对劲！', '我得离开这里！', '别靠近我！']));
       s.sprintBurst = 0.9;
+      s.threatMemoryTimer = Math.max(s.threatMemoryTimer, 8);
       setState(s, 'flee');
     }
   } else {
-    s.alert = Math.max(0, s.alert - 10 * dt);
-    if (s.lastSeenAge > 3.2 && (s.state === 'flee' || s.state === 'chase')) {
+    // 记忆期内警戒只缓慢下降；受过伤/见过暴力的人不会几秒后当作什么都没发生。
+    s.alert = Math.max(0, s.alert - (s.threatMemoryTimer > 0 ? 1.1 : 7) * dt);
+    if (s.lastSeenAge > 3.2 && s.threatMemoryTimer <= 0 && (s.state === 'flee' || s.state === 'chase')) {
       s.state = 'investigate';
-      s.stateTimer = 3;
+      s.stateTimer = 4.5;
       s.path = [];
       s.pathGoal = null;
     }
@@ -658,7 +707,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
       if (s.stateTimer > 0) s.stateTimer -= dt;
       // 跑到足够远就停下来，但不是立刻回巡逻：先回头「观察」一下，
       // 确认杀手没追来才松一口气。这比瞬间恢复散步更像一个真的被吓到的人。
-      if (distToKiller > 560 && s.lastSeenAge > 3.5) {
+      if (distToKiller > 560 && s.lastSeenAge > 3.5 && s.threatMemoryTimer <= 0) {
         s.noise = { x: threat.x, y: threat.y };
         setState(s, 'investigate', 4.5);
         s.dialogue = randomOf(['甩掉了吗？', '他应该没跟来……', '安全了……']);
@@ -863,6 +912,13 @@ export function damageSurvivor(sim: Sim, s: Survivor, amount: number) {
   }
   if (s.hp <= 2) s.health = 'injured';
   scream(sim, s, randomOf(['呃啊！', '好痛！', '救我……']));
+  s.lastSeen = { x: sim.player.x, y: sim.player.y };
+  s.lastSeenAge = 0;
+  s.threatMemoryTimer = Math.max(s.threatMemoryTimer, 26);
+  s.path = [];
+  s.pathGoal = null;
+  s.repathTimer = 0;
+  s.recoveryTarget = null;
   setState(s, 'flee');
   s.fear = Math.min(100, s.fear + 25);
   s.alert = 100;
