@@ -731,6 +731,31 @@ export class Renderer {
         downed: s.health === 'downed',
       });
 
+      // 头像右侧常驻两条小数值，方便直接观察 NPC 的警戒/恐惧变化。
+      ctx.save();
+      ctx.font = '700 9px system-ui, "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      const meterX = s.x + s.r + 17;
+      const meterY = s.y - 11;
+      const drawMeter = (label: string, value: number, y: number, fill: string) => {
+        ctx.fillStyle = 'rgba(8,10,12,.88)';
+        ctx.strokeStyle = 'rgba(220,210,190,.38)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.roundRect(meterX, y - 7, 43, 14, 4);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = fill;
+        ctx.fillText(label, meterX + 4, y);
+        ctx.textAlign = 'right';
+        ctx.fillText(String(Math.round(value)), meterX + 39, y);
+        ctx.textAlign = 'left';
+      };
+      drawMeter('警', s.alert, meterY, '#e0ad65');
+      drawMeter('恐', s.fear, meterY + 16, '#c96b67');
+      ctx.restore();
+
       if (!lit) continue;
 
       // 生命与状态
