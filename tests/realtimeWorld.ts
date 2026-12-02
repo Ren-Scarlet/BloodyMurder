@@ -62,14 +62,24 @@ for (const ground of HUNTING_GROUNDS) {
   let unreachableRooms = 0;
   const unreachableIds: string[] = [];
   for (const room of world.rooms) {
-    const path = findPath(
-      world,
-      grid,
-      { x: world.entry.cx, y: world.entry.cy },
-      { x: room.cx, y: room.cy },
-      14,
-    );
-    if (!path.length && Math.hypot(world.entry.cx - room.cx, world.entry.cy - room.cy) > 40) {
+    if (room.id === world.entry.id) continue;
+    const roomDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id);
+    const reachable = roomDoors.some((door) => {
+      const cx = door.x + door.w / 2;
+      const cy = door.y + door.h / 2;
+      const dx = room.cx - cx;
+      const dy = room.cy - cy;
+      const length = Math.hypot(dx, dy) || 1;
+      const target = { x: cx + (dx / length) * 72, y: cy + (dy / length) * 72 };
+      return findPath(
+        world,
+        grid,
+        { x: world.entry.cx, y: world.entry.cy },
+        target,
+        14,
+      ).length > 0;
+    });
+    if (!reachable) {
       unreachableRooms += 1;
       unreachableIds.push(room.id);
     }
