@@ -142,7 +142,8 @@ export interface Player {
   /** 已搬运跨越的房间数；前三间安全，之后按旧版 D6≥4 检定。 */
   carryDistanceRooms: number;
   carriedCorpseId: string | null;
-  executeKind: 'normal' | 'special';
+  executeKind: 'normal' | 'special' | 'qte';
+  qteSuccess: boolean;
   executeSiteId: string | null;
 
   stealth: boolean;

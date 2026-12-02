@@ -540,7 +540,7 @@ export class Renderer {
         label = '撤离'; icon = 'escape'; break;
       }
       case 'downed':
-        x=it.target.x;y=it.target.y;label='抱起 · 右键处决';icon='executionSite';break;
+        x=it.target.x;y=it.target.y;label='抱起 · 右键处决 · Space QTE';icon='executionSite';break;
       case 'corpse':
         x=it.corpse.x;y=it.corpse.y;label='搬运尸体';icon='cabinet';break;
       case 'special':

@@ -125,7 +125,7 @@ app.innerHTML = `
     <div class="rt-bottom">
       <div class="rt-skills"><div class="rt-slots" id="hud-slots"></div></div>
 
-      <div class="rt-keys">WASD移动 · 鼠标转向 · 左键挥刀 · 右键普通处决 · Q切换地点设施 · E互动/搬运 · G放下 · F力量 · 1–4出牌</div>
+      <div class="rt-keys">WASD移动 · 鼠标转向 · 左键挥刀 · 右键普通处决 · Space QTE · Q切换地点设施 · E互动/搬运 · G放下 · F力量 · 1–4出牌</div>
     </div>
 
     <div class="rt-interact" id="hud-interact" hidden></div>
@@ -606,6 +606,7 @@ function readInput(): InputState {
   input.execute = executePressed;
   input.cycleExecutionSite = pressed.has('q');
   input.drop = pressed.has('g');
+  input.qte = pressed.has(' ');
   executePressed = false;
   input.cards = [
     pressed.has('1'),
@@ -793,8 +794,11 @@ function updateHud(sim: Sim) {
   const channel = $('hud-channel');
   if (sim.player.executeTimer > 0) {
     channel.hidden = false;
+    const label=channel.querySelector('span');
+    if(label)label.textContent=sim.player.executeKind==='qte'?(sim.player.executeTimer<=0.72&&sim.player.executeTimer>=0.32?'现在按空格！':'QTE：等待提示'):sim.player.executeKind==='special'?'地点处决中':'普通处决中';
+    const total=sim.player.executeKind==='qte'?1.15:2.3;
     const bar = channel.querySelector('i');
-    if (bar) bar.style.width = `${Math.round((1 - sim.player.executeTimer / 2.3) * 100)}%`;
+    if (bar) bar.style.width = `${Math.round((1 - sim.player.executeTimer / total) * 100)}%`;
   } else {
     channel.hidden = true;
   }

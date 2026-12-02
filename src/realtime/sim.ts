@@ -36,6 +36,7 @@ export interface InputState {
   execute: boolean;
   cycleExecutionSite: boolean;
   drop: boolean;
+  qte: boolean;
   cards: boolean[];
 }
 
@@ -55,6 +56,7 @@ export const emptyInput = (): InputState => ({
   execute: false,
   cycleExecutionSite: false,
   drop: false,
+  qte: false,
   cards: [false, false, false, false],
 });
 
@@ -289,7 +291,7 @@ export function interactionHint(sim: Sim): string {
   switch (it.kind) {
     case 'exit':
       return 'E 撤离';
-    case 'downed': return 'E 抱起 '+it.target.name+' · 右键普通处决';
+    case 'downed': return 'E 抱起 '+it.target.name+' · 右键普通处决 · Space QTE（杀戮值50解锁）';
     case 'corpse': return 'E 搬运尸体：'+it.corpse.name;
     case 'special': return 'E 地点处决：'+it.method.name+' · Q切换';
     case 'breaker':
@@ -516,6 +518,11 @@ function attack(sim: Sim) {
 
 function addCorpse(sim: Sim,target: Survivor,deathMethod: string) {if(sim.corpses.some(body=>body.personId===target.id))return;sim.corpses.push({id:'corpse-'+target.id,personId:target.id,name:target.name,portrait:target.portrait,gender:target.gender,x:target.x,y:target.y,room:target.room,carried:false,hidden:false,deathMethod});}
 function cycleExecutionSite(sim: Sim) {const p=sim.player;if(!p.carryId)return;const methods=executionMethodsAtRoom(p.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);if(!methods.length){sim.toast='当前房间没有可用的地点处决设施';sim.toastTimer=1.4;return;}const i=methods.findIndex(m=>m.id===sim.selectedExecutionMethodId);const method=methods[(i+1+methods.length)%methods.length];sim.selectedExecutionMethodId=method.id;sim.toast='已选择：'+method.name+'（'+(sim.executionSiteUses[method.id]??0)+'/3）';sim.toastTimer=1.5;}
+function startQteExecution(sim: Sim) {
+  const p=sim.player;if(p.carryId||p.carriedCorpseId||p.frenzy<50||p.executeTimer>0||p.stunned>0)return;
+  const target=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0]?.s;
+  if(!target)return;p.executeTimer=1.15;p.executeTarget=target.id;p.executeKind='qte';p.executeSiteId=null;p.qteSuccess=false;sim.toast='QTE：指示亮起时按空格';sim.toastTimer=1.3;sfxAt('execute',sim,target.x,target.y,0.85);
+}
 function startNormalExecution(sim: Sim) {
   const p=sim.player;if(p.carryId||p.executeTimer>0||p.stunned>0)return;
   const target=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0]?.s;
@@ -551,7 +558,7 @@ function updateExecute(sim: Sim, dt: number) {
     sfxAt(target.gender === 'female' ? 'voiceFScream' : 'voiceMScream', sim, target.x, target.y, 1);
     sim.floats.push({ x: target.x, y: target.y - 20, text: '处决 +900', life: 2, color: '#c2453c' });
     pushFeed(sim, `${target.name} 被处决`, 'good');
-    const text=resolveExecutionText({kind,killer:sim.killer.name,victimId:target.id,victimName:target.name,siteId:method?.id,siteName:method?.name,room:target.room.id as never});
+    const text=resolveExecutionText({kind,killer:sim.killer.name,victimId:target.id,victimName:target.name,siteId:method?.id,siteName:method?.name,room:target.room.id as never,success:kind==='qte'?p.qteSuccess:undefined});
     sim.executionSceneSeq += 1;
     sim.executionScene = {
       seq: sim.executionSceneSeq,
@@ -560,7 +567,8 @@ function updateExecute(sim: Sim, dt: number) {
       description: text.description,
       kind,
     };
-    p.executeTarget=null;p.executeSiteId=null;p.executeKind='normal';checkContract(sim);
+    if(kind==='qte'&&p.qteSuccess){sim.bloodPoints+=300;sim.floats.push({x:target.x,y:target.y-40,text:'完美QTE +300',life:2,color:'#d9a05a'});pushFeed(sim,'QTE时机完美，额外获得 300 血点','good');}
+    p.executeTarget=null;p.executeSiteId=null;p.executeKind='normal';p.qteSuccess=false;checkContract(sim);
   }
   void dt;
 }
@@ -580,8 +588,8 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
   p.powerHold = input.powerHeld;
 
   if (p.executeTimer > 0) {
-    p.moving = false;
-    return;
+    if(p.executeKind==='qte'&&input.qte){p.qteSuccess=p.executeTimer<=0.72&&p.executeTimer>=0.32;sim.toast=p.qteSuccess?'时机完美！':'时机偏差，处决仍会完成';sim.toastTimer=1.1;p.executeTimer=Math.min(p.executeTimer,0.3);}
+    p.moving=false;return;
   }
   if (p.stunned > 0) {
     p.moving = false;
@@ -631,6 +639,7 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
   if(input.attack&&!p.carryId)attack(sim);
   if(input.power&&!p.carryId)usePower(sim,{x:input.aimX,y:input.aimY});
   if(input.execute)startNormalExecution(sim);
+  if(input.qte)startQteExecution(sim);
   if(input.cycleExecutionSite)cycleExecutionSite(sim);
   if(input.drop)interact(sim,true);
   else if(input.interact)interact(sim);
