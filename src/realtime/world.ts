@@ -34,7 +34,7 @@ export const WALL = 14;
 /** 房间地板边缘到墙内的安全内缩。 */
 export const INSET = 32;
 /** 门洞宽度范围。 */
-const DOOR_MIN = 84;
+const DOOR_MIN = 68;
 const DOOR_MAX = 116;
 
 export interface Rect {
