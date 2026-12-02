@@ -10,7 +10,7 @@ import {
 } from '../game/rooms';
 import type { RoomId } from '../game/types';
 import { EXECUTION_METHODS } from '../game/execution/sites';
-import { random, shuffle } from '../game/random';
+import { createSeededRandom } from '../game/random';
 
 /**
  * 实时模式的物理空间。
@@ -37,6 +37,20 @@ export const INSET = 32;
 /** 门洞宽度范围。 */
 const DOOR_MIN = 68;
 const DOOR_MAX = 116;
+
+let worldGeneration = 0;
+let worldRandomSource = createSeededRandom(Date.now());
+function worldRandom(): number {
+  return worldRandomSource();
+}
+function shuffleWorld<T>(items: readonly T[]): T[] {
+  const result = [...items];
+  for (let i = result.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(worldRandom() * (i + 1));
+    [result[i], result[j]] = [result[j], result[i]];
+  }
+  return result;
+}
 
 export interface Rect {
   x: number;
@@ -210,6 +224,9 @@ function neighborsAcross(
 }
 
 export function buildWorld(): World {
+  // 场景摆设使用独立随机流，不消耗战斗/NPC 决策的随机序列。
+  worldGeneration += 1;
+  worldRandomSource = createSeededRandom((Date.now() + worldGeneration * 0x85ebca6b) >>> 0);
   const rooms: WorldRoom[] = ROOMS.map((room) => ({
     id: room.id,
     name: room.name,
@@ -278,7 +295,7 @@ export function buildWorld(): World {
         const rect: Rect = horizontal
           ? { x: opening.start, y: lineY - WALL / 2, w: opening.size, h: WALL }
           : { x: lineX - WALL / 2, y: opening.start, w: WALL, h: opening.size };
-        const seed = random();
+        const seed = worldRandom();
         doors.push({
           id: `door-${doors.length}`,
           x: rect.x,
@@ -293,7 +310,7 @@ export function buildWorld(): World {
           maxHp: 2,
           closed: seed > 0.55 ? 1 : 0,
           circuit: null,
-          flip: random() > 0.5,
+          flip: worldRandom() > 0.5,
         });
       }
       wallCursor = Math.max(wallCursor, opening.end);
@@ -331,7 +348,7 @@ export function buildWorld(): World {
         door.a !== EXIT_ROOM &&
         door.b !== EXIT_ROOM,
     )
-    .sort(() => random() - 0.5);
+    .sort(() => worldRandom() - 0.5);
 
   const circuits: PowerCircuit[] = [];
   const lockedPerRoom = new Set<RoomId>();
@@ -604,8 +621,8 @@ export function buildWorld(): World {
     // 小房间不再硬塞 3 件家具；面积越小，家具数量越少。
     const count = room.id === 'balcony' || room.id === 'workshop' ? 0 : areaUnits <= 4 ? 1 : areaUnits <= 6 ? 2 : areaUnits <= 10 ? 3 : 4;
     for (let i = 0; i < count; i += 1) {
-      const h1 = random();
-      const h2 = random();
+      const h1 = worldRandom();
+      const h2 = worldRandom();
       const name = names[i % names.length];
       const wide = 0.5 + h1 * 0.35;
       const w = clamp(room.w * (0.13 + h2 * 0.1), 26, room.w * 0.34);
@@ -648,8 +665,8 @@ export function buildWorld(): World {
     const room = roomById.get(method.room);
     if (!room) continue;
     const w = 48, h = 38;
-    const hx = random();
-    const hy = random();
+    const hx = worldRandom();
+    const hy = worldRandom();
     addProp({
       x: room.x + INSET + hx * Math.max(0, room.w - INSET * 2 - w),
       y: room.y + INSET + hy * Math.max(0, room.h - INSET * 2 - h),
@@ -660,8 +677,8 @@ export function buildWorld(): World {
 
   for (const room of rooms) {
     const put = (kind: PropKind, name: string, tall: boolean, seed: string) => {
-      const h1 = random();
-      const h2 = random();
+      const h1 = worldRandom();
+      const h2 = worldRandom();
       const size = kind === 'locker' ? 34 : 30;
       const x = room.x + INSET + h1 * Math.max(0, room.w - INSET * 2 - size);
       const y = room.y + INSET + h2 * Math.max(0, room.h - INSET * 2 - size);
@@ -703,8 +720,8 @@ export function buildWorld(): World {
     // 发电机：地下设备层 / 工具间的固定设施，砸毁会发出巨响暴露位置。
     if (room.id === 'basement' || room.id === 'workshop') {
       addProp({
-        x: room.x + INSET + random() * Math.max(0, room.w - INSET * 2 - 40),
-        y: room.y + INSET + random() * Math.max(0, room.h - INSET * 2 - 40),
+        x: room.x + INSET + worldRandom() * Math.max(0, room.w - INSET * 2 - 40),
+        y: room.y + INSET + worldRandom() * Math.max(0, room.h - INSET * 2 - 40),
         w: 40,
         h: 40,
         kind: 'generator',
@@ -721,11 +738,11 @@ export function buildWorld(): World {
   const boxCandidates = rooms.filter(
     (room) => room.id !== ENTRY_ROOM && room.id !== EXIT_ROOM && !OBSTACLE_ROOMS.includes(room.id),
   );
-  const boxRooms = shuffle(boxCandidates).slice(0, 2);
+  const boxRooms = shuffleWorld(boxCandidates).slice(0, 2);
   for (const room of boxRooms) {
     addProp({
-      x: room.x + INSET + random() * Math.max(0, room.w - INSET * 2 - 34),
-      y: room.y + INSET + random() * Math.max(0, room.h - INSET * 2 - 34),
+      x: room.x + INSET + worldRandom() * Math.max(0, room.w - INSET * 2 - 34),
+      y: room.y + INSET + worldRandom() * Math.max(0, room.h - INSET * 2 - 34),
       w: 34,
       h: 34,
       kind: 'itemBox',
