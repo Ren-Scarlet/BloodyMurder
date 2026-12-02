@@ -1,0 +1,76 @@
+import { buildLayout } from '../src/game/rooms';
+import { HUNTING_GROUNDS, applyHuntingGround } from '../src/game/maps';
+import { buildWorld, blockedAt } from '../src/realtime/world';
+import { buildNav, findPath } from '../src/realtime/nav';
+
+let pass = 0;
+let fail = 0;
+
+function check(name: string, ok: boolean, detail = ''): void {
+  if (ok) {
+    pass += 1;
+    console.log(`  ok   ${name}`);
+  } else {
+    fail += 1;
+    console.log(`  FAIL ${name}${detail ? ` — ${detail}` : ''}`);
+  }
+}
+
+for (const ground of HUNTING_GROUNDS) {
+  buildLayout(ground.layoutStyle, ground.id);
+  applyHuntingGround(ground.id);
+  const world = buildWorld();
+  const grid = buildNav(world);
+
+  let blockedDoorApproaches = 0;
+  for (const door of world.doors) {
+    const cx = door.x + door.w / 2;
+    const cy = door.y + door.h / 2;
+    for (const roomId of [door.a, door.b]) {
+      const room = world.roomById.get(roomId);
+      if (!room) {
+        blockedDoorApproaches += 1;
+        continue;
+      }
+      const dx = room.cx - cx;
+      const dy = room.cy - cy;
+      const length = Math.hypot(dx, dy) || 1;
+      for (const distance of [44, 72]) {
+        const x = cx + (dx / length) * distance;
+        const y = cy + (dy / length) * distance;
+        if (blockedAt(world, x, y, 16, 'nav')) blockedDoorApproaches += 1;
+      }
+    }
+  }
+  check(`${ground.name}：每扇门两侧入口都有净空`, blockedDoorApproaches === 0,
+    `受阻采样点=${blockedDoorApproaches}`);
+
+  const route = findPath(
+    world,
+    grid,
+    { x: world.entry.cx, y: world.entry.cy },
+    { x: world.exit.cx, y: world.exit.cy },
+    14,
+  );
+  check(`${ground.name}：入口到出口存在可走路线`, route.length > 0,
+    `房间数=${world.rooms.length} 门数=${world.doors.length}`);
+
+  let unreachableRooms = 0;
+  for (const room of world.rooms) {
+    const path = findPath(
+      world,
+      grid,
+      { x: world.entry.cx, y: world.entry.cy },
+      { x: room.cx, y: room.cy },
+      14,
+    );
+    if (!path.length && Math.hypot(world.entry.cx - room.cx, world.entry.cy - room.cy) > 40) {
+      unreachableRooms += 1;
+    }
+  }
+  check(`${ground.name}：入口可到达所有房间`, unreachableRooms === 0,
+    `不可达房间数=${unreachableRooms}`);
+}
+
+console.log(`\n实时地图通行 ${pass} 通过 / ${fail} 失败`);
+if (fail > 0) process.exitCode = 1;
