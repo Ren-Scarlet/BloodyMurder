@@ -66,6 +66,11 @@ export interface Survivor {
   noise: Vec | null;
   lastSeen: Vec | null;
   lastSeenAge: number;
+  /** 被攻击/目击搬运等危险记忆；归零前不会恢复日常。 */
+  threatMemoryTimer: number;
+  /** 寻路受阻时短暂改走安全脱困点。 */
+  stuckTimer: number;
+  recoveryTarget: Vec | null;
 
   callProgress: number;
   escapeProgress: number;
