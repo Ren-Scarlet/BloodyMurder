@@ -238,6 +238,7 @@ export class Renderer {
     this.drawHatchets(sim);
     this.drawVision(sim);
     this.drawSurvivors(sim);
+    this.drawCorpses(sim);
     this.drawPlayer(sim);
     this.drawNoise(sim);
     ctx.restore();
@@ -533,13 +534,17 @@ export class Renderer {
     const it = nearestInteraction(sim);
     if (it.kind === 'none' && !sim.player.carryId) return;
     let x = sim.player.x, y = sim.player.y, label = '', icon = 'obstacle';
-    if(sim.player.carryId){label='放下目标';icon='executionSite';} else switch(it.kind){
+    if(sim.player.carriedCorpseId){label='放下尸体 / 靠近衣柜藏匿';icon='cabinet';} else if(sim.player.carryId){label=it.kind==='special'?it.method.name+' · Q切换 · G放下':'放下目标 · G';icon='executionSite';} else switch(it.kind){
       case 'exit': {
         const gate = sim.world.gate; x = gate.x + gate.w / 2; y = gate.y + gate.h / 2;
         label = '撤离'; icon = 'escape'; break;
       }
       case 'downed':
         x=it.target.x;y=it.target.y;label='抱起 · 右键处决';icon='executionSite';break;
+      case 'corpse':
+        x=it.corpse.x;y=it.corpse.y;label='搬运尸体';icon='cabinet';break;
+      case 'special':
+        x=sim.player.x;y=sim.player.y;label='E 地点处决：'+it.method.name;icon='executionSite';break;
       case 'breaker':
         x = it.circuit.breaker.x + it.circuit.breaker.w / 2;
         y = it.circuit.breaker.y + it.circuit.breaker.h / 2;
@@ -686,6 +691,7 @@ export class Renderer {
       const lit = revealed || this.seenPoint(sim, s.x, s.y);
       if (!lit) continue;
       if (s.health === 'dead') {
+        if(sim.corpses.some(body=>body.personId===s.id))continue;
         // 尸体：还是这个人，只是暗下去、躺下
         ctx.save();
         ctx.translate(s.x, s.y);
@@ -761,6 +767,10 @@ export class Renderer {
         ctx.fillRect(s.x - 20, s.y + 18, 40 * Math.min(1, s.escapeProgress / 5), 4);
       }
     }
+  }
+
+  private drawCorpses(sim: Sim) {
+    const ctx=this.ctx;for(const body of sim.corpses){if(body.hidden||(!body.carried&&!this.seenPoint(sim,body.x,body.y)))continue;drawPortrait(ctx,body.x,body.y,body.portrait,{r:24,angle:0,ring:'#572a24',dead:true,downed:true});ctx.save();ctx.textAlign='center';ctx.font='700 10px system-ui, sans-serif';ctx.fillStyle='rgba(8,10,12,.9)';ctx.fillRect(body.x-24,body.y+25,48,15);ctx.fillStyle='#e4c6bb';ctx.fillText(body.carried?'搬运中':'尸体',body.x,body.y+36);ctx.restore();}
   }
 
   private bubble(s: Survivor, text: string) {

@@ -84,6 +84,8 @@ export interface Survivor {
   footstep: number;
   flashTimer: number;
   sprintBurst: number;
+  flashlightUses: number;
+  flashlightCooldown: number;
 }
 
 export type PowerId =
@@ -139,6 +141,9 @@ export interface Player {
   carryId: string | null;
   /** 已搬运跨越的房间数；前三间安全，之后按旧版 D6≥4 检定。 */
   carryDistanceRooms: number;
+  carriedCorpseId: string | null;
+  executeKind: 'normal' | 'special';
+  executeSiteId: string | null;
 
   stealth: boolean;
   undetectable: boolean;
@@ -217,11 +222,19 @@ export interface Contract {
   label: string;
 }
 
+export interface CorpseMarker {
+  id: string; personId: string; name: string; portrait: string; gender: 'female' | 'male';
+  x: number; y: number; room: WorldRoom; carried: boolean; hidden: boolean; deathMethod: string;
+}
+
 export interface Sim {
   world: World;
   killer: KillerConfig;
   player: Player;
   survivors: Survivor[];
+  corpses: CorpseMarker[];
+  executionSiteUses: Record<string, number>;
+  selectedExecutionMethodId: string | null;
   traps: Trap[];
   hatchets: Hatchet[];
   noises: NoiseEvent[];

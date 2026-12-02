@@ -125,7 +125,7 @@ app.innerHTML = `
     <div class="rt-bottom">
       <div class="rt-skills"><div class="rt-slots" id="hud-slots"></div></div>
 
-      <div class="rt-keys">WASD 移动 · 鼠标转向 · 左键 挥刀/劈门 · Shift 冲刺 · Ctrl 蹲伏 · F 力量 · Q 大招 · E 互动 · 1–4 出牌 · R 重开</div>
+      <div class="rt-keys">WASD移动 · 鼠标转向 · 左键挥刀 · 右键普通处决 · Q切换地点设施 · E互动/搬运 · G放下 · F力量 · 1–4出牌</div>
     </div>
 
     <div class="rt-interact" id="hud-interact" hidden></div>
@@ -604,6 +604,8 @@ function readInput(): InputState {
   input.powerHeld = keys.has('f');
   input.interact = pressed.has('e');
   input.execute = executePressed;
+  input.cycleExecutionSite = pressed.has('q');
+  input.drop = pressed.has('g');
   executePressed = false;
   input.cards = [
     pressed.has('1'),

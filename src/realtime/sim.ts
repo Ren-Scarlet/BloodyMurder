@@ -14,7 +14,7 @@ import { damageSurvivor, downSurvivor, updateSurvivor, checkContract, emitKiller
 import { powerSpeedBonus, updatePowers, usePower } from './powers';
 import { executionMethodsAtRoom, type ExecutionMethod } from '../game/execution/sites';
 import { resolveExecutionText } from '../game/execution/resolve';
-import type { Sim, Survivor } from './types';
+import type { CorpseMarker, Sim, Survivor } from './types';
 import type { RealtimeAbility } from './abilities';
 import { sfx, sfxAt } from './sound';
 import { random } from '../game/random';
@@ -34,6 +34,8 @@ export interface InputState {
   powerHeld: boolean;
   interact: boolean;
   execute: boolean;
+  cycleExecutionSite: boolean;
+  drop: boolean;
   cards: boolean[];
 }
 
@@ -51,6 +53,8 @@ export const emptyInput = (): InputState => ({
   powerHeld: false,
   interact: false,
   execute: false,
+  cycleExecutionSite: false,
+  drop: false,
   cards: [false, false, false, false],
 });
 
@@ -189,6 +193,8 @@ function sabotageBreaker(sim: Sim, circuit: PowerCircuit) {
 export type Interaction =
   | { kind: 'exit' | 'none' }
   | { kind: 'downed'; target: Survivor }
+  | { kind: 'corpse'; corpse: CorpseMarker }
+  | { kind: 'special'; method: ExecutionMethod }
   | { kind: 'breaker'; circuit: PowerCircuit }
   | { kind: 'door'; door: Door }
   | { kind: 'locker'; prop: Prop; inside: Survivor | null }
@@ -201,6 +207,8 @@ export type Interaction =
 /** 当前按 E 会做什么。HUD 的提示条和真正的交互共用这一份判断，不会说一套做一套。 */
 export function nearestInteraction(sim: Sim): Interaction {
   const p = sim.player;
+  if(p.carriedCorpseId){const locker=sim.world.props.filter(v=>v.kind==='locker'&&!v.broken).map(prop=>({prop,d:Math.hypot(prop.x+prop.w/2-p.x,prop.y+prop.h/2-p.y)})).filter(v=>v.d<90).sort((a,b)=>a.d-b.d)[0];return locker?{kind:'locker',prop:locker.prop,inside:null}:{kind:'none'};}
+  if(p.carryId){const methods=executionMethodsAtRoom(p.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);if(methods.length){const method=methods.find(m=>m.id===sim.selectedExecutionMethodId)??methods[0];return {kind:'special',method};}return {kind:'none'};}
 
   if (sim.exitOpen) {
     const gate = sim.world.gate;
@@ -209,6 +217,8 @@ export function nearestInteraction(sim: Sim): Interaction {
     }
   }
 
+  const corpse=sim.corpses.filter(v=>!v.hidden&&!v.carried).map(body=>({body,d:Math.hypot(body.x-p.x,body.y-p.y)})).filter(v=>v.d<76).sort((a,b)=>a.d-b.d)[0];
+  if(corpse)return {kind:'corpse',corpse:corpse.body};
   const downed = sim.survivors
     .filter((s) => s.health === 'downed' && s.id !== p.carryId)
     .map((s) => ({ s, d: Math.hypot(s.x - p.x, s.y - p.y) }))
@@ -273,13 +283,15 @@ export function nearestInteraction(sim: Sim): Interaction {
 
 /** HUD 用的一行提示。 */
 export function interactionHint(sim: Sim): string {
-  if (sim.player.carryId) return 'E 放下目标';
+  if(sim.player.carriedCorpseId)return 'E 放下尸体 / 靠近衣柜可藏匿';
+  if(sim.player.carryId){const methods=executionMethodsAtRoom(sim.player.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);if(methods.length){const method=methods.find(m=>m.id===sim.selectedExecutionMethodId)??methods[0];return 'E '+method.name+' · Q切换 · G放下目标';}return 'E 放下目标 · G也可放下';}
   const it = nearestInteraction(sim);
   switch (it.kind) {
     case 'exit':
       return 'E 撤离';
-    case 'downed':
-      return `E 抱起 ${it.target.name} · 右键普通处决`;
+    case 'downed': return 'E 抱起 '+it.target.name+' · 右键普通处决';
+    case 'corpse': return 'E 搬运尸体：'+it.corpse.name;
+    case 'special': return 'E 地点处决：'+it.method.name+' · Q切换';
     case 'breaker':
       return it.circuit.broken ? '' : 'E 砸毁电闸 · 解除电子锁';
     case 'door':
@@ -301,22 +313,20 @@ export function interactionHint(sim: Sim): string {
   }
 }
 
-function interact(sim: Sim) {
+function interact(sim: Sim, forceDrop = false) {
   const p = sim.player;
 
   // 正在处决：E 不再做别的
   if (p.executeTimer > 0) return;
+  if(p.carriedCorpseId){const body=sim.corpses.find(v=>v.id===p.carriedCorpseId);const locker=sim.world.props.filter(v=>v.kind==='locker'&&!v.broken).map(prop=>({prop,d:Math.hypot(prop.x+prop.w/2-p.x,prop.y+prop.h/2-p.y)})).filter(v=>v.d<90).sort((a,b)=>a.d-b.d)[0];if(body&&locker&&!forceDrop){body.carried=false;body.hidden=true;body.x=locker.prop.x+locker.prop.w/2;body.y=locker.prop.y+locker.prop.h/2;body.room=sim.world.roomById.get(locker.prop.room as never)??p.room;p.carriedCorpseId=null;pushFeed(sim,'你把 '+body.name+' 的尸体藏进衣柜','good');sfxAt('cabinet',sim,body.x,body.y,0.8);return;}if(body){body.carried=false;body.x=p.x+Math.cos(p.angle)*30;body.y=p.y+Math.sin(p.angle)*30;body.room=roomAtPoint(sim.world,body.x,body.y)??p.room;}p.carriedCorpseId=null;pushFeed(sim,'你放下了搬运的尸体','info');return;}
   if (p.carryId) {
     const carried=sim.survivors.find(s=>s.id===p.carryId);
-    if(carried&&carried.health==='downed'){
-      const x=p.x+Math.cos(p.angle)*30,y=p.y+Math.sin(p.angle)*30;
-      carried.x=x;carried.y=y;carried.room=roomAtPoint(sim.world,x,y)??p.room;
-      carried.path=[];carried.pathGoal=null;carried.repathTimer=0;
-      pushFeed(sim,`你把 ${carried.name} 放回地面`,'info');
-      sim.floats.push({x,y:y-18,text:'已放下',life:1.2,color:'#d9b06a'});
-    }
+    const methods=executionMethodsAtRoom(p.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);
+    if(!forceDrop&&methods.length&&carried&&carried.health==='downed'){const method=methods.find(m=>m.id===sim.selectedExecutionMethodId)??methods[0];p.executeTimer=EXECUTE_TIME;p.executeTarget=carried.id;p.executeKind='special';p.executeSiteId=method.id;sim.selectedExecutionMethodId=method.id;sfxAt('execute',sim,carried.x,carried.y,1);pushFeed(sim,'开始地点处决：'+method.name,'bad');return;}
+    if(carried&&carried.health==='downed'){const x=p.x+Math.cos(p.angle)*30,y=p.y+Math.sin(p.angle)*30;carried.x=x;carried.y=y;carried.room=roomAtPoint(sim.world,x,y)??p.room;carried.path=[];carried.pathGoal=null;carried.repathTimer=0;pushFeed(sim,'你把 '+carried.name+' 放回地面','info');sim.floats.push({x,y:y-18,text:'已放下',life:1.2,color:'#d9b06a'});}
     p.carryId=null;p.carryDistanceRooms=0;return;
   }
+  const near=nearestInteraction(sim);if(near.kind==='corpse'){near.corpse.carried=true;p.carriedCorpseId=near.corpse.id;pushFeed(sim,'你抱起了 '+near.corpse.name+' 的尸体','info');sfxAt('pickup',sim,p.x,p.y,0.8);return;}
   const downed=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0];
   if(downed){p.carryId=downed.s.id;p.carryDistanceRooms=0;downed.s.path=[];downed.s.pathGoal=null;
     pushFeed(sim,`你抱起了倒地的 ${downed.s.name}`,'good');
@@ -504,10 +514,12 @@ function attack(sim: Sim) {
 }
 
 
+function addCorpse(sim: Sim,target: Survivor,deathMethod: string) {if(sim.corpses.some(body=>body.personId===target.id))return;sim.corpses.push({id:'corpse-'+target.id,personId:target.id,name:target.name,portrait:target.portrait,gender:target.gender,x:target.x,y:target.y,room:target.room,carried:false,hidden:false,deathMethod});}
+function cycleExecutionSite(sim: Sim) {const p=sim.player;if(!p.carryId)return;const methods=executionMethodsAtRoom(p.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);if(!methods.length){sim.toast='当前房间没有可用的地点处决设施';sim.toastTimer=1.4;return;}const i=methods.findIndex(m=>m.id===sim.selectedExecutionMethodId);const method=methods[(i+1+methods.length)%methods.length];sim.selectedExecutionMethodId=method.id;sim.toast='已选择：'+method.name+'（'+(sim.executionSiteUses[method.id]??0)+'/3）';sim.toastTimer=1.5;}
 function startNormalExecution(sim: Sim) {
   const p=sim.player;if(p.carryId||p.executeTimer>0||p.stunned>0)return;
   const target=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0]?.s;
-  if(!target)return;p.executeTimer=EXECUTE_TIME;p.executeTarget=target.id;sfxAt('execute',sim,target.x,target.y,0.9);
+  if(!target)return;p.executeTimer=EXECUTE_TIME;p.executeTarget=target.id;p.executeKind='normal';p.executeSiteId=null;sfxAt('execute',sim,target.x,target.y,0.9);
 }
 
 function updateExecute(sim: Sim, dt: number) {
@@ -528,9 +540,7 @@ function updateExecute(sim: Sim, dt: number) {
   }
   p.executeTimer -= dt;
   if (p.executeTimer <= 0) {
-    target.health = 'dead';
-    target.state = 'dead';
-    sim.executions += 1;
+    const kind=p.executeKind;const method=kind==='special'?executionMethodsAtRoom(target.room.id as never).find(v=>v.id===p.executeSiteId):undefined;target.health='dead';target.state='dead';addCorpse(sim,target,kind==='special'?'地点处决 · '+(method?.name??'设施'):'普通处决');if(kind==='special'&&method)sim.executionSiteUses[method.id]=(sim.executionSiteUses[method.id]??0)+1;sim.executions += 1;
     sim.kills += 1;
     sim.bpExecutions += 1;
     sim.bpKills += 1;
@@ -541,28 +551,16 @@ function updateExecute(sim: Sim, dt: number) {
     sfxAt(target.gender === 'female' ? 'voiceFScream' : 'voiceMScream', sim, target.x, target.y, 1);
     sim.floats.push({ x: target.x, y: target.y - 20, text: '处决 +900', life: 2, color: '#c2453c' });
     pushFeed(sim, `${target.name} 被处决`, 'good');
-    // 旧版处决文本：地点处决（目标所在房间有专属方法时）用特殊文本，否则普通处决。
-    const methods = executionMethodsAtRoom(target.room.id as never);
-    const site = methods.length > 0 ? methods[Math.floor(Math.random() * methods.length)] : undefined;
-    const text = resolveExecutionText({
-      kind: site ? 'special' : 'normal',
-      killer: sim.killer.name,
-      victimId: target.id,
-      victimName: target.name,
-      siteId: site?.id,
-      siteName: site?.name,
-      room: target.room.id as never,
-    });
+    const text=resolveExecutionText({kind,killer:sim.killer.name,victimId:target.id,victimName:target.name,siteId:method?.id,siteName:method?.name,room:target.room.id as never});
     sim.executionSceneSeq += 1;
     sim.executionScene = {
       seq: sim.executionSceneSeq,
       title: text.title,
       line: text.line,
       description: text.description,
-      kind: site ? 'special' : 'normal',
+      kind,
     };
-    p.executeTarget = null;
-    checkContract(sim);
+    p.executeTarget=null;p.executeSiteId=null;p.executeKind='normal';checkContract(sim);
   }
   void dt;
 }
@@ -604,7 +602,7 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
 
   let speed = sim.killer.speed;
   speed *= powerSpeedBonus(sim);
-  if(p.carryId)speed*=0.72;
+  if(p.carryId||p.carriedCorpseId)speed*=0.72;
   if (p.crouching) speed *= 0.54;
   else if (p.sprinting) speed *= 1.62;
   if (p.speedBuff > 0) speed *= 1.12;
@@ -633,7 +631,9 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
   if(input.attack&&!p.carryId)attack(sim);
   if(input.power&&!p.carryId)usePower(sim,{x:input.aimX,y:input.aimY});
   if(input.execute)startNormalExecution(sim);
-  if(input.interact)interact(sim);
+  if(input.cycleExecutionSite)cycleExecutionSite(sim);
+  if(input.drop)interact(sim,true);
+  else if(input.interact)interact(sim);
 }
 
 /** 幸存者也不能一直叠在一个人身上。 */
@@ -678,6 +678,8 @@ export function step(
   sim.flashTimer = Math.max(0, sim.flashTimer - dt);
 
   updatePlayer(sim,input,dt);
+  if(sim.player.carryId&&sim.player.moving){for(const witness of sim.survivors){witness.flashlightCooldown=Math.max(0,witness.flashlightCooldown-dt);if(witness.health==='dead'||witness.health==='downed'||witness.hidden||witness.flashlightUses<=0||witness.alert<40||witness.flashlightCooldown>0||Math.hypot(witness.x-sim.player.x,witness.y-sim.player.y)>300)continue;if(random()<dt*0.95){const victim=sim.survivors.find(v=>v.id===sim.player.carryId);witness.flashlightUses--;witness.flashlightCooldown=8;if(victim){victim.x=sim.player.x-Math.cos(sim.player.angle)*28;victim.y=sim.player.y-Math.sin(sim.player.angle)*28;victim.room=sim.player.room;victim.path=[];victim.pathGoal=null;}sim.player.carryId=null;sim.player.carryDistanceRooms=0;sim.player.stunned=1.15;sim.player.attackCooldown=Math.max(sim.player.attackCooldown,1.15);sim.frenzy=Math.max(0,sim.frenzy-8);sim.flashTimer=0.38;pushFeed(sim,witness.name+' 用手电筒照晕了你，搬运被打断！','bad');sim.floats.push({x:sim.player.x,y:sim.player.y-30,text:'手电筒致盲！',life:1.5,color:'#e8e5c7'});break;}}}
+  if(sim.player.carriedCorpseId){const body=sim.corpses.find(v=>v.id===sim.player.carriedCorpseId);if(body){body.x=sim.player.x-Math.cos(sim.player.angle)*26;body.y=sim.player.y-Math.sin(sim.player.angle)*26;body.room=sim.player.room;}else sim.player.carriedCorpseId=null;}
   if(sim.player.carryId){const s=sim.survivors.find(v=>v.id===sim.player.carryId);if(s&&s.health==='downed'){s.x=sim.player.x-Math.cos(sim.player.angle)*25;s.y=sim.player.y-Math.sin(sim.player.angle)*25;s.room=sim.player.room;}else{sim.player.carryId=null;sim.player.carryDistanceRooms=0;}}
   updatePowers(sim,dt);
   updateExecute(sim, dt);

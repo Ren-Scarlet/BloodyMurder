@@ -106,6 +106,7 @@ export function spawnSurvivors(world: World, count = 6, markedCount = 1): Surviv
   );
   const pool = shuffle(spawnRooms.length >= count ? spawnRooms : world.rooms);
 
+  const flashlightHolder = count > 0 ? Math.floor(random() * count) : -1;
   return cast.map((seed, index) => {
     const room = pool[index % pool.length];
     const spot = freeSpot(world, room, 13, index * 131 + 7);
@@ -166,6 +167,8 @@ export function spawnSurvivors(world: World, count = 6, markedCount = 1): Surviv
       footstep: 0,
       flashTimer: 0,
       sprintBurst: 0,
+      flashlightUses: index === flashlightHolder ? 2 : 0,
+      flashlightCooldown: 0,
     } satisfies Survivor;
   });
 }
@@ -215,6 +218,9 @@ export function createSim(world: World, killer: KillerConfig): Sim {
       executeTarget: null,
       carryId: null,
       carryDistanceRooms: 0,
+      carriedCorpseId: null,
+      executeKind: 'normal',
+      executeSiteId: null,
       stealth: false,
       undetectable: false,
       stalkMeter: 0,
@@ -230,6 +236,9 @@ export function createSim(world: World, killer: KillerConfig): Sim {
       room: world.entry,
     },
     survivors,
+    corpses: [],
+    executionSiteUses: {},
+    selectedExecutionMethodId: null,
     traps: [],
     hatchets: [],
     noises: [],
