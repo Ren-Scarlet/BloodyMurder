@@ -547,7 +547,7 @@ function updateExecute(sim: Sim, dt: number) {
   }
   p.executeTimer -= dt;
   if (p.executeTimer <= 0) {
-    const kind=p.executeKind;const method=kind==='special'?executionMethodsAtRoom(target.room.id as never).find(v=>v.id===p.executeSiteId):undefined;target.health='dead';target.state='dead';addCorpse(sim,target,kind==='special'?'地点处决 · '+(method?.name??'设施'):'普通处决');if(kind==='special'&&method)sim.executionSiteUses[method.id]=(sim.executionSiteUses[method.id]??0)+1;sim.executions += 1;
+    const kind=p.executeKind;const method=kind==='special'?executionMethodsAtRoom(target.room.id as never).find(v=>v.id===p.executeSiteId):undefined;target.health='dead';target.state='dead';addCorpse(sim,target,kind==='special'?'地点处决 · '+(method?.name??'设施'):kind==='qte'?'QTE处决':'普通处决');if(kind==='special'&&method)sim.executionSiteUses[method.id]=(sim.executionSiteUses[method.id]??0)+1;sim.executions += 1;
     sim.kills += 1;
     sim.bpExecutions += 1;
     sim.bpKills += 1;
