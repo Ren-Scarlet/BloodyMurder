@@ -157,7 +157,7 @@ function nearestLocker(sim: Sim, s: Survivor) {
 }
 
 function nearestPhone(sim: Sim, s: Survivor) {
-  const phones = sim.world.props.filter((p) => p.kind === 'phone');
+  const phones = sim.world.props.filter((p) => p.kind === 'phone' && !p.broken);
   if (!phones.length) return null;
   return phones.sort(
     (a, b) => Math.hypot(a.x + a.w / 2 - s.x, a.y + a.h / 2 - s.y) - Math.hypot(b.x + b.w / 2 - s.x, b.y + b.h / 2 - s.y),
