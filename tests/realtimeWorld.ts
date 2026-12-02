@@ -159,16 +159,30 @@ for (const ground of HUNTING_GROUNDS) {
         graphQueue.push(next);
       }
     }
+    // 道路段之间是开放路面，不生成门；用固定道路邻接关系计入图连通。
+    const currentRoom = world.roomById.get(current as never);
+    if (currentRoom?.id.startsWith('street')) {
+      for (const neighborId of currentRoom.neighbors) {
+        if (!neighborId.startsWith('street') || graphReached.has(neighborId)) continue;
+        graphReached.add(neighborId);
+        graphQueue.push(neighborId);
+      }
+    }
   }
-  check(`${ground.name}：房间门网本身完整连通`, graphReached.size === world.rooms.length,
-    `门网可达=${graphReached.size}/${world.rooms.length}；缺失=${world.rooms.filter((room) => !graphReached.has(room.id)).map((room) => room.id).join(',')}`);
+  const streetDoorCount = world.doors.filter((door) => door.a.startsWith('street') && door.b.startsWith('street')).length;
+  check(`${ground.name}：道路段之间不生成木门`, streetDoorCount === 0,
+    `道路木门数=${streetDoorCount}`);
+  check(`${ground.name}：房间连接图本身完整连通`, graphReached.size === world.rooms.length,
+    `可达=${graphReached.size}/${world.rooms.length}；缺失=${world.rooms.filter((room) => !graphReached.has(room.id)).map((room) => room.id).join(',')}`);
 
   let unreachableRooms = 0;
   const unreachableIds: string[] = [];
   for (const room of world.rooms) {
     if (room.id === world.entry.id) continue;
     const roomDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id);
-    const reachable = roomDoors.some((door) => {
+    const reachable = room.id.startsWith('street')
+      ? findPath(world, grid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
+      : roomDoors.some((door) => {
       const cx = door.x + door.w / 2;
       const cy = door.y + door.h / 2;
       const horizontal = door.w >= door.h;
@@ -198,6 +212,9 @@ for (const ground of HUNTING_GROUNDS) {
     if (!room) return id;
     const actualDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id)
       .map((door) => `${door.a}<->${door.b}(${door.state})`);
+    const streetPath = room.id.startsWith('street')
+      ? findPath(world, grid, { x: world.entry.cx, y: world.entry.cy }, { x: room.cx, y: room.cy }, 14).length > 0
+      : null;
     const unlockedReachable = world.doors
       .filter((door) => door.a === room.id || door.b === room.id)
       .some((door) => {
@@ -218,7 +235,7 @@ for (const ground of HUNTING_GROUNDS) {
         return findPath(noPropsWorld, noPropsGrid, { x: world.entry.cx, y: world.entry.cy },
           { x: cx + dx * 72, y: cy + dy * 72 }, 14).length > 0;
       });
-    return `${id}[邻居:${room.neighbors.join('/')};实际门:${actualDoors.join('/') || '无'};全解锁可达:${unlockedReachable};移除家具后可达:${noPropsReachable}]`;
+    return `${id}[邻居:${room.neighbors.join('/')};实际门:${actualDoors.join('/') || '无'};道路直达:${streetPath};全解锁可达:${unlockedReachable};移除家具后可达:${noPropsReachable}]`;
   });
   world.doors.forEach((door, index) => { door.state = unlockedDoorStates[index]; });
   check(`${ground.name}：入口可到达所有房间`, unreachableRooms === 0,
