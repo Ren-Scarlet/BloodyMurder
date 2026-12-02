@@ -90,6 +90,25 @@ export const PHONE_ROOMS: RoomId[] = ['study', 'hall'];
 /** 厨房 / 工具间 / 温室：反抗型与英勇型 NPC 来这里找武器 */
 export const WEAPON_ROOMS: RoomId[] = ['kitchen', 'workshop', 'conservatory'];
 
+/** 每局固定布置 3 间乌鸦房；避开电话房，保持旧版「乌鸦提供环境线索」的规则。 */
+export const CROW_ROOMS: RoomId[] = [];
+function refreshCrowRooms(ground: LayoutGround): void {
+  const pool = ROOMS.map((room) => room.id).filter((id) => !PHONE_ROOMS.includes(id) && id !== EXIT_ROOM);
+  let seed = 2166136261;
+  for (const ch of `crow|${ground}`) {
+    seed ^= ch.codePointAt(0) ?? 0;
+    seed = Math.imul(seed, 16777619) >>> 0;
+  }
+  const picked: RoomId[] = [];
+  const candidates = [...pool];
+  while (picked.length < 3 && candidates.length) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const index = Math.floor((seed / 0x100000000) * candidates.length);
+    picked.push(candidates.splice(index, 1)[0]);
+  }
+  CROW_ROOMS.splice(0, CROW_ROOMS.length, ...picked);
+}
+
 /* ==================================================================== */
 /*  不规则房间布局生成                                                    */
 /* ==================================================================== */
@@ -275,6 +294,7 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
     throw new Error(`猎场 ${ground} 的 roomOrder 包含未定义房间。`);
   }
   ROOMS.splice(0, ROOMS.length, ...activeBlueprints.map((blueprint) => ROOM_MAP[blueprint.id]));
+  refreshCrowRooms(ground);
   // 先重置所有房间的几何与门网。未进入本局的房间仍保留稳定 ID，但不参与地图循环。
   ALL_ROOMS.forEach((room) => {
     room.x = 0;
