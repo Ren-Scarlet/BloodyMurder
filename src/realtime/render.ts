@@ -5,6 +5,7 @@ import { nearestInteraction, type Interaction } from './sim';
 import { TRAP_RADIUS } from './powers';
 import { stateLabel } from './ai';
 import { uiIcon } from '../game/assetMap';
+import { executionMethodsAtRoom } from '../game/execution/sites';
 import {
   drawPortrait,
   paintBreakers,
@@ -230,6 +231,7 @@ export class Renderer {
     ctx.translate(-this.camera.x, -this.camera.y);
     this.drawFloors(sim);
     this.drawGate(sim);
+    this.drawExecutionSiteMarkers(sim);
     this.drawBlood(sim);
     this.drawProps(sim);
     this.drawTraps(sim);
@@ -385,6 +387,8 @@ export class Renderer {
     const ctx = this.ctx;
     const gate = sim.world.gate;
     const open = sim.exitOpen;
+    const cx = gate.x + gate.w / 2;
+    const cy = gate.y + gate.h / 2;
     ctx.save();
     ctx.fillStyle = open ? 'rgba(96,150,112,0.30)' : 'rgba(130,70,56,0.22)';
     ctx.fillRect(gate.x, gate.y, gate.w, gate.h);
@@ -393,11 +397,52 @@ export class Renderer {
     ctx.setLineDash([10, 7]);
     ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
     ctx.setLineDash([]);
-    ctx.fillStyle = open ? '#9fd0ae' : '#a9705f';
-    ctx.font = '600 13px system-ui, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(open ? '出口 · 按 E 撤离' : '出口（契约未完成）', gate.x + gate.w / 2, gate.y - 10);
+
+    // 出口标识始终带原始中文图标素材；深色底只负责衬托，不修改图片像素。
+    const badgeY = gate.y - 34;
+    ctx.fillStyle = 'rgba(8,10,12,.94)';
+    ctx.strokeStyle = open ? '#8fc9a0' : '#c58c72';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.roundRect(cx - 62, badgeY - 15, 124, 30, 7);
+    ctx.fill();
+    ctx.stroke();
+    smallIcon(ctx, cx - 43, badgeY, 23, uiIcon('escape'));
+    ctx.fillStyle = '#fff4df';
+    ctx.font = '700 13px system-ui, "Microsoft YaHei", sans-serif';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(open ? '逃生大门 · 可撤离' : '逃生大门', cx - 26, badgeY);
     ctx.restore();
+  }
+
+  /** 在有地点处决条件的房间内显示专属标识，图标素材保持原样。 */
+  private drawExecutionSiteMarkers(sim: Sim) {
+    const ctx = this.ctx;
+    for (const room of sim.world.rooms) {
+      const methods = executionMethodsAtRoom(room.id);
+      if (!methods.length) continue;
+      const x = room.x + room.w / 2;
+      const y = room.y + 34;
+      if (!this.seenPoint(sim, x, y)) continue;
+      ctx.save();
+      const label = '特殊处决地点';
+      ctx.font = '700 11px system-ui, "Microsoft YaHei", sans-serif';
+      const width = 108;
+      ctx.fillStyle = 'rgba(8,10,12,.94)';
+      ctx.strokeStyle = 'rgba(206,91,75,.95)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(x - width / 2, y - 15, width, 30, 7);
+      ctx.fill();
+      ctx.stroke();
+      smallIcon(ctx, x - 39, y, 22, uiIcon('executionSite'));
+      ctx.fillStyle = '#fff0e8';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(label, x - 23, y);
+      ctx.restore();
+    }
   }
 
   private drawBlood(sim: Sim) {
@@ -492,10 +537,16 @@ export class Renderer {
     ctx.beginPath();
     ctx.roundRect(left, top, width, height, 7);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = 'rgba(226,211,181,.95)';
-    ctx.fillRect(left + 6, top + 5, 25, 24);
+    // 图标底衬改为深色，避免白色原图融进浅色方块；素材本身不做任何处理。
+    ctx.fillStyle = 'rgba(3,5,7,.98)';
+    ctx.strokeStyle = 'rgba(235,220,190,.72)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.roundRect(left + 5, top + 4, 27, 26, 5);
+    ctx.fill();
+    ctx.stroke();
     smallIcon(ctx, left + 18.5, top + 17, 21, uiIcon(icon as Parameters<typeof uiIcon>[0]));
-    ctx.fillStyle = '#f2eadb';
+    ctx.fillStyle = '#fff7e9';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(label, left + 37, top + 17);
