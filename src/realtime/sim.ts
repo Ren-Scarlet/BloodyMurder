@@ -194,7 +194,8 @@ export type Interaction =
   | { kind: 'pallet'; prop: Prop }
   | { kind: 'totem'; prop: Prop }
   | { kind: 'itemBox'; prop: Prop }
-  | { kind: 'generator'; prop: Prop };
+  | { kind: 'generator'; prop: Prop }
+  | { kind: 'phone'; prop: Prop };
 
 /** 当前按 E 会做什么。HUD 的提示条和真正的交互共用这一份判断，不会说一套做一套。 */
 export function nearestInteraction(sim: Sim): Interaction {
@@ -256,6 +257,8 @@ export function nearestInteraction(sim: Sim): Interaction {
       consider({ kind: 'itemBox', prop }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
     } else if (prop.kind === 'generator') {
       consider({ kind: 'generator', prop }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
+    } else if (prop.kind === 'phone') {
+      consider({ kind: 'phone', prop }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
     }
   }
 
@@ -289,6 +292,8 @@ export function interactionHint(sim: Sim): string {
       return 'E 搜刮道具箱';
     case 'generator':
       return 'E 砸毁发电机';
+    case 'phone':
+      return 'E 砸毁电话 · 阻止报警';
     default:
       return '';
   }
@@ -395,6 +400,17 @@ function interact(sim: Sim) {
         sim.floats.push({ x: cx, y: cy - 20, text: '道具箱空了', life: 1.4, color: '#9a9a9a' });
         pushFeed(sim, '道具箱已经空了', 'info');
       }
+      return;
+    }
+    case 'phone': {
+      const cx = it.prop.x + it.prop.w / 2;
+      const cy = it.prop.y + it.prop.h / 2;
+      it.prop.broken = true;
+      sim.bloodPoints += 100;
+      sim.floats.push({ x: cx, y: cy - 18, text: '电话已损坏 +100', life: 1.5, color: '#c9a35c' });
+      sfxAt('smash', sim, cx, cy, 0.9);
+      emitKillerNoise(sim, 85, 'power');
+      pushFeed(sim, '你砸毁了电话，幸存者无法再通过这里报警', 'good');
       return;
     }
     case 'generator': {
