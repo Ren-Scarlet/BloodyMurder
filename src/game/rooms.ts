@@ -1,4 +1,4 @@
-import { random } from './random';
+import { createSeededRandom } from './random';
 import type { Room, RoomId } from './types';
 import { LAYOUT_TEMPLATES, type LayoutStyle, type LayoutGround, type LayoutTemplate } from './layoutTemplates';
 
@@ -114,6 +114,12 @@ const PAD = 1.8;
 const GAP = 0.72;
 const MIN_REGION_AREA = 4;
 
+let layoutGeneration = 0;
+let layoutRandomSource = createSeededRandom(Date.now());
+function layoutRandom(): number {
+  return layoutRandomSource();
+}
+
 interface Region {
   left: number;
   top: number;
@@ -174,7 +180,7 @@ function splitRegion(region: Region, option: SplitOption): [Region, Region] {
   const low = option.min + span * 0.3;
   const high = option.max - span * 0.3;
   const cut = Math.max(option.min, Math.min(option.max,
-    Math.round(high > low ? low + random() * (high - low) : (option.min + option.max) / 2)));
+    Math.round(high > low ? low + layoutRandom() * (high - low) : (option.min + option.max) / 2)));
   if (option.axis === 'vertical') {
     return [
       { left: region.left, top: region.top, width: cut, height: region.height },
@@ -200,7 +206,7 @@ function regionsTouch(a: Region, b: Region): boolean {
 function shuffle<T>(list: T[]): T[] {
   const arr = [...list];
   for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(random() * (i + 1));
+    const j = Math.floor(layoutRandom() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
@@ -273,6 +279,9 @@ export function doorMarkerPosition(fromId: RoomId, toId: RoomId): DoorMarkerPosi
 export type { LayoutStyle, LayoutGround } from './layoutTemplates';
 
 export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround = 'lampkin'): string {
+  // 地图随机数独立于幸存者 AI 与战斗随机数，避免地图生成改变战斗判定序列。
+  layoutGeneration += 1;
+  layoutRandomSource = createSeededRandom((Date.now() + layoutGeneration * 0x9e3779b9) >>> 0);
   // 地图主题不仅改房间名称，也改变画布比例和门网密度。
   const template: LayoutTemplate = LAYOUT_TEMPLATES[ground];
   if (style !== template.style) throw new Error(`猎场 ${ground} 的布局风格配置不一致：${style} / ${template.style}`);
@@ -320,11 +329,11 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
 
     // 在面积较大的候选区中随机选择，保留大房间与小房间的自然差异。
     const pool = candidates.slice(0, Math.min(4, candidates.length));
-    const chosen = pool[Math.floor(random() * pool.length)];
+    const chosen = pool[Math.floor(layoutRandom() * pool.length)];
     const preferredAxis = chosen.region.width / chosen.region.height >= 1 ? 'vertical' : 'horizontal';
     const preferred = chosen.options.filter((item) => item.axis === preferredAxis);
-    const optionPool = preferred.length && random() < 0.72 ? preferred : chosen.options;
-    const option = optionPool[Math.floor(random() * optionPool.length)];
+    const optionPool = preferred.length && layoutRandom() < 0.72 ? preferred : chosen.options;
+    const option = optionPool[Math.floor(layoutRandom() * optionPool.length)];
     const [first, second] = splitRegion(chosen.region, option);
     regions.splice(chosen.index, 1, first, second);
     splitRegionCount += 1;
@@ -384,7 +393,7 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
   while (visited.size < regions.length) {
     const frontier = physicalEdges.filter((edge) => visited.has(edge.a) !== visited.has(edge.b));
     if (!frontier.length) throw new Error('地图房间邻接图意外断开。');
-    const edge = frontier[Math.floor(random() * frontier.length)];
+    const edge = frontier[Math.floor(layoutRandom() * frontier.length)];
     treeEdges.push(edge);
     visited.add(visited.has(edge.a) ? edge.b : edge.a);
   }
@@ -481,7 +490,7 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
     const scored = frontier.map((edge) => ({ edge, score: linkScore(edge) }));
     const bestScore = Math.max(...scored.map((item) => item.score));
     const candidates = scored.filter((item) => item.score === bestScore).map((item) => item.edge);
-    const edge = candidates[Math.floor(random() * candidates.length)];
+    const edge = candidates[Math.floor(layoutRandom() * candidates.length)];
     selectedEdges.push(edge);
     connectedRooms.add(connectedRooms.has(edge.a) ? edge.b : edge.a);
   }
