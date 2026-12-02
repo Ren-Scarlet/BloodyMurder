@@ -6,6 +6,7 @@ import { TRAP_RADIUS } from './powers';
 import { stateLabel } from './ai';
 import { uiIcon } from '../game/assetMap';
 import { executionMethodsAtRoom } from '../game/execution/sites';
+import { CROW_ROOMS } from '../game/rooms';
 import {
   drawPortrait,
   paintBreakers,
@@ -231,7 +232,6 @@ export class Renderer {
     ctx.translate(-this.camera.x, -this.camera.y);
     this.drawFloors(sim);
     this.drawGate(sim);
-    this.drawExecutionSiteMarkers(sim);
     this.drawBlood(sim);
     this.drawProps(sim);
     this.drawTraps(sim);
@@ -251,6 +251,11 @@ export class Renderer {
       this.drawBeamFx(sim);
       this.drawLights(sim);
     }
+    // 地图情报标识必须画在黑暗/战争迷雾之后，否则会被遮罩盖掉。
+    this.drawGateMarker(sim);
+    this.drawExecutionSiteMarkers(sim);
+    this.drawCrowRoomMarkers(sim);
+    this.drawInteractionPrompt(sim);
     this.drawRevealMarkers(sim);
     this.drawFloats(sim);
     this.drawVignette();
@@ -398,6 +403,17 @@ export class Renderer {
     ctx.strokeRect(gate.x, gate.y, gate.w, gate.h);
     ctx.setLineDash([]);
 
+    ctx.restore();
+  }
+
+
+  private drawGateMarker(sim: Sim) {
+    const ctx = this.ctx;
+    const gate = sim.world.gate;
+    const open = sim.exitOpen;
+    const cx = gate.x + gate.w / 2;
+    const badgeY = gate.y - 34;
+    ctx.save();
     // 出口标识始终带原始中文图标素材；深色底只负责衬托，不修改图片像素。
     const badgeY = gate.y - 34;
     ctx.fillStyle = 'rgba(8,10,12,.94)';
@@ -413,7 +429,34 @@ export class Renderer {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
     ctx.fillText(open ? '逃生大门 · 可撤离' : '逃生大门', cx - 26, badgeY);
+
     ctx.restore();
+  }
+
+  /** 乌鸦房间标记：沿用旧版每局 3 间随机乌鸦房的布置。 */
+  private drawCrowRoomMarkers(sim: Sim) {
+    const ctx = this.ctx;
+    for (const room of sim.world.rooms) {
+      if (!CROW_ROOMS.includes(room.id)) continue;
+      const x = room.x + room.w / 2;
+      const y = room.y + room.h - 34;
+      if (!this.seenPoint(sim, x, y)) continue;
+      ctx.save();
+      ctx.fillStyle = 'rgba(5,8,11,.96)';
+      ctx.strokeStyle = 'rgba(174,190,205,.92)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.roundRect(x - 48, y - 15, 96, 30, 7);
+      ctx.fill();
+      ctx.stroke();
+      smallIcon(ctx, x - 31, y, 22, uiIcon('crow'));
+      ctx.fillStyle = '#f4f7fb';
+      ctx.font = '700 11px system-ui, "Microsoft YaHei", sans-serif';
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('乌鸦房间', x - 15, y);
+      ctx.restore();
+    }
   }
 
   /** 在有地点处决条件的房间内显示专属标识，图标素材保持原样。 */
@@ -480,7 +523,6 @@ export class Renderer {
       ctx.fillText(label, px, prop.y - 5);
     }
     ctx.restore();
-    this.drawInteractionPrompt(sim);
   }
 
   /** 靠近可互动目标时，在目标上方显示图标 + E 按钮 + 中文动作。 */
