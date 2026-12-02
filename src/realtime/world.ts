@@ -10,6 +10,7 @@ import {
 } from '../game/rooms';
 import type { RoomId } from '../game/types';
 import { EXECUTION_METHODS } from '../game/execution/sites';
+import { random, shuffle } from '../game/random';
 
 /**
  * 实时模式的物理空间。
@@ -287,7 +288,7 @@ export function buildWorld(): World {
         const rect: Rect = horizontal
           ? { x: opening.start, y: lineY - WALL / 2, w: opening.size, h: WALL }
           : { x: lineX - WALL / 2, y: opening.start, w: WALL, h: opening.size };
-        const seed = hash(`door:${key}`);
+        const seed = random();
         doors.push({
           id: `door-${doors.length}`,
           x: rect.x,
@@ -613,8 +614,8 @@ export function buildWorld(): World {
     // 小房间不再硬塞 3 件家具；面积越小，家具数量越少。
     const count = room.id === 'balcony' || room.id === 'workshop' ? 0 : areaUnits <= 4 ? 1 : areaUnits <= 6 ? 2 : areaUnits <= 10 ? 3 : 4;
     for (let i = 0; i < count; i += 1) {
-      const h1 = hash(`${room.id}:f${i}`);
-      const h2 = hash(`${room.id}:g${i}`);
+      const h1 = random();
+      const h2 = random();
       const name = names[i % names.length];
       const wide = 0.5 + h1 * 0.35;
       const w = clamp(room.w * (0.13 + h2 * 0.1), 26, room.w * 0.34);
@@ -669,8 +670,8 @@ export function buildWorld(): World {
 
   for (const room of rooms) {
     const put = (kind: PropKind, name: string, tall: boolean, seed: string) => {
-      const h1 = hash(`${room.id}:${seed}:x`);
-      const h2 = hash(`${room.id}:${seed}:y`);
+      const h1 = random();
+      const h2 = random();
       const size = kind === 'locker' ? 34 : 30;
       const x = room.x + INSET + h1 * Math.max(0, room.w - INSET * 2 - size);
       const y = room.y + INSET + h2 * Math.max(0, room.h - INSET * 2 - size);
@@ -730,13 +731,11 @@ export function buildWorld(): World {
   const boxCandidates = rooms.filter(
     (room) => room.id !== ENTRY_ROOM && room.id !== EXIT_ROOM && !OBSTACLE_ROOMS.includes(room.id),
   );
-  const boxRooms = boxCandidates
-    .sort((a, b) => hash(`box:${a.id}`) - hash(`box:${b.id}`))
-    .slice(0, 2);
+  const boxRooms = shuffle(boxCandidates).slice(0, 2);
   for (const room of boxRooms) {
     addProp({
-      x: room.x + INSET + hash(`${room.id}:box:x`) * Math.max(0, room.w - INSET * 2 - 34),
-      y: room.y + INSET + hash(`${room.id}:box:y`) * Math.max(0, room.h - INSET * 2 - 34),
+      x: room.x + INSET + random() * Math.max(0, room.w - INSET * 2 - 34),
+      y: room.y + INSET + random() * Math.max(0, room.h - INSET * 2 - 34),
       w: 34,
       h: 34,
       kind: 'itemBox',
