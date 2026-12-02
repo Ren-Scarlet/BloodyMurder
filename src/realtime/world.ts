@@ -409,8 +409,8 @@ export function buildWorld(): World {
     .map((door) => {
       const cx = door.x + door.w / 2;
       const cy = door.y + door.h / 2;
-      const depth = 96;
-      const sideGap = 28;
+      const depth = 120;
+      const sideGap = 40;
       if (door.w >= door.h) {
         const fromNorth = Math.abs(cy - room.y) <= Math.abs(cy - (room.y + room.h));
         return {
@@ -436,7 +436,7 @@ export function buildWorld(): World {
       rect.x + rect.w > room.x + room.w - margin ||
       rect.y + rect.h > room.y + room.h - margin
     ) return false;
-    if (doorApproaches(room).some((zone) => intersects(rect, zone, 0))) return false;
+    if (doorApproaches(room).some((zone) => intersects(rect, zone, 18))) return false;
     if (props.some((other) => other.room === room.id && !other.broken && intersects(rect, other, 10))) return false;
     return true;
   };
