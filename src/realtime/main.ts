@@ -95,7 +95,6 @@ app.innerHTML = `
       <button type="button" data-hud-action="toggle-map-event-feed" aria-controls="hud-event-panel"><span>◷</span><em>现场动态</em></button>
       <button type="button" data-hud-action="toggle-survivor-roster" aria-controls="hud-roster-panel"><span>♟</span><em>幸存者列表</em></button>
       <button type="button" data-hud-action="toggle-person-dossier" aria-controls="hud-dossier-panel"><span>▤</span><em>人物详情</em></button>
-      <button type="button" data-hud-action="toggle-game-hud"><span>◉</span><em>隐藏界面</em></button>
     </nav>
 
     <aside class="rt-hunt-sidebar" id="hud-intel-drawer" hidden aria-label="猎场情报抽屉">
@@ -517,8 +516,6 @@ $('hud').addEventListener('click', (event) => {
     openIntelPanel(actionToPanel[action]);
   } else if (action === 'close-intel-drawer') {
     openIntelPanel('close');
-  } else if (action === 'toggle-game-hud') {
-    $('hud').classList.toggle('rt-hud-hidden');
   }
 });
 $('hud').addEventListener('keydown', (event) => {
@@ -772,9 +769,11 @@ function updateHud(sim: Sim) {
   }
 
   const feed = $('hud-feed');
-  feed.innerHTML = sim.feed
-    .map((line) => `<div class="rt-feed-line ${line.kind}" style="opacity:${Math.min(1, line.life / 2.5)}">${line.text}</div>`)
-    .join('');
+  feed.innerHTML = sim.feed.length
+    ? sim.feed
+        .map((line) => `<div class="rt-feed-line ${line.kind}" style="opacity:${Math.min(1, line.life / 2.5)}">${line.text}</div>`)
+        .join('')
+    : '<div class="rt-feed-line">猎场暂时平静，尚未发现新的异常。</div><div class="rt-feed-line">现场动态会在幸存者行动、发现目标、报警、破坏设施和追逐时更新。</div>';
 
   const toast = $('hud-toast');
   if (sim.toastTimer > 0) {
