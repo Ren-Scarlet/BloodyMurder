@@ -519,7 +519,7 @@ function attack(sim: Sim) {
 function addCorpse(sim: Sim,target: Survivor,deathMethod: string) {if(sim.corpses.some(body=>body.personId===target.id))return;sim.corpses.push({id:'corpse-'+target.id,personId:target.id,name:target.name,portrait:target.portrait,gender:target.gender,x:target.x,y:target.y,room:target.room,carried:false,hidden:false,deathMethod});}
 function cycleExecutionSite(sim: Sim) {const p=sim.player;if(!p.carryId)return;const methods=executionMethodsAtRoom(p.room.id as never).filter(m=>(sim.executionSiteUses[m.id]??0)<3);if(!methods.length){sim.toast='当前房间没有可用的地点处决设施';sim.toastTimer=1.4;return;}const i=methods.findIndex(m=>m.id===sim.selectedExecutionMethodId);const method=methods[(i+1+methods.length)%methods.length];sim.selectedExecutionMethodId=method.id;sim.toast='已选择：'+method.name+'（'+(sim.executionSiteUses[method.id]??0)+'/3）';sim.toastTimer=1.5;}
 function startQteExecution(sim: Sim) {
-  const p=sim.player;if(p.carryId||p.carriedCorpseId||p.frenzy<50||p.executeTimer>0||p.stunned>0)return;
+  const p=sim.player;if(p.carryId||p.carriedCorpseId||sim.frenzy<50||p.executeTimer>0||p.stunned>0)return;
   const target=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0]?.s;
   if(!target)return;p.executeTimer=1.15;p.executeTarget=target.id;p.executeKind='qte';p.executeSiteId=null;p.qteSuccess=false;sim.toast='QTE：指示亮起时按空格';sim.toastTimer=1.3;sfxAt('execute',sim,target.x,target.y,0.85);
 }
