@@ -99,21 +99,24 @@ export function findPath(
   const startKey = start.y * grid.cols + start.x;
   const goalKey = goal.y * grid.cols + goal.x;
 
-  const heap: number[] = [startKey];
+  // 堆条目保存入堆时的 fScore 快照。若只存 key，后续 fScore 更新会破坏堆序，
+  // 在大地图上可能让 A* 长时间追逐过期节点，漏掉实际可走的路线。
+  const heap: Array<{ key: number; score: number }> = [];
   gScore[startKey] = 0;
   fScore[startKey] = Math.hypot(goal.x - start.x, goal.y - start.y);
+  heap.push({ key: startKey, score: fScore[startKey] });
 
   const push = (key: number) => {
-    heap.push(key);
+    heap.push({ key, score: fScore[key] });
     let i = heap.length - 1;
     while (i > 0) {
       const parent = (i - 1) >> 1;
-      if (fScore[heap[parent]] <= fScore[heap[i]]) break;
+      if (heap[parent].score <= heap[i].score) break;
       [heap[parent], heap[i]] = [heap[i], heap[parent]];
       i = parent;
     }
   };
-  const pop = (): number => {
+  const pop = (): { key: number; score: number } => {
     const top = heap[0];
     const last = heap.pop()!;
     if (heap.length) {
@@ -123,8 +126,8 @@ export function findPath(
         const l = i * 2 + 1;
         const r = l + 1;
         let small = i;
-        if (l < heap.length && fScore[heap[l]] < fScore[heap[small]]) small = l;
-        if (r < heap.length && fScore[heap[r]] < fScore[heap[small]]) small = r;
+        if (l < heap.length && heap[l].score < heap[small].score) small = l;
+        if (r < heap.length && heap[r].score < heap[small].score) small = r;
         if (small === i) break;
         [heap[small], heap[i]] = [heap[i], heap[small]];
         i = small;
@@ -138,8 +141,9 @@ export function findPath(
   // 网格细化后节点数显著增加；固定 20,000 次会在大地图上提前放弃可行路线。
   while (heap.length && guard < total * 2) {
     guard += 1;
-    const current = pop();
-    if (closed[current]) continue;
+    const entry = pop();
+    const current = entry.key;
+    if (entry.score !== fScore[current] || closed[current]) continue;
     closed[current] = 1;
     if (current === goalKey) {
       found = true;
