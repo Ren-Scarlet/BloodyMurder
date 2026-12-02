@@ -531,15 +531,15 @@ export class Renderer {
   /** 靠近可互动目标时，在目标上方显示图标 + E 按钮 + 中文动作。 */
   private drawInteractionPrompt(sim: Sim) {
     const it = nearestInteraction(sim);
-    if (it.kind === 'none') return;
+    if (it.kind === 'none' && !sim.player.carryId) return;
     let x = sim.player.x, y = sim.player.y, label = '', icon = 'obstacle';
-    switch (it.kind) {
+    if(sim.player.carryId){label='放下目标';icon='executionSite';} else switch(it.kind){
       case 'exit': {
         const gate = sim.world.gate; x = gate.x + gate.w / 2; y = gate.y + gate.h / 2;
         label = '撤离'; icon = 'escape'; break;
       }
-      case 'execute':
-        x = it.target.x; y = it.target.y; label = '处决'; icon = 'executionSite'; break;
+      case 'downed':
+        x=it.target.x;y=it.target.y;label='抱起 · 右键处决';icon='executionSite';break;
       case 'breaker':
         x = it.circuit.breaker.x + it.circuit.breaker.w / 2;
         y = it.circuit.breaker.y + it.circuit.breaker.h / 2;

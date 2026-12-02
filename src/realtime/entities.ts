@@ -214,6 +214,7 @@ export function createSim(world: World, killer: KillerConfig): Sim {
       executeTimer: 0,
       executeTarget: null,
       carryId: null,
+      carryDistanceRooms: 0,
       stealth: false,
       undetectable: false,
       stalkMeter: 0,

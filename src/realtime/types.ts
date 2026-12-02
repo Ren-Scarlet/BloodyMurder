@@ -137,6 +137,8 @@ export interface Player {
   executeTimer: number;
   executeTarget: string | null;
   carryId: string | null;
+  /** 已搬运跨越的房间数；前三间安全，之后按旧版 D6≥4 检定。 */
+  carryDistanceRooms: number;
 
   stealth: boolean;
   undetectable: boolean;

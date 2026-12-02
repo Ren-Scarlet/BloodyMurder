@@ -541,6 +541,7 @@ const keys = new Set<string>();
 const pressed = new Set<string>();
 let mouse = { x: window.innerWidth / 2, y: window.innerHeight / 2 };
 let attackPressed = false;
+let executePressed = false;
 
 window.addEventListener('keydown', (event) => {
   const key = event.key.toLowerCase();
@@ -582,6 +583,7 @@ canvas.addEventListener('mousemove', (event) => {
 
 canvas.addEventListener('mousedown', (event) => {
   if (event.button === 0) attackPressed = true;
+  if (event.button === 2) executePressed = true;
   mouse = { x: event.clientX, y: event.clientY };
 });
 canvas.addEventListener('contextmenu', (event) => event.preventDefault());
@@ -601,6 +603,8 @@ function readInput(): InputState {
   input.power = pressed.has('f');
   input.powerHeld = keys.has('f');
   input.interact = pressed.has('e');
+  input.execute = executePressed;
+  executePressed = false;
   input.cards = [
     pressed.has('1'),
     pressed.has('2'),

@@ -17,6 +17,7 @@ import { resolveExecutionText } from '../game/execution/resolve';
 import type { Sim, Survivor } from './types';
 import type { RealtimeAbility } from './abilities';
 import { sfx, sfxAt } from './sound';
+import { random } from '../game/random';
 
 export interface InputState {
   up: boolean;
@@ -32,6 +33,7 @@ export interface InputState {
   power: boolean;
   powerHeld: boolean;
   interact: boolean;
+  execute: boolean;
   cards: boolean[];
 }
 
@@ -48,6 +50,7 @@ export const emptyInput = (): InputState => ({
   power: false,
   powerHeld: false,
   interact: false,
+  execute: false,
   cards: [false, false, false, false],
 });
 
@@ -185,7 +188,7 @@ function sabotageBreaker(sim: Sim, circuit: PowerCircuit) {
 
 export type Interaction =
   | { kind: 'exit' | 'none' }
-  | { kind: 'execute'; target: Survivor }
+  | { kind: 'downed'; target: Survivor }
   | { kind: 'breaker'; circuit: PowerCircuit }
   | { kind: 'door'; door: Door }
   | { kind: 'locker'; prop: Prop; inside: Survivor | null }
@@ -207,11 +210,11 @@ export function nearestInteraction(sim: Sim): Interaction {
   }
 
   const downed = sim.survivors
-    .filter((s) => s.health === 'downed')
+    .filter((s) => s.health === 'downed' && s.id !== p.carryId)
     .map((s) => ({ s, d: Math.hypot(s.x - p.x, s.y - p.y) }))
     .filter((item) => item.d < 82)
     .sort((a, b) => a.d - b.d)[0];
-  if (downed) return { kind: 'execute', target: downed.s };
+  if (downed) return { kind: 'downed', target: downed.s };
 
   /**
    * 其它互动不再按「柜子 > 木板 > 门」的固定优先级挑，而是**谁近又谁正对着**：
@@ -270,12 +273,13 @@ export function nearestInteraction(sim: Sim): Interaction {
 
 /** HUD 用的一行提示。 */
 export function interactionHint(sim: Sim): string {
+  if (sim.player.carryId) return 'E 放下目标';
   const it = nearestInteraction(sim);
   switch (it.kind) {
     case 'exit':
       return 'E 撤离';
-    case 'execute':
-      return `E 处决 ${it.target.name}`;
+    case 'downed':
+      return `E 抱起 ${it.target.name} · 右键普通处决`;
     case 'breaker':
       return it.circuit.broken ? '' : 'E 砸毁电闸 · 解除电子锁';
     case 'door':
@@ -302,18 +306,29 @@ function interact(sim: Sim) {
 
   // 正在处决：E 不再做别的
   if (p.executeTimer > 0) return;
+  if (p.carryId) {
+    const carried=sim.survivors.find(s=>s.id===p.carryId);
+    if(carried&&carried.health==='downed'){
+      const x=p.x+Math.cos(p.angle)*30,y=p.y+Math.sin(p.angle)*30;
+      carried.x=x;carried.y=y;carried.room=roomAtPoint(sim.world,x,y)??p.room;
+      carried.path=[];carried.pathGoal=null;carried.repathTimer=0;
+      pushFeed(sim,`你把 ${carried.name} 放回地面`,'info');
+      sim.floats.push({x,y:y-18,text:'已放下',life:1.2,color:'#d9b06a'});
+    }
+    p.carryId=null;p.carryDistanceRooms=0;return;
+  }
+  const downed=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0];
+  if(downed){p.carryId=downed.s.id;p.carryDistanceRooms=0;downed.s.path=[];downed.s.pathGoal=null;
+    pushFeed(sim,`你抱起了倒地的 ${downed.s.name}`,'good');
+    sim.floats.push({x:p.x,y:p.y-24,text:`抱起 ${downed.s.name}`,life:1.5,color:'#d9b06a'});
+    sfxAt('pickup',sim,p.x,p.y,0.8);return;
+  }
 
   const it = nearestInteraction(sim);
   switch (it.kind) {
     case 'exit': {
       sim.status = 'won';
       sim.bloodPoints += 1200;
-      return;
-    }
-    case 'execute': {
-      p.executeTimer = EXECUTE_TIME;
-      p.executeTarget = it.target.id;
-      sfxAt('execute', sim, it.target.x, it.target.y, 0.9);
       return;
     }
     case 'breaker': {
@@ -489,6 +504,12 @@ function attack(sim: Sim) {
 }
 
 
+function startNormalExecution(sim: Sim) {
+  const p=sim.player;if(p.carryId||p.executeTimer>0||p.stunned>0)return;
+  const target=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0]?.s;
+  if(!target)return;p.executeTimer=EXECUTE_TIME;p.executeTarget=target.id;sfxAt('execute',sim,target.x,target.y,0.9);
+}
+
 function updateExecute(sim: Sim, dt: number) {
   const p = sim.player;
   if (p.executeTimer <= 0) return;
@@ -583,6 +604,7 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
 
   let speed = sim.killer.speed;
   speed *= powerSpeedBonus(sim);
+  if(p.carryId)speed*=0.72;
   if (p.crouching) speed *= 0.54;
   else if (p.sprinting) speed *= 1.62;
   if (p.speedBuff > 0) speed *= 1.12;
@@ -601,14 +623,17 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
   if (p.sprinting) p.stamina = Math.max(0, p.stamina - 26 * dt);
   else p.stamina = Math.min(100, p.stamina + 17 * dt);
 
-  const room = roomAtPoint(sim.world, p.x, p.y);
-  if (room) p.room = room;
+  const room=roomAtPoint(sim.world,p.x,p.y);
+  if(room&&room.id!==p.room.id){p.room=room;if(p.carryId&&++p.carryDistanceRooms>3){
+    const roll=1+Math.floor(random()*6);
+    if(roll<4){const s=sim.survivors.find(v=>v.id===p.carryId);if(s){s.health='injured';s.hp=2;s.state='flee';s.alert=100;s.fear=Math.max(s.fear,70);s.stunTimer=0;s.path=[];s.pathGoal=null;s.room=room;s.x=p.x-Math.cos(p.angle)*26;s.y=p.y-Math.sin(p.angle)*26;pushFeed(sim,`${s.name} 在远距离搬运检定中挣脱了（D6=${roll}，需要 4）`,'bad');sim.floats.push({x:s.x,y:s.y-18,text:'挣脱搬运！',life:1.8,color:'#d76a5c'});}p.carryId=null;p.carryDistanceRooms=0;}else pushFeed(sim,`远距离搬运检定成功（D6=${roll}）`,'info');}}}
 
   sim.interactHint = interactionHint(sim);
 
-  if (input.attack) attack(sim);
-  if (input.power) usePower(sim, { x: input.aimX, y: input.aimY });
-  if (input.interact) interact(sim);
+  if(input.attack&&!p.carryId)attack(sim);
+  if(input.power&&!p.carryId)usePower(sim,{x:input.aimX,y:input.aimY});
+  if(input.execute)startNormalExecution(sim);
+  if(input.interact)interact(sim);
 }
 
 /** 幸存者也不能一直叠在一个人身上。 */
@@ -652,8 +677,9 @@ export function step(
   sim.shakeTimer = Math.max(0, sim.shakeTimer - dt);
   sim.flashTimer = Math.max(0, sim.flashTimer - dt);
 
-  updatePlayer(sim, input, dt);
-  updatePowers(sim, dt);
+  updatePlayer(sim,input,dt);
+  if(sim.player.carryId){const s=sim.survivors.find(v=>v.id===sim.player.carryId);if(s&&s.health==='downed'){s.x=sim.player.x-Math.cos(sim.player.angle)*25;s.y=sim.player.y-Math.sin(sim.player.angle)*25;s.room=sim.player.room;}else{sim.player.carryId=null;sim.player.carryDistanceRooms=0;}}
+  updatePowers(sim,dt);
   updateExecute(sim, dt);
 
   // 卡牌：按下就结算冷却
@@ -669,7 +695,7 @@ export function step(
     }
   }
 
-  for (const s of sim.survivors) updateSurvivor(sim, grid, s, dt);
+  for(const s of sim.survivors){if(sim.player.carryId===s.id)continue;updateSurvivor(sim,grid,s,dt);}
   separate(sim);
 
   // 噪音衰减
