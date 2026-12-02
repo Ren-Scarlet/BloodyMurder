@@ -252,10 +252,14 @@ export class Renderer {
       this.drawLights(sim);
     }
     // 地图情报标识必须画在黑暗/战争迷雾之后，否则会被遮罩盖掉。
+    ctx.save();
+    ctx.scale(this.zoom || 1, this.zoom || 1);
+    ctx.translate(-this.camera.x, -this.camera.y);
     this.drawGateMarker(sim);
     this.drawExecutionSiteMarkers(sim);
     this.drawCrowRoomMarkers(sim);
     this.drawInteractionPrompt(sim);
+    ctx.restore();
     this.drawRevealMarkers(sim);
     this.drawFloats(sim);
     this.drawVignette();
@@ -415,7 +419,6 @@ export class Renderer {
     const badgeY = gate.y - 34;
     ctx.save();
     // 出口标识始终带原始中文图标素材；深色底只负责衬托，不修改图片像素。
-    const badgeY = gate.y - 34;
     ctx.fillStyle = 'rgba(8,10,12,.94)';
     ctx.strokeStyle = open ? '#8fc9a0' : '#c58c72';
     ctx.lineWidth = 1.5;
