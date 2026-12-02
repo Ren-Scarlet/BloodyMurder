@@ -1521,7 +1521,7 @@ body {
 }
 .rt-roster-panel .rt-survivor-row:hover,
 .rt-roster-panel .rt-survivor-row.is-selected { border-color:#c15b61; background:rgba(80,35,38,.5); }
-.rt-roster-panel .rt-survivor-row img { flex:0 0 42px; width:42px; height:42px; object-fit:cover; border-radius:5px; background:#171d20; }
+.rt-roster-panel .rt-survivor-row img { flex:0 0 38px; width:38px; height:54px; object-fit:contain; object-position:center bottom; border-radius:3px; background:#171d20; border:1px solid rgba(205,222,231,.18); }
 .rt-survivor-copy { display:flex; flex-direction:column; min-width:0; gap:3px; }
 .rt-survivor-copy b { font-size:12px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
 .rt-survivor-copy small { color:#aebbc1; font-size:10px; }
@@ -1534,7 +1534,7 @@ body {
 .rt-dossier-panel #hud-survivor-detail > header { display:flex; align-items:center; justify-content:space-between; gap:8px; }
 .rt-detail-empty { color:#aebbc1; font-size:12px; padding:12px 2px; }
 .rt-detail-person { display:flex; align-items:center; gap:13px; }
-.rt-detail-person img { width:76px; height:76px; object-fit:cover; border:1px solid #625346; border-radius:7px; background:#151718; }
+.rt-detail-person img { width:68px; height:104px; object-fit:contain; object-position:center bottom; border:1px solid #625346; border-radius:4px; background:#151718; }
 .rt-detail-person strong { display:block; color:#eee1d0; font-size:16px; }
 .rt-detail-person small { display:block; color:#b5c1c7; font-size:11px; margin-top:5px; }
 .rt-detail-vitals { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; margin:13px 0 10px; font-size:11px; color:#b5c1c7; }
