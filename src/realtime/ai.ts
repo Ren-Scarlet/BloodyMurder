@@ -329,12 +329,18 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
     }
     if (best) {
       s.noise = { x: best.x, y: best.y };
-      if (s.archetype === 'curious' || best.power > 70) {
-        setState(s, 'investigate', 6);
-        s.dialogue = randomOf(['什么声音？', '谁在那儿？', '有人吗？']);
+      // 声音是玩家引导 NPC 的主要工具。不同人格有不同的好奇/谨慎阈值，
+      // 不是所有人听见一点动静就逃跑，也不是只有好奇型才会调查。
+      const investigateAt =
+        s.archetype === 'curious' ? 18 :
+        s.archetype === 'steady' ? 32 :
+        s.archetype === 'alarmist' ? 56 : 76;
+      if (best.power >= investigateAt) {
+        setState(s, 'investigate', s.archetype === 'curious' ? 7 : 5.5);
+        s.dialogue = randomOf(['什么声音？', '刚才是什么？', '我去看看。']);
         s.dialogueTimer = 2.2;
       } else {
-        s.alert = Math.min(100, s.alert + 18);
+        s.alert = Math.min(100, s.alert + (s.archetype === 'alarmist' ? 12 : 5));
       }
     }
   }
