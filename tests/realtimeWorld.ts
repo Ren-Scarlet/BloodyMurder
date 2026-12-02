@@ -2,6 +2,8 @@ import { buildLayout } from '../src/game/rooms';
 import { HUNTING_GROUNDS, applyHuntingGround } from '../src/game/maps';
 import { buildWorld, blockedAt } from '../src/realtime/world';
 import { buildNav, findPath } from '../src/realtime/nav';
+import { createSeededRandom, withRandomSource } from '../src/game/random';
+import { LAYOUT_TEMPLATES } from '../src/game/layoutTemplates';
 
 let pass = 0;
 let fail = 0;
@@ -222,6 +224,45 @@ for (const ground of HUNTING_GROUNDS) {
   world.doors.forEach((door, index) => { door.state = unlockedDoorStates[index]; });
   check(`${ground.name}：入口可到达所有房间`, unreachableRooms === 0,
     `不可达房间数=${unreachableRooms} ${unreachableDetails.join('; ')}`);
+}
+
+// 每局变化回归：建筑骨架固定，普通房间分区与场景摆设必须变化。
+for (const ground of HUNTING_GROUNDS) {
+  const template = LAYOUT_TEMPLATES[ground.id];
+  let firstRooms = new Map<string, { left: number; top: number; width: number; height: number }>();
+  let firstProps: string[] = [];
+  withRandomSource(createSeededRandom(101), () => {
+    buildLayout(ground.layoutStyle, ground.id);
+    applyHuntingGround(ground.id);
+    const world = buildWorld();
+    firstRooms = new Map(world.rooms.map((room) => [room.id, {
+      left: room.x, top: room.y, width: room.w, height: room.h,
+    }]));
+    firstProps = world.props.map((prop) => `${prop.kind}:${prop.room}:${Math.round(prop.x)}:${Math.round(prop.y)}`);
+  });
+
+  let secondRooms = new Map<string, { left: number; top: number; width: number; height: number }>();
+  let secondProps: string[] = [];
+  withRandomSource(createSeededRandom(202), () => {
+    buildLayout(ground.layoutStyle, ground.id);
+    applyHuntingGround(ground.id);
+    const world = buildWorld();
+    secondRooms = new Map(world.rooms.map((room) => [room.id, {
+      left: room.x, top: room.y, width: room.w, height: room.h,
+    }]));
+    secondProps = world.props.map((prop) => `${prop.kind}:${prop.room}:${Math.round(prop.x)}:${Math.round(prop.y)}`);
+  });
+
+  const fixedIds = new Set((template.fixedRooms ?? []).map((fixed) => fixed.room));
+  const fixedStable = [...fixedIds].every((id) =>
+    JSON.stringify(firstRooms.get(id)) === JSON.stringify(secondRooms.get(id)));
+  const variableRooms = [...firstRooms.keys()].filter((id) => !fixedIds.has(id));
+  const roomVariation = variableRooms.some((id) =>
+    JSON.stringify(firstRooms.get(id)) !== JSON.stringify(secondRooms.get(id)));
+  const propVariation = firstProps.join('|') !== secondProps.join('|');
+  check(`${ground.name}：固定地标骨架跨局不变`, fixedStable);
+  check(`${ground.name}：普通房间布局跨局变化`, roomVariation);
+  check(`${ground.name}：家具与设施跨局变化`, propVariation);
 }
 
 console.log(`\n实时地图通行 ${pass} 通过 / ${fail} 失败`);
