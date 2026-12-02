@@ -1,6 +1,6 @@
 import { random } from '../game/random';
 import { angleDiff, blockedAt, sightBlocked } from './world';
-import { damageSurvivor, scream } from './ai';
+import { damageSurvivor, scream, emitKillerNoise } from './ai';
 import type { Sim, Survivor } from './types';
 import { sfx, sfxAt } from './sound';
 
@@ -84,6 +84,7 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
       });
       sim.powerCooldown = sim.powerCooldownMax = 0.9;
       sfxAt('trapSet', sim, p.x, p.y, 0.9);
+      emitKillerNoise(sim, 62, 'trap');
       toast(sim, `布设捕兽夹（剩 ${p.powerCharges}）`);
       break;
     }
@@ -96,6 +97,7 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
       sim.powerCooldown = sim.powerCooldownMax = 2.6;
       p.stunned = 0.34;
       sfxAt('nurseBlink', sim, p.x, p.y, 0.95);
+      emitKillerNoise(sim, 88, 'power');
       break;
     }
 
@@ -132,6 +134,7 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
       p.undetectable = p.stealth;
       sim.powerCooldown = sim.powerCooldownMax = 0.45;
       sfx('sadakoTv', 0.95);
+      emitKillerNoise(sim, 96, 'power');
       toast(sim, p.stealth ? '贞子退入雪花屏：无法被察觉，也无法攻击' : '贞子从电视信号中现身');
       break;
     }
@@ -143,6 +146,7 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
       p.holdTimer = 0;
       p.holdTarget = null;
       sfx('wraithPower', 0.85);
+      emitKillerNoise(sim, 74, 'power');
       toast(sim, p.stealth ? '夜幕：按住 F 注视目标完成标记' : '你从阴影里走了出来');
       break;
     }
