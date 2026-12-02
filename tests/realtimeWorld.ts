@@ -84,13 +84,27 @@ for (const ground of HUNTING_GROUNDS) {
       unreachableIds.push(room.id);
     }
   }
+  const unlockedDoorStates = world.doors.map((door) => door.state);
+  world.doors.forEach((door) => { if (door.state === 'locked') door.state = 'open'; });
+  const unlockedGrid = buildNav(world);
   const unreachableDetails = unreachableIds.map((id) => {
     const room = world.roomById.get(id as never);
     if (!room) return id;
     const actualDoors = world.doors.filter((door) => door.a === room.id || door.b === room.id)
-      .map((door) => `${door.a}<->${door.b}`);
-    return `${id}[邻居:${room.neighbors.join('/')};实际门:${actualDoors.join('/') || '无'}]`;
+      .map((door) => `${door.a}<->${door.b}(${door.state})`);
+    const unlockedReachable = world.doors
+      .filter((door) => door.a === room.id || door.b === room.id)
+      .some((door) => {
+        const cx = door.x + door.w / 2, cy = door.y + door.h / 2;
+        const horizontal = door.w >= door.h;
+        const dx = horizontal ? 0 : room.cx < cx ? -1 : 1;
+        const dy = horizontal ? room.cy < cy ? -1 : 1 : 0;
+        return findPath(world, unlockedGrid, { x: world.entry.cx, y: world.entry.cy },
+          { x: cx + dx * 72, y: cy + dy * 72 }, 14).length > 0;
+      });
+    return `${id}[邻居:${room.neighbors.join('/')};实际门:${actualDoors.join('/') || '无'};全解锁可达:${unlockedReachable}]`;
   });
+  world.doors.forEach((door, index) => { door.state = unlockedDoorStates[index]; });
   check(`${ground.name}：入口可到达所有房间`, unreachableRooms === 0,
     `不可达房间数=${unreachableRooms} ${unreachableDetails.join('; ')}`);
 }
