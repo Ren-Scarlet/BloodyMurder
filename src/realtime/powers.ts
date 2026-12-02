@@ -1,4 +1,4 @@
-import { random, randomOf } from '../game/random';
+import { random } from '../game/random';
 import { angleDiff, blockedAt, sightBlocked } from './world';
 import { damageSurvivor, scream } from './ai';
 import type { Sim, Survivor } from './types';
@@ -66,7 +66,7 @@ function blinkTo(sim: Sim, aim: { x: number; y: number }, maxRange: number) {
 export function usePower(sim: Sim, aim: { x: number; y: number }) {
   const p = sim.player;
   if (sim.status !== 'playing' || p.stunned > 0 || p.executeTimer > 0) return;
-  if (sim.powerCooldown > 0) return;
+  if (sim.powerCooldown > 0 && sim.killer.powerId !== 'myers_stalk') return;
 
   switch (sim.killer.powerId) {
     case 'trapper_trap': {
@@ -89,12 +89,12 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
     }
 
     case 'nurse_blink': {
-      if (!blinkTo(sim, aim, p.ultTimer > 0 ? 420 : 330)) {
+      if (!blinkTo(sim, aim, 330)) {
         sim.powerCooldown = sim.powerCooldownMax = 0.25;
         return;
       }
-      sim.powerCooldown = sim.powerCooldownMax = p.ultTimer > 0 ? 0.28 : 2.6;
-      p.stunned = p.ultTimer > 0 ? 0.08 : 0.34;
+      sim.powerCooldown = sim.powerCooldownMax = 2.6;
+      p.stunned = 0.34;
       sfxAt('nurseBlink', sim, p.x, p.y, 0.95);
       break;
     }
@@ -116,7 +116,7 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
         spin: 0,
         life: 1.5,
       });
-      sim.powerCooldown = sim.powerCooldownMax = p.ultTimer > 0 ? 0.12 : 1.15;
+      sim.powerCooldown = sim.powerCooldownMax = 1.15;
       sfxAt('huntressAxe', sim, p.x, p.y, 0.95);
       break;
     }
@@ -127,24 +127,12 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
     }
 
     case 'sadako_teleport': {
-      const rooms = sim.world.rooms.filter(
-        (room) => Math.hypot(room.cx - p.x, room.cy - p.y) > 330,
-      );
-      const target = rooms.length ? randomOf(rooms) : randomOf(sim.world.rooms);
-      p.x = target.cx;
-      p.y = target.cy;
-      p.powerActive = 0.5;
-      sim.powerCooldown = sim.powerCooldownMax = 7.5;
+      // 恐惧洪流：同一能力切换隐匿/现身；电视传送由电视设施交互承载。
+      p.stealth = !p.stealth;
+      p.undetectable = p.stealth;
+      sim.powerCooldown = sim.powerCooldownMax = 0.45;
       sfx('sadakoTv', 0.95);
-      for (const s of sim.survivors) {
-        if (s.health === 'dead' || s.health === 'downed') continue;
-        if (Math.hypot(s.x - p.x, s.y - p.y) < 420) {
-          s.alert = Math.min(100, s.alert + 25);
-          s.dialogue = '……信号怎么断了？';
-          s.dialogueTimer = 2;
-        }
-      }
-      toast(sim, '你从屏幕里走了出来');
+      toast(sim, p.stealth ? '贞子退入雪花屏：无法被察觉，也无法攻击' : '贞子从电视信号中现身');
       break;
     }
 
@@ -152,82 +140,10 @@ export function usePower(sim: Sim, aim: { x: number; y: number }) {
       p.stealth = !p.stealth;
       p.undetectable = p.stealth;
       sim.powerCooldown = sim.powerCooldownMax = 0.4;
+      p.holdTimer = 0;
+      p.holdTarget = null;
       sfx('wraithPower', 0.85);
-      toast(sim, p.stealth ? '夜幕：你已经不在他们的视野里' : '你从阴影里走了出来');
-      break;
-    }
-  }
-}
-
-/** Q：大招。 */
-export function useUlt(sim: Sim) {
-  const p = sim.player;
-  if (sim.status !== 'playing' || sim.ultCooldown > 0 || p.stunned > 0) return;
-
-  switch (sim.killer.powerId) {
-    case 'trapper_trap': {
-      sim.traps = [];
-      p.powerCharges = 2;
-      sim.ultCooldown = sim.ultCooldownMax = 22;
-      sfx('trapSet', 0.8);
-      toast(sim, '夹子全部收回');
-      break;
-    }
-    case 'nurse_blink': {
-      p.ultTimer = 5;
-      sim.ultCooldown = sim.ultCooldownMax = 26;
-      sfx('nurseBlink', 0.9);
-      toast(sim, '三重喘息：5 秒内瞬移无冷却');
-      break;
-    }
-    case 'huntress_axe': {
-      p.powerCharges = 8;
-      p.ultTimer = 8;
-      sim.ultCooldown = sim.ultCooldownMax = 28;
-      sfx('huntressAxe', 1);
-      toast(sim, '斧雨：8 秒内投掷无冷却');
-      break;
-    }
-    case 'myers_stalk': {
-      if (p.stalkMeter < 100) {
-        toast(sim, '恶意不足，先盯住他们');
-        return;
-      }
-      p.ultTimer = 12;
-      p.stalkMeter = 0;
-      sim.ultCooldown = sim.ultCooldownMax = 40;
-      sfx('possess', 0.9);
-      toast(sim, '恶魔附身：下一刀直接击倒');
-      break;
-    }
-    case 'sadako_teleport': {
-      for (const s of sim.survivors) {
-        if (s.health === 'dead' || s.health === 'downed' || s.hidden) continue;
-        s.fear = Math.min(100, s.fear + 45);
-        s.alert = 100;
-        s.flashTimer = 6;
-        scream(sim, s, '不要看那盘带子……');
-      }
-      sim.alarm = Math.min(100, sim.alarm + 12);
-      sim.ultCooldown = sim.ultCooldownMax = 30;
-      sfx('curse7', 0.9);
-      toast(sim, '咒怨扩散：所有人暴露 6 秒');
-      break;
-    }
-    case 'ghost_stalk': {
-      const target = nearestVisible(sim, 300);
-      if (!target) {
-        toast(sim, '没有可以标记的人');
-        return;
-      }
-      target.marked = true;
-      target.flashTimer = 20;
-      target.fear = Math.min(100, target.fear + 30);
-      target.dialogue = '……你在看什么？';
-      target.dialogueTimer = 2.5;
-      sim.ultCooldown = sim.ultCooldownMax = 24;
-      sfxAt('survivorFound', sim, target.x, target.y, 0.9);
-      toast(sim, `${target.name} 被标记：一刀即倒`);
+      toast(sim, p.stealth ? '夜幕：按住 F 注视目标完成标记' : '你从阴影里走了出来');
       break;
     }
   }
@@ -237,7 +153,6 @@ export function useUlt(sim: Sim) {
 export function updatePowers(sim: Sim, dt: number) {
   const p = sim.player;
   sim.powerCooldown = Math.max(0, sim.powerCooldown - dt);
-  sim.ultCooldown = Math.max(0, sim.ultCooldown - dt);
   p.ultTimer = Math.max(0, p.ultTimer - dt);
   p.powerActive = Math.max(0, p.powerActive - dt);
   // 鬼面潜行：站着不动更隐蔽，移动声音更小
@@ -300,7 +215,7 @@ export function updatePowers(sim: Sim, dt: number) {
   }
   sim.hatchets = sim.hatchets.filter((a) => a.life > 0);
 
-  if (sim.killer.powerId === 'huntress_axe' && p.powerCharges <= 0 && p.ultTimer <= 0) {
+  if (sim.killer.powerId === 'huntress_axe' && p.powerCharges <= 0) {
     p.hideTimer += dt;
     if (p.hideTimer > 6) {
       p.powerCharges = 4;
@@ -319,16 +234,40 @@ export function updatePowers(sim: Sim, dt: number) {
         target.fear = Math.min(100, target.fear + 10 * dt);
       }
     }
-    if (p.stalkMeter >= 100 && sim.ultCooldown <= 0) {
-      toast(sim, '恶意已满 · 可以恶魔附身');
+    if (p.stalkMeter >= 100 && p.ultTimer <= 0) {
+      toast(sim, '恶意已满 · 再次按 F 发动恶魔附身');
       sim.toastTimer = 0.4;
     }
   }
 
   /* ------------------------------ 鬼面 ------------------------------ */
-  // 鬼面不用「按住盯人」：F 是潜行开关，按住 F 会来回切状态，很别扭。
-  // 标记交给 Q（见 useUlt），潜行状态下走过去一刀即倒。
-  p.holdTimer = Math.max(0, p.holdTimer - dt * 2);
+  // 夜幕期间持续按住同一个 F 键注视目标；满 2 秒后标记目标，仍只有一个能力键。
+  if (sim.killer.powerId === 'ghost_stalk' && p.stealth && p.powerHold) {
+    const target = nearestVisible(sim, 420);
+    if (target && Math.abs(angleDiff(Math.atan2(target.y - p.y, target.x - p.x), p.angle)) < 0.62) {
+      if (p.holdTarget !== target.id) { p.holdTarget = target.id; p.holdTimer = 0; }
+      p.holdTimer += dt;
+      if (p.holdTimer >= 2) {
+        target.marked = true;
+        target.flashTimer = 8;
+        target.fear = Math.min(100, target.fear + 30);
+        target.dialogue = '我被盯上了……';
+        target.dialogueTimer = 2.5;
+        p.holdTimer = 0;
+        p.holdTarget = null;
+        p.stealth = false;
+        p.undetectable = false;
+        toast(sim, `${target.name} 被夜幕标记：下一刀可直接击倒`);
+        sfxAt('survivorFound', sim, target.x, target.y, 0.9);
+      }
+    } else {
+      p.holdTarget = null;
+      p.holdTimer = Math.max(0, p.holdTimer - dt * 2);
+    }
+  } else {
+    p.holdTarget = null;
+    p.holdTimer = Math.max(0, p.holdTimer - dt * 2);
+  }
 }
 
 /** 迈尔斯的移速加成来自恶意值。 */
