@@ -852,6 +852,8 @@ export function doorBlocks(door: Door, mode: BlockMode): boolean {
 }
 
 export function blockedAt(world: World, x: number, y: number, r: number, mode: BlockMode = 'body'): boolean {
+  // 世界边界是实体边界：不能让角色走出地图后贴在画面边缘，也不能让寻路把边界外当作可走区域。
+  if (x < r + 2 || y < r + 2 || x > world.width - r - 2 || y > world.height - r - 2) return true;
   for (const wall of world.walls) {
     if (circleHitsRect(x, y, r, wall)) return true;
   }
