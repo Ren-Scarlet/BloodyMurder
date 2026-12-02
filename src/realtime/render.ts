@@ -3,6 +3,7 @@ import { ROOM_AMBIENT, WINDOWS } from '../ui/scene/config';
 import type { Sim, Survivor } from './types';
 import { TRAP_RADIUS } from './powers';
 import { stateLabel } from './ai';
+import { uiIcon } from '../game/assetMap';
 import {
   drawPortrait,
   paintBreakers,
@@ -14,6 +15,7 @@ import {
   paintRoomLight,
   paintRug,
   paintWalls,
+  smallIcon,
 } from './art';
 
 /**
@@ -45,6 +47,10 @@ export class Renderer {
   vw = 0;
   vh = 0;
   dpr = 1;
+  /** 相机缩放；全局地图时缩到能容纳整张图，否则 1。 */
+  zoom = 1;
+  /** 是否处于「全局俯瞰」：旧版点「全局」按钮就能看到整栋房子的俯视图。 */
+  globalView = false;
 
   /**
    * 「进去过的房间」。
@@ -96,6 +102,11 @@ export class Renderer {
   /** 新开一局要清掉上一张图的记忆，否则户型会串。 */
   resetMemory() {
     this.visited.clear();
+  }
+
+  /** 某间房是否已经被玩家进去过（全局地图用它标「已探索」）。 */
+  hasVisited(roomId: string): boolean {
+    return this.visited.has(roomId);
   }
 
   private visionRadius(sim: Sim) {
@@ -151,13 +162,25 @@ export class Renderer {
    * 注意世界可能比屏幕还小（小户型只有 1430px 宽，屏幕 1440），
    * 这时 `world - view` 是负数，再夹到 [0, ...] 就会把玩家顶到屏幕边上。
    * 比屏幕小时应当居中，所以这里返回负的偏移量，让世界落在画面正中。
+   *
+   * 全局俯瞰时，缩到能容纳整张地图（旧版「全局」按钮的做法），
+   * 平移量按缩放后的尺寸居中，看到的是完整的房子俯视图。
    */
   private camTarget(sim: Sim) {
+    if (this.globalView) {
+      const fit = Math.min(this.vw / sim.world.width, this.vh / sim.world.height) * 0.96;
+      return {
+        x: (this.vw - sim.world.width * fit) / 2 / fit,
+        y: (this.vh - sim.world.height * fit) / 2 / fit,
+        zoom: fit,
+      };
+    }
     const fit = (v: number, size: number, view: number) =>
       size <= view ? (size - view) / 2 : Math.max(0, Math.min(size - view, v));
     return {
       x: fit(sim.player.x - this.vw / 2, sim.world.width, this.vw),
       y: fit(sim.player.y - this.vh / 2, sim.world.height, this.vh),
+      zoom: 1,
     };
   }
 
@@ -169,6 +192,7 @@ export class Renderer {
     else this.camera.x += (t.x - this.camera.x) * Math.min(1, dt * 7);
     if (Math.abs(t.y - this.camera.y) > this.vh * 0.5) this.camera.y = t.y;
     else this.camera.y += (t.y - this.camera.y) * Math.min(1, dt * 7);
+    this.zoom += (t.zoom - this.zoom) * Math.min(1, dt * 8);
   }
 
   /** 立刻把镜头对准玩家（开局、传送之后用）。 */
@@ -176,10 +200,12 @@ export class Renderer {
     const t = this.camTarget(sim);
     this.camera.x = t.x;
     this.camera.y = t.y;
+    this.zoom = t.zoom;
   }
 
   toWorld(sx: number, sy: number) {
-    return { x: sx + this.camera.x, y: sy + this.camera.y };
+    const z = this.zoom || 1;
+    return { x: sx / z + this.camera.x, y: sy / z + this.camera.y };
   }
 
   draw(sim: Sim) {
@@ -193,7 +219,13 @@ export class Renderer {
     this.visited.add(sim.player.room.id);
     this.buildCone(sim);
 
+    // 旧版命中反馈：屏幕震动（hit-screen-shake）。整个画面随计时抖动。
+    const shakeX = sim.shakeTimer > 0 ? Math.sin(sim.shakeTimer * 120) * 4 * (sim.shakeTimer / 0.22) : 0;
+    const shakeY = sim.shakeTimer > 0 ? Math.cos(sim.shakeTimer * 90) * 2.5 * (sim.shakeTimer / 0.22) : 0;
+    if (shakeX || shakeY) ctx.translate(shakeX, shakeY);
+
     ctx.save();
+    ctx.scale(this.zoom || 1, this.zoom || 1);
     ctx.translate(-this.camera.x, -this.camera.y);
     this.drawFloors(sim);
     this.drawGate(sim);
@@ -207,12 +239,37 @@ export class Renderer {
     this.drawNoise(sim);
     ctx.restore();
 
-    this.drawDarkness(sim);
-    this.drawBeamFx(sim);
-    this.drawLights(sim);
+    // 全局俯瞰：光照层换成「已探索 = 可见、未探索 = 黑」的战争迷雾，
+    // 看的是整栋房子的俯视全貌，而不是实时手电视野。
+    if (this.globalView) {
+      this.drawGlobalFog(sim);
+    } else {
+      this.drawDarkness(sim);
+      this.drawBeamFx(sim);
+      this.drawLights(sim);
+    }
     this.drawRevealMarkers(sim);
     this.drawFloats(sim);
     this.drawVignette();
+
+    // 旧版命中反馈：全屏红光闪（hit-red-flash）。画在震动之外，铺满整个视口。
+    if (sim.flashTimer > 0) {
+      const a = Math.min(1, sim.flashTimer / 0.42) * Math.min(1, (0.42 - sim.flashTimer) / 0.08 + 0.1);
+      ctx.save();
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+      // 贞子专属：攻击时用旧版「贞子攻击特效」全屏素材，而不是纯红光。
+      if (sim.killer.name === '贞子') {
+        const size = Math.min(vw, vh) * 0.58;
+        smallIcon(ctx, vw / 2, vh / 2, size, uiIcon('sadakoAttack'));
+      } else {
+        const g = ctx.createRadialGradient(vw / 2, vh / 2, Math.min(vw, vh) * 0.2, vw / 2, vh / 2, Math.max(vw, vh) * 0.75);
+        g.addColorStop(0, `rgba(150,0,0,${0.12 * a})`);
+        g.addColorStop(1, `rgba(255,0,0,${0.55 * a})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, vw, vh);
+      }
+      ctx.restore();
+    }
   }
 
   /**
@@ -562,17 +619,35 @@ export class Renderer {
       ring: p.undetectable ? '#6f9a80' : '#c05a46',
     });
 
-    // 挥刀弧线
+    // 挥刀：旧版是「杀手抖动 + 一道从左上到右下的刀光」，不是画一圈弧线。
+    // 弧线会像贴纸一样绕着人转，没有发力感；刀光一闪才像真的砍下去。
     if (p.swingTimer > 0) {
       const t = 1 - p.swingTimer / 0.24;
-      const sweep = -0.9 + t * 1.8;
+      // 杀手轻微前倾抖动（killerAttack）
       ctx.save();
       ctx.translate(p.x, p.y);
-      ctx.rotate(p.swingDir + sweep);
-      ctx.strokeStyle = `rgba(226,120,96,${0.65 * (1 - t)})`;
-      ctx.lineWidth = 5;
+      ctx.rotate(p.angle + (t < 0.5 ? -0.12 : 0.1) * Math.sin(t * Math.PI));
+      // 刀光：一条从身前斜劈出去的红橙光痕，很快淡出（bladeSlash）
+      const slashLen = 86;
+      const alpha = t < 0.4 ? t / 0.4 : 1 - (t - 0.4) / 0.6;
+      const grad = ctx.createLinearGradient(18, 0, slashLen, 0);
+      grad.addColorStop(0, 'rgba(255,220,190,0)');
+      grad.addColorStop(0.35, `rgba(255,210,170,${0.9 * alpha})`);
+      grad.addColorStop(0.7, `rgba(233,75,62,${0.85 * alpha})`);
+      grad.addColorStop(1, 'rgba(216,44,36,0)');
+      ctx.strokeStyle = grad;
+      ctx.lineWidth = 6;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(0, 0, 58, -0.5, 0.5);
+      ctx.moveTo(14, -2);
+      ctx.lineTo(slashLen, 6);
+      ctx.stroke();
+      // 刀光外发光
+      ctx.strokeStyle = `rgba(237,89,71,${0.4 * alpha})`;
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.moveTo(14, -2);
+      ctx.lineTo(slashLen, 6);
       ctx.stroke();
       ctx.restore();
     }
@@ -624,6 +699,63 @@ export class Renderer {
   }
 
   /**
+   * 全局俯瞰的战争迷雾：进去过的房间保留完整俯视细节，没去过的整间压黑。
+   *
+   * 旧版全局地图就是 scene.ts 那张完整平面图套一层「探索记忆」——
+   * 走过的房间看得见地板、家具、血迹，没走过的是一片纯黑。这里照搬这个语义。
+   */
+  private drawGlobalFog(sim: Sim) {
+    const ctx = this.ctx;
+    const z = this.zoom || 1;
+    ctx.save();
+    for (const room of sim.world.rooms) {
+      if (this.visited.has(room.id)) continue;
+      const x = (room.x - this.camera.x) * z;
+      const y = (room.y - this.camera.y) * z;
+      ctx.fillStyle = 'rgba(3,4,6,0.96)';
+      ctx.fillRect(x, y, room.w * z, room.h * z);
+      ctx.strokeStyle = 'rgba(120,114,104,0.12)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(x + 0.5, y + 0.5, room.w * z - 1, room.h * z - 1);
+    }
+    ctx.restore();
+  }
+
+  /**
+   * 玩家朝向前方的相邻房间（旧版 forwardRoom）。
+   *
+   * 旧版视野 = 当前房间 + 正前方那个相邻房间：站在走廊里能看见正对着的那间屋，
+   * 而不是只能看见一束手电光。这里用朝向向量和邻居方向做点积，取最接近的那个。
+   */
+  private forwardRoom(sim: Sim) {
+    const p = sim.player;
+    const cur = p.room;
+    const fx = Math.cos(p.angle);
+    const fy = Math.sin(p.angle);
+    let best: { id: string } | null = null;
+    let bestDot = 0.35;
+    for (const nid of cur.neighbors) {
+      const n = sim.world.roomById.get(nid);
+      if (!n) continue;
+      // 有电子锁的门隔绝视线（旧版 isLocked 语义）
+      const door = sim.world.doors.find(
+        (d) => (d.a === cur.id && d.b === nid) || (d.b === cur.id && d.a === nid),
+      );
+      if (door && door.state === 'locked') continue;
+      const dx = n.cx - cur.cx;
+      const dy = n.cy - cur.cy;
+      const len = Math.hypot(dx, dy);
+      if (len <= 0) continue;
+      const dot = (dx / len) * fx + (dy / len) * fy;
+      if (dot > bestDot) {
+        bestDot = dot;
+        best = { id: nid };
+      }
+    }
+    return best;
+  }
+
+  /**
    * 光照合成：一次组装成贴图，再整体 multiply 到场景上。
    *
    * 三层由暗到亮叠出来：
@@ -661,6 +793,23 @@ export class Renderer {
       lm.fillRect(room.x - this.camera.x, room.y - this.camera.y, room.w, room.h);
     }
 
+    // 1.5 当前房间整体可见：旧版不是「只看一束手电」，站在屋里能看清整间屋。
+    //     有电的房间更亮，没电的只留极弱环境光（ROOM_AMBIENT）。
+    const curRoom = p.room;
+    const curAmb = ROOM_AMBIENT[curRoom.id] ?? 0.26;
+    lm.fillStyle = `rgba(255,238,210,${0.82 + curAmb * 0.20})`;
+    lm.fillRect(curRoom.x - this.camera.x, curRoom.y - this.camera.y, curRoom.w, curRoom.h);
+
+    // 1.6 前方相邻房间透过门洞可见：旧版能看见正前方那间屋，红光也能照进去。
+    const fwd = this.forwardRoom(sim);
+    if (fwd) {
+      const fr = sim.world.roomById.get(fwd.id as never);
+      if (fr) {
+        lm.fillStyle = `rgba(220,90,70,${0.42 + (ROOM_AMBIENT[fr.id] ?? 0.26) * 0.35})`;
+        lm.fillRect(fr.x - this.camera.x, fr.y - this.camera.y, fr.w, fr.h);
+      }
+    }
+
     // 2. 正前方锥形光照：按射线围出的多边形裁切，墙就是墙。
     const pts = this.cone;
     if (pts.length >= 3) {
@@ -672,21 +821,22 @@ export class Renderer {
       lm.clip();
 
       const grad = lm.createRadialGradient(px, py, 18, px, py, len);
-      grad.addColorStop(0, 'rgb(255,253,247)');
-      grad.addColorStop(0.16, 'rgb(248,242,226)');
-      grad.addColorStop(0.45, 'rgb(206,198,180)');
-      grad.addColorStop(0.72, 'rgb(128,121,108)');
-      grad.addColorStop(0.9, 'rgb(48,45,40)');
+      grad.addColorStop(0, 'rgb(255,160,138)');
+      grad.addColorStop(0.16, 'rgb(238,140,118)');
+      grad.addColorStop(0.45, 'rgb(196,104,88)');
+      grad.addColorStop(0.72, 'rgb(120,62,52)');
+      grad.addColorStop(0.9, 'rgb(46,24,20)');
       grad.addColorStop(1, 'rgba(0,0,0,0)');
       lm.fillStyle = grad;
       lm.fillRect(0, 0, this.vw, this.vh);
       lm.restore();
     }
 
-    // 3. 脚边一圈：贴脸的东西总该看得见，这圈不给方向感，只给「脚下有东西」。
+    // 3. 脚边一小圈：贴脸的东西总该看得见，这圈不给方向感，只给「脚下有东西」。
+    //    旧版是贴脸小圈，不是跟着玩家走的大光环——光环会破坏恐怖氛围。
     const near = lm.createRadialGradient(px, py, 6, px, py, NEAR_RADIUS);
-    near.addColorStop(0, 'rgba(232,226,208,.74)');
-    near.addColorStop(0.5, 'rgba(150,144,128,.36)');
+    near.addColorStop(0, 'rgba(232,226,208,.58)');
+    near.addColorStop(0.5, 'rgba(150,144,128,.24)');
     near.addColorStop(1, 'rgba(0,0,0,0)');
     lm.fillStyle = near;
     lm.beginPath();
@@ -737,15 +887,16 @@ export class Renderer {
       c.closePath();
     };
 
-    // 1. 手电照度：锥形里那层暖白
+    // 1. 手电照度：锥形里那层光。旧版是屠夫红光，这里压成偏红的暗调，
+    //    可见性主要交给「当前房间环境光」，手电只负责指向和氛围。
     fx.save();
     conePath(fx);
     fx.clip();
     const glow = fx.createRadialGradient(p.x, p.y, 8, p.x, p.y, len);
-    glow.addColorStop(0, 'rgba(255,246,226,0.20)');
-    glow.addColorStop(0.3, 'rgba(244,228,198,0.14)');
-    glow.addColorStop(0.7, 'rgba(208,186,152,0.07)');
-    glow.addColorStop(1, 'rgba(150,132,108,0)');
+    glow.addColorStop(0, 'rgba(255,120,96,0.20)');
+    glow.addColorStop(0.3, 'rgba(220,70,58,0.14)');
+    glow.addColorStop(0.7, 'rgba(150,40,34,0.07)');
+    glow.addColorStop(1, 'rgba(90,20,16,0)');
     fx.fillStyle = glow;
     fx.fillRect(this.camera.x, this.camera.y, this.vw, this.vh);
 
@@ -828,12 +979,13 @@ export class Renderer {
   private drawRevealMarkers(sim: Sim) {
     const ctx = this.ctx;
     const revealAll = sim.player.revealAll > 0;
+    const z = this.zoom || 1;
     for (const s of sim.survivors) {
       if (s.health === 'dead') continue;
       const reveal = revealAll || s.flashTimer > 0 || (sim.player.bloodSight > 0 && s.health === 'injured');
       if (!reveal) continue;
-      const x = s.x - this.camera.x;
-      const y = s.y - this.camera.y;
+      const x = (s.x - this.camera.x) * z;
+      const y = (s.y - this.camera.y) * z;
       if (x < -40 || y < -40 || x > this.vw + 40 || y > this.vh + 40) {
         // 屏幕外：贴边画一个方向箭头
         const cx = this.vw / 2;
@@ -865,12 +1017,13 @@ export class Renderer {
 
   private drawFloats(sim: Sim) {
     const ctx = this.ctx;
+    const z = this.zoom || 1;
     ctx.textAlign = 'center';
     ctx.font = '600 13px system-ui, "Microsoft YaHei", sans-serif';
     for (const f of sim.floats) {
       ctx.globalAlpha = Math.min(1, f.life);
       ctx.fillStyle = f.color;
-      ctx.fillText(f.text, f.x - this.camera.x, f.y - this.camera.y);
+      ctx.fillText(f.text, (f.x - this.camera.x) * z, (f.y - this.camera.y) * z);
     }
     ctx.globalAlpha = 1;
   }

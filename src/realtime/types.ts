@@ -13,6 +13,7 @@ export type SurvivorState =
   | 'hide'
   | 'call'
   | 'armed'
+  | 'loot'
   | 'escape'
   | 'rescue'
   | 'downed'
@@ -66,6 +67,8 @@ export interface Survivor {
   hidePropId: string | null;
   armed: boolean;
   armedTimer: number;
+  /** 搜道具箱的冷却，避免反复去翻同一个空箱。 */
+  lootCooldown: number;
 
   marked: boolean;
   highValue: boolean;
@@ -247,6 +250,9 @@ export interface Sim {
   /** 本次冷却的总时长，HUD 用它算进度条；每次释放力量/大招时同步写入。 */
   powerCooldownMax: number;
   ultCooldownMax: number;
+  /** 杀戮值 0–100：旧版「杀戮欲望」，攻击命中 +15、处决 +20、被手电照 -8；
+   *  满 50 解锁 QTE 处决，满 75 进入嗜血阶段。HUD 左下角展示这条进度。 */
+  frenzy: number;
   powerLabel: string;
   ultLabel: string;
   toast: string;
@@ -259,4 +265,17 @@ export interface Sim {
   navDirty: boolean;
   /** 四张卡各自的冷却剩余。 */
   cardCooldowns: number[];
+  /** 命中反馈：屏幕震动计时（旧版的 hit-screen-shake）。 */
+  shakeTimer: number;
+  /** 命中反馈：全屏红光闪计时（旧版的 hit-red-flash）。 */
+  flashTimer: number;
+  /** 处决演出字幕：处决完成时写入，HUD 显示标题 + 台词 + 描述。 */
+  executionScene: {
+    title: string;
+    line: string;
+    description: string;
+    kind: 'normal' | 'special' | 'qte';
+    seq: number;
+  } | null;
+  executionSceneSeq: number;
 }

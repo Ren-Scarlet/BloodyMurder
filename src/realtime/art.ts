@@ -1,4 +1,5 @@
 import type { RoomId } from '../game/types';
+import { uiIcon } from '../game/assetMap';
 import {
   BULBS,
   ROOM_AMBIENT,
@@ -59,15 +60,49 @@ export function preloadArt(paths: string[]): void {
 
 /* ------------------------------ 地面 ------------------------------ */
 
-/** 整片屋外：泥地 + 边缘的杂草，别让房子浮在真空里。 */
+/** 整片屋外：泥地 + 草地 + 树 / 灌木 / 围栏，让房子坐落在真实庭院里，而不是浮在真空。 */
 export function paintGround(ctx: Ctx, world: World): void {
   ctx.fillStyle = '#0a0b0a';
   ctx.fillRect(0, 0, world.width, world.height);
   tileFill(ctx, texture('dirt'), { x: 0, y: 0, w: world.width, h: world.height }, 3);
+  // 草地：几片不规则分布的草坪，避免整片都是死黑泥地
   ctx.save();
-  ctx.globalAlpha = 0.5;
-  tileFill(ctx, texture('grass'), { x: 0, y: 0, w: world.width, h: world.height }, 9);
+  const grassPatches: Array<[number, number, number, number]> = [
+    [0.12, 0.86, 0.34, 0.28],
+    [0.06, 0.42, 0.16, 0.3],
+    [0.7, 0.92, 0.22, 0.16],
+  ];
+  for (const [px, py, pw, ph] of grassPatches) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.ellipse(world.width * px, world.height * py, world.width * pw, world.height * ph, -0.2, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.globalAlpha = 0.85;
+    tileFill(ctx, texture('grass'), { x: 0, y: 0, w: world.width, h: world.height }, 9);
+    ctx.restore();
+  }
   ctx.restore();
+
+  // 庭院装饰：树 / 灌木 / 围栏，分布在房子外围，这是「这是一栋房子，不是一堆方块」的关键。
+  const yardItems: Array<[ArtPropKind, number, number, number, number]> = [
+    ['tree', 0.06, 0.9, 0.11, 0.18],
+    ['tree', 0.2, 0.96, 0.09, 0.14],
+    ['bush', 0.32, 0.93, 0.06, 0.09],
+    ['fence', 0.16, 0.845, 0.3, 0.016],
+    ['trash', 0.42, 0.93, 0.035, 0.045],
+    ['bush', 0.5, 0.95, 0.05, 0.07],
+    ['tree', 0.985, 0.55, 0.07, 0.13],
+    ['bush', 0.94, 0.2, 0.04, 0.06],
+    ['tree', 0.02, 0.5, 0.07, 0.12],
+  ];
+  for (const [k, px, py, pw, ph] of yardItems) {
+    drawProp(
+      ctx,
+      { k, x: world.width * px, y: world.height * py, w: world.width * pw, h: world.height * ph },
+      UNIT_RECT,
+      Math.round(700 + px * 100),
+    );
+  }
 }
 
 /**
@@ -101,12 +136,87 @@ export function paintHouseMass(ctx: Ctx, world: World): void {
 }
 
 /**
+ * 马路（兰普金街的 street_* 房间）：室外柏油路，不是室内房间。
+ *
+ * 深灰柏油底 + 斑驳颗粒 + 一条贯穿的黄色车道虚线，两端逃生出口画闸门。
+ * 这是「兰普金街中央有一条马路」这个猎场骨架的直接视觉呈现。
+ */
+function paintStreet(ctx: Ctx, room: WorldRoom, index: number): void {
+  const r: Rect = { x: room.x, y: room.y, w: room.w, h: room.h };
+  const horizontal = r.w >= r.h;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(r.x, r.y, r.w, r.h);
+  ctx.clip();
+
+  // 柏油底：比室内水泥更深、更冷
+  ctx.fillStyle = '#1c1e20';
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  tileFill(ctx, texture('concrete'), r, index + 1);
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.fillStyle = 'rgba(40,44,48,0.55)';
+  ctx.fillRect(r.x, r.y, r.w, r.h);
+  ctx.globalCompositeOperation = 'source-over';
+
+  // 斑驳的柏油颗粒与裂缝
+  const rand = rng(index * 131 + 9);
+  for (let i = 0; i < 18; i += 1) {
+    const x = r.x + rand() * r.w;
+    const y = r.y + rand() * r.h;
+    ctx.fillStyle = `rgba(8,9,10,${0.08 + rand() * 0.1})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, r.w * 0.01 + rand() * r.w * 0.03, r.h * 0.01 + rand() * r.h * 0.03, rand() * 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 车道虚线：贯穿马路中线的一条黄色虚线
+  ctx.strokeStyle = 'rgba(190,166,96,0.5)';
+  ctx.lineWidth = Math.max(2, Math.min(r.w, r.h) * 0.05);
+  ctx.setLineDash([Math.max(8, Math.min(r.w, r.h) * 0.18), Math.max(8, Math.min(r.w, r.h) * 0.14)]);
+  ctx.beginPath();
+  if (horizontal) {
+    ctx.moveTo(r.x, r.y + r.h / 2);
+    ctx.lineTo(r.x + r.w, r.y + r.h / 2);
+  } else {
+    ctx.moveTo(r.x + r.w / 2, r.y);
+    ctx.lineTo(r.x + r.w / 2, r.y + r.h);
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // 路缘：贴边一条略亮的边
+  ctx.strokeStyle = 'rgba(96,100,104,0.5)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(r.x + 1, r.y + 1, r.w - 2, r.h - 2);
+
+  // 逃生出口闸门
+  if (room.id === 'street_exit_west' || room.id === 'street_exit_east') {
+    ctx.fillStyle = 'rgba(150,70,56,0.35)';
+    ctx.fillRect(r.x + r.w * 0.12, r.y + r.h * 0.2, r.w * 0.76, r.h * 0.6);
+    ctx.strokeStyle = 'rgba(190,100,80,0.7)';
+    ctx.lineWidth = 3;
+    ctx.setLineDash([8, 5]);
+    ctx.strokeRect(r.x + r.w * 0.12, r.y + r.h * 0.2, r.w * 0.76, r.h * 0.6);
+    ctx.setLineDash([]);
+  }
+  ctx.restore();
+}
+
+/**
  * 一间房的地面：材质纹理 → 环境色正片叠底 → 污渍 → 墙脚积灰。
  * 顺序与原作 paintFloors 一致，只是矩形换成世界像素。
  */
 export function paintFloor(ctx: Ctx, room: WorldRoom, index: number): void {
-  const mat: MatKind = ROOM_MATERIAL[room.id] ?? 'concrete';
   const r: Rect = { x: room.x, y: room.y, w: room.w, h: room.h };
+
+  // 马路：兰普金街的 street_* 房间是室外柏油路，不是室内地板。
+  // 画成深灰柏油 + 车道虚线，一眼就能认出「这是一条街」，而不是又一间水泥屋。
+  if (room.id.startsWith('street')) {
+    paintStreet(ctx, room, index);
+    return;
+  }
+
+  const mat: MatKind = ROOM_MATERIAL[room.id] ?? 'concrete';
 
   ctx.save();
   ctx.beginPath();
@@ -165,9 +275,10 @@ export function paintFloor(ctx: Ctx, room: WorldRoom, index: number): void {
   ctx.restore();
 }
 
-/** 地毯：铺在家具下面，房间一下就「有主」了。 */
+/** 地毯：铺在家具下面，房间一下就「有主」了。马路是室外，不铺地毯。 */
 export function paintRug(ctx: Ctx, room: WorldRoom, index: number): void {
   if (room.w < 150 || room.h < 130) return;
+  if (room.id.startsWith('street')) return;
   const pad = Math.min(room.w, room.h) * 0.2;
   drawProp(
     ctx,
@@ -342,6 +453,18 @@ export function paintFurniture(ctx: Ctx, world: World): void {
       paintPallet(ctx, p);
       continue;
     }
+    if (p.kind === 'totem') {
+      paintTotem(ctx, p);
+      continue;
+    }
+    if (p.kind === 'itemBox') {
+      paintItemBox(ctx, p);
+      continue;
+    }
+    if (p.kind === 'generator') {
+      paintGenerator(ctx, p);
+      continue;
+    }
     let kind: ArtPropKind;
     if (p.kind === 'locker') kind = 'wardrobe';
     else if (p.kind === 'phone') kind = 'desk';
@@ -356,6 +479,77 @@ export function paintFurniture(ctx: Ctx, world: World): void {
       seedOf(p.id),
     );
   }
+}
+
+/** 图腾：优先用旧版素材图，加载失败才退回程序化石碑。 */
+function paintTotem(ctx: Ctx, p: Prop): void {
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h / 2;
+  // 幽光底
+  const glow = ctx.createRadialGradient(cx, cy, 2, cx, cy, 30);
+  glow.addColorStop(0, 'rgba(210,140,70,.5)');
+  glow.addColorStop(1, 'rgba(210,140,70,0)');
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 30, 0, Math.PI * 2);
+  ctx.fill();
+  if (smallIcon(ctx, cx, cy, 40, uiIcon('totem'))) return;
+  // 回退：带刻痕的石碑
+  ctx.save();
+  ctx.fillStyle = '#2e241a';
+  ctx.fillRect(cx - 9, cy - 13, 18, 26);
+  ctx.strokeStyle = '#5a4630';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(cx - 9, cy - 13, 18, 26);
+  ctx.strokeStyle = 'rgba(210,150,80,.7)';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(cx - 4, cy - 8);
+  ctx.lineTo(cx + 2, cy - 4);
+  ctx.moveTo(cx - 3, cy + 2);
+  ctx.lineTo(cx + 3, cy + 6);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** 道具箱：优先用旧版素材图，加载失败才退回程序化木箱。 */
+function paintItemBox(ctx: Ctx, p: Prop): void {
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h / 2;
+  if (smallIcon(ctx, cx, cy, 40, uiIcon('itemBox'))) return;
+  ctx.save();
+  ctx.fillStyle = '#3c2f1e';
+  ctx.fillRect(cx - 13, cy - 13, 26, 26);
+  ctx.strokeStyle = '#6b5330';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(cx - 13, cy - 13, 26, 26);
+  ctx.strokeStyle = '#5a4428';
+  ctx.beginPath();
+  ctx.moveTo(cx - 13, cy);
+  ctx.lineTo(cx + 13, cy);
+  ctx.stroke();
+  ctx.fillStyle = '#8a6d3a';
+  ctx.fillRect(cx - 2, cy - 3, 4, 6);
+  ctx.restore();
+}
+
+/** 发电机：优先用旧版素材图，加载失败才退回程序化机体。 */
+function paintGenerator(ctx: Ctx, p: Prop): void {
+  const cx = p.x + p.w / 2;
+  const cy = p.y + p.h / 2;
+  if (smallIcon(ctx, cx, cy, 44, uiIcon('generator'))) return;
+  ctx.save();
+  ctx.fillStyle = '#3a3d40';
+  ctx.fillRect(cx - 15, cy - 15, 30, 30);
+  ctx.strokeStyle = '#55595c';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(cx - 15, cy - 15, 30, 30);
+  ctx.fillStyle = '#7a3230';
+  ctx.fillRect(cx - 8, cy + 4, 16, 4);
+  ctx.fillRect(cx - 8, cy + 9, 16, 2);
+  ctx.fillStyle = '#2a2c2e';
+  ctx.fillRect(cx - 3, cy - 19, 6, 5);
+  ctx.restore();
 }
 
 /* ------------------------------ 门与配电箱 ------------------------------ */

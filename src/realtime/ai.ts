@@ -1,4 +1,5 @@
 import { random, randomOf } from '../game/random';
+import { SURVIVOR_MAX_HP } from '../game/constants';
 import { angleDiff, blockedAt, moveBody, nearestDoor, sightBlocked, type Prop, type World } from './world';
 import { findPath, lineClear, type NavGrid } from './nav';
 import { survivorSpeed } from './entities';
@@ -39,6 +40,7 @@ const STATE_LABEL: Record<Survivor['state'], string> = {
   hide: '躲藏',
   call: '报警',
   armed: '拿起了武器',
+  loot: '翻找补给',
   escape: '撤离',
   rescue: '救人',
   downed: '倒地',
@@ -109,12 +111,35 @@ function setState(s: Survivor, state: Survivor['state'], timer = 0) {
 }
 
 function pickRoomAway(sim: Sim, s: Survivor): { x: number; y: number } {
+  // 逃跑要有方向感：背对「杀手最后出现的位置」跑，而不是随机挑一间房乱窜。
+  // lastSeen 是幸存者自己记得的杀手位置；没看清过就退回用杀手当前站位。
   const p = sim.player;
-  const rooms = sim.world.rooms
-    .filter((room) => room.id !== sim.world.exit.id)
-    .map((room) => ({ room, d: Math.hypot(room.cx - p.x, room.cy - p.y) }))
-    .sort((a, b) => b.d - a.d);
-  const pick = rooms[Math.min(rooms.length - 1, Math.floor(random() * 3))];
+  const threat = s.lastSeen ?? { x: p.x, y: p.y };
+
+  // 从威胁点指向幸存者的方向，就是「远离杀手」的方向。
+  const awayX = s.x - threat.x;
+  const awayY = s.y - threat.y;
+  const awayLen = Math.hypot(awayX, awayY) || 1;
+  const dirX = awayX / awayLen;
+  const dirY = awayY / awayLen;
+
+  // 在远离方向上，给一个目标点（当前位置往外推一段），
+  // 再按「离威胁越远越好」对可选房间打分，方向一致的房间得分更高。
+  const rooms = sim.world.rooms.filter((room) => room.id !== sim.world.exit.id);
+  const scored = rooms.map((room) => {
+    const toRoomX = room.cx - s.x;
+    const toRoomY = room.cy - s.y;
+    const toRoomLen = Math.hypot(toRoomX, toRoomY) || 1;
+    // 方向一致性（点积）：越顺着「远离」方向得分越高
+    const align = (toRoomX / toRoomLen) * dirX + (toRoomY / toRoomLen) * dirY;
+    // 距离威胁越远越好
+    const farScore = Math.hypot(room.cx - threat.x, room.cy - threat.y);
+    return { room, score: align * 0.6 + (farScore / 900) * 0.4 };
+  }).sort((a, b) => b.score - a.score);
+
+  // 取得分前几名里随机挑一个，避免每次都跑进同一间房（那样会显得机械）。
+  const top = scored.slice(0, Math.min(3, scored.length));
+  const pick = top[Math.floor(random() * top.length)] ?? scored[0];
   const room = pick ? pick.room : sim.world.rooms[0];
   const pad = 50;
   return {
@@ -143,6 +168,22 @@ function nearestWeapon(sim: Sim, s: Survivor) {
   const racks = sim.world.props.filter((p) => p.kind === 'weapon');
   if (!racks.length) return null;
   return racks.sort(
+    (a, b) => Math.hypot(a.x + a.w / 2 - s.x, a.y + a.h / 2 - s.y) - Math.hypot(b.x + b.w / 2 - s.x, b.y + b.h / 2 - s.y),
+  )[0];
+}
+
+function nearestItemBox(sim: Sim, s: Survivor) {
+  const boxes = sim.world.props.filter((p) => p.kind === 'itemBox' && !p.broken && (p.charges ?? 0) > 0);
+  if (!boxes.length) return null;
+  return boxes.sort(
+    (a, b) => Math.hypot(a.x + a.w / 2 - s.x, a.y + a.h / 2 - s.y) - Math.hypot(b.x + b.w / 2 - s.x, b.y + b.h / 2 - s.y),
+  )[0];
+}
+
+function nearestTotem(sim: Sim, s: Survivor) {
+  const totems = sim.world.props.filter((p) => p.kind === 'totem' && !p.broken);
+  if (!totems.length) return null;
+  return totems.sort(
     (a, b) => Math.hypot(a.x + a.w / 2 - s.x, a.y + a.h / 2 - s.y) - Math.hypot(b.x + b.w / 2 - s.x, b.y + b.h / 2 - s.y),
   )[0];
 }
@@ -203,6 +244,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
   s.stunTimer = Math.max(0, s.stunTimer - dt);
   s.sprintBurst = Math.max(0, s.sprintBurst - dt);
   s.dialogueTimer = Math.max(0, s.dialogueTimer - dt);
+  s.lootCooldown = Math.max(0, s.lootCooldown - dt);
   s.lastSeenAge += dt;
   updateRoom(sim, s);
 
@@ -244,7 +286,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
     s.lastSeenAge = 0;
     sim.alarm = Math.min(100, sim.alarm + (s.archetype === 'alarmist' ? 9 : 5) * dt);
     sim.detected = true;
-    if (s.state === 'patrol' || s.state === 'idle' || s.state === 'search' || s.state === 'investigate') {
+    if (s.state === 'patrol' || s.state === 'idle' || s.state === 'search' || s.state === 'investigate' || s.state === 'loot') {
       scream(sim, s, randomOf(['他在那！', '跑！', '别过来！', '快走！']));
       s.sprintBurst = 1.4;
       setState(s, 'flee');
@@ -297,6 +339,29 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         setState(s, 'escape');
         break;
       }
+      // 拆图腾：旧版幸存者警觉（alert≥25）时会拆毁所在房间的图腾——
+      // 图腾对杀手是奖励点，对幸存者是威胁，双方都能动它。这里照搬旧版语义。
+      if (s.alert >= 25) {
+        const totem = sim.world.props.find(
+          (p) => p.kind === 'totem' && !p.broken && p.room === s.room.id,
+        );
+        if (totem) {
+          const d = Math.hypot(totem.x + totem.w / 2 - s.x, totem.y + totem.h / 2 - s.y);
+          if (d < 30) {
+            totem.broken = true;
+            pushSurvivorFeed(sim, `${s.name} 拆毁了一座图腾`, 'bad');
+            setState(s, 'flee');
+            break;
+          }
+          // 走过去拆
+          if (walkTo(sim, grid, s, { x: totem.x + totem.w / 2, y: totem.y + totem.h / 2 }, dt, 0.8)) {
+            totem.broken = true;
+            pushSurvivorFeed(sim, `${s.name} 拆毁了一座图腾`, 'bad');
+            setState(s, 'flee');
+          }
+          break;
+        }
+      }
       if (s.archetype === 'alarmist' && s.alert > 45) {
         const phone = nearestPhone(sim, s);
         if (phone) {
@@ -317,6 +382,15 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         const rack = nearestWeapon(sim, s);
         if (rack && Math.hypot(rack.x - s.x, rack.y - s.y) < 260) {
           setState(s, 'armed');
+          s.pathGoal = null;
+          break;
+        }
+      }
+      // 受伤/害怕时找补给：道具箱能给回一口血
+      if ((s.health === 'injured' || s.fear > 45) && s.lootCooldown <= 0) {
+        const box = nearestItemBox(sim, s);
+        if (box && Math.hypot(box.x + box.w / 2 - s.x, box.y + box.h / 2 - s.y) < 420) {
+          setState(s, 'loot');
           s.pathGoal = null;
           break;
         }
@@ -367,6 +441,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
     }
 
     case 'flee': {
+      const threat = s.lastSeen ?? { x: p.x, y: p.y };
       if (s.archetype === 'avoidant' && s.fear > 62 && s.lastSeenAge > 1.2) {
         const locker = nearestLocker(sim, s);
         if (locker && Math.hypot(locker.x - s.x, locker.y - s.y) < 460) {
@@ -430,11 +505,14 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         }
       }
 
+      // 逃跑的目标要「稳定」：别每 0.8 秒就换一间房，那样看起来就是毫无头绪地乱窜。
+      // 重新规划只在两种情况发生——旧路线走完了，或者目标点其实离杀手很近（跑反了）。
       if (!s.path.length || s.repathTimer <= 0) {
         const away = pickRoomAway(sim, s);
         s.path = findPath(sim.world, grid, s, away, s.r + 2);
         s.pathGoal = away;
-        s.repathTimer = 0.8;
+        // 规划一次多跑一会儿，跑到头再重新评估，而不是边走边反复改主意。
+        s.repathTimer = 3.2;
       }
       while (s.path.length && Math.hypot(s.path[0].x - s.x, s.path[0].y - s.y) < 14) s.path.shift();
       if (s.path.length) {
@@ -446,8 +524,14 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         if (Math.hypot(s.x - before.x, s.y - before.y) < 0.4) pushDoor(sim, s);
       }
       if (s.stateTimer > 0) s.stateTimer -= dt;
-      // 跑到足够远就停下来喘气
-      if (distToKiller > 560 && s.lastSeenAge > 4) setState(s, 'patrol');
+      // 跑到足够远就停下来，但不是立刻回巡逻：先回头「观察」一下，
+      // 确认杀手没追来才松一口气。这比瞬间恢复散步更像一个真的被吓到的人。
+      if (distToKiller > 560 && s.lastSeenAge > 3.5) {
+        s.noise = { x: threat.x, y: threat.y };
+        setState(s, 'investigate', 4.5);
+        s.dialogue = randomOf(['甩掉了吗？', '他应该没跟来……', '安全了……']);
+        s.dialogueTimer = 2.4;
+      }
       break;
     }
 
@@ -517,6 +601,38 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
       break;
     }
 
+    case 'loot': {
+      const box = nearestItemBox(sim, s);
+      if (!box) {
+        s.lootCooldown = 20;
+        setState(s, 'patrol');
+        break;
+      }
+      const target = { x: box.x + box.w / 2, y: box.y + box.h / 2 };
+      if (walkTo(sim, grid, s, target, dt, 0.9)) {
+        s.stateTimer -= dt;
+        if (s.stateTimer <= 0) {
+          const charges = box.charges ?? 0;
+          if (charges > 0) {
+            box.charges = charges - 1;
+            // 翻到补给：回血 + 降恐惧
+            s.hp = Math.min(SURVIVOR_MAX_HP, s.hp + 1);
+            if (s.health === 'injured' && s.hp >= 2) s.health = 'healthy';
+            s.fear = Math.max(0, s.fear - 25);
+            s.lootCooldown = 25;
+            sim.floats.push({ x: target.x, y: target.y - 16, text: '翻到补给', life: 1.6, color: '#b8d0a8' });
+            s.dialogue = '总算有点东西能用了。';
+            s.dialogueTimer = 2;
+          } else {
+            box.broken = true;
+            s.lootCooldown = 30;
+          }
+          setState(s, 'patrol');
+        }
+      }
+      break;
+    }
+
     case 'escape': {
       if (walkTo(sim, grid, s, { x: exitGate.x + exitGate.w / 2, y: exitGate.y + exitGate.h / 2 }, dt, 1)) {
         s.escapeProgress += dt;
@@ -567,6 +683,8 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
       s.armed = false;
       p.stunned = 0.9;
       sim.player.attackCooldown = Math.max(sim.player.attackCooldown, 0.9);
+      // 旧版「照明压制杀戮欲望」：被反扑/压制会压下杀戮值。
+      sim.frenzy = Math.max(0, sim.frenzy - 8);
       sim.floats.push({ x: p.x, y: p.y, text: '被击晕', life: 1.4, color: '#d76a5c' });
       emitNoise(sim, s.x, s.y, 80, 'pallet');
       scream(sim, s, '滚开！');

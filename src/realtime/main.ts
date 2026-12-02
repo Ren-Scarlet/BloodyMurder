@@ -1,10 +1,10 @@
 import './realtime.css';
 import { buildLayout } from '../game/rooms';
-import { HUNTING_GROUNDS } from '../game/maps';
+import { HUNTING_GROUNDS, applyHuntingGround } from '../game/maps';
 import { loadSave, writeSave } from '../game/save';
 import { isMuted, playSfx, toggleMute, unlockAudio } from '../ui/audio';
 import { killerConfigs, createSim } from './entities';
-import { cardImage } from '../game/assetMap';
+import { cardImage, uiIcon } from '../game/assetMap';
 import { artSrc, preloadArt } from './art';
 import { buildWorld, type World } from './world';
 import { buildNav, type NavGrid } from './nav';
@@ -117,6 +117,49 @@ app.innerHTML = `
     <div class="rt-toast" id="hud-toast"></div>
     <div class="rt-channel" id="hud-channel" hidden><i></i><span>处决中</span></div>
     <div class="rt-crosshair" id="hud-crosshair"></div>
+    <div class="rt-execution-caption" id="hud-execution-caption" hidden>
+      <b id="exec-title"></b>
+      <span id="exec-line"></span>
+      <p id="exec-desc"></p>
+    </div>
+    <div class="rt-global-hint" id="hud-global-hint" hidden>
+      <em>全局俯瞰 · Tab 返回</em>
+    </div>
+
+    <div class="rt-killer-panel" id="killer-panel">
+      <div class="rt-kp-portrait">
+        <i class="rt-kp-face" id="kp-face"></i>
+        <b id="kp-name">杀手</b>
+        <div class="rt-kp-addons" id="kp-addons">
+          <span class="rt-kp-addon empty" title="空配件槽">＋</span>
+          <span class="rt-kp-addon empty" title="空配件槽">＋</span>
+        </div>
+      </div>
+      <div class="rt-kp-abilities">
+        <div class="rt-kp-grid">
+          <div class="rt-kp-power" id="kp-power">
+            <i class="rt-kp-icon" id="kp-power-icon"></i>
+            <b>F</b>
+            <em id="kp-power-name">力量</em>
+          </div>
+          <div class="rt-kp-power ult" id="kp-ult">
+            <i class="rt-kp-icon" id="kp-ult-icon"></i>
+            <b>Q</b>
+            <em id="kp-ult-name">大招</em>
+          </div>
+        </div>
+      </div>
+      <div class="rt-kp-resources">
+        <div class="rt-kp-frenzy">
+          <div class="rt-kp-res-line"><i class="rt-kp-res-icon" id="kp-frenzy-icon"></i><span>杀戮值：</span><b id="kp-frenzy-val">0/100</b></div>
+          <div class="rt-kp-frenzy-track"><i id="kp-frenzy-fill"></i></div>
+        </div>
+        <div class="rt-kp-ap">
+          <i class="rt-kp-res-icon" id="kp-ap-icon"></i>
+          <span>体力：</span><b id="kp-ap-val">100</b>
+        </div>
+      </div>
+    </div>
   </div>
 
   <div id="menu" class="rt-overlay">
@@ -281,13 +324,21 @@ app.addEventListener('click', (event) => {
 function startGame() {
   const ground = HUNTING_GROUNDS[state.groundIndex];
   buildLayout(ground.layoutStyle, ground.id);
+  // 套用猎场主题：房间名、环境描述都换成这张地图专属的（旧版地图规则）。
+  applyHuntingGround(ground.id);
   const world = buildWorld();
   const grid = buildNav(world);
   const sim = createSim(world, state.killer);
   const deck = (state.deck.length ? state.deck : ['unbreakable', 'hell', 'relentless', 'dark_eyes']).slice(0, 4);
 
-  // 立绘先预热：不然进对局的头半秒全是占位圆，像没加载完
-  preloadArt([sim.killer.portrait, ...sim.survivors.map((s) => s.portrait)]);
+  // 立绘 + 可互动物品素材先预热：不然进对局的头半秒全是占位圆，像没加载完
+  preloadArt([
+    sim.killer.portrait,
+    ...sim.survivors.map((s) => s.portrait),
+    uiIcon('totem'),
+    uiIcon('itemBox'),
+    uiIcon('generator'),
+  ]);
 
   state.world = world;
   state.grid = grid;
@@ -312,6 +363,19 @@ function startGame() {
   face.style.backgroundImage = `url('${artSrc(sim.killer.portrait)}')`;
   $('hud-power-name').textContent = sim.killer.powerName;
   $('hud-ult-name').textContent = sim.killer.ultName;
+  // 左下角杀手能力面板：旧版 killer-ability-panel 的信息层级——
+  // 立绘 + 名字 + 配件槽 / 力量·大招图标 / 杀戮值进度条 + 体力。
+  $('kp-name').textContent = sim.killer.name;
+  $('kp-power-name').textContent = sim.killer.powerName;
+  $('kp-ult-name').textContent = sim.killer.ultName;
+  $('kp-face').style.backgroundImage = `url('${artSrc(sim.killer.portrait)}')`;
+  // 力量/大招图标：沿用旧版 powers 图标（同一张杀手能力图 + 键位区分）。
+  const powerIcon = artSrc(sim.killer.icon);
+  $('kp-power-icon').style.backgroundImage = `url('${powerIcon}')`;
+  $('kp-ult-icon').style.backgroundImage = `url('${powerIcon}')`;
+  // 杀戮值 / 体力资源图标：复用旧版 UI 素材。
+  $('kp-frenzy-icon').style.backgroundImage = `url('${artSrc(uiIcon('statusKill'))}')`;
+  $('kp-ap-icon').style.backgroundImage = `url('${artSrc(uiIcon('trail'))}')`;
   $('hud-slots').innerHTML = state.abilities
     .map(
       (a, i) => `<div class="rt-slot" data-slot="${i}" title="${a.name}：${a.desc}">
@@ -406,6 +470,10 @@ window.addEventListener('keydown', (event) => {
     $('result').hidden = true;
     startGame();
   }
+  if (key === 'tab' && state.screen === 'play') {
+    event.preventDefault();
+    toggleGlobalView();
+  }
 });
 
 window.addEventListener('keyup', (event) => {
@@ -483,6 +551,12 @@ function updateHud(sim: Sim) {
   $('hud-blood').textContent = String(Math.round(sim.bloodPoints));
   $('hud-kills').textContent = String(sim.kills);
   $('hud-escaped').textContent = String(sim.escaped);
+  // 左下角杀手面板：杀戮值进度条 + 体力（对应旧版 杀戮值/行动点 资源行）。
+  const frenzy = Math.round(sim.frenzy);
+  $('kp-frenzy-val').textContent = `${frenzy}/100`;
+  $('kp-frenzy-fill').style.width = `${frenzy}%`;
+  $('killer-panel').classList.toggle('is-frenzy', frenzy >= 50);
+  $('kp-ap-val').textContent = String(Math.round(sim.player.stamina));
   const alive = sim.survivors.filter((s) => s.health !== 'dead').length;
   $('hud-alive-count').textContent = String(alive);
 
@@ -504,6 +578,12 @@ function updateHud(sim: Sim) {
   $('hud-ult-state').textContent = sim.ultCooldown > 0 ? `${Math.ceil(sim.ultCooldown)}s` : '就绪';
   $('hud-ult').classList.toggle('is-cool', sim.ultCooldown > 0);
   $('hud-ult-cd').style.height = `${Math.min(100, (sim.ultCooldown / Math.max(0.01, sim.ultCooldownMax)) * 100)}%`;
+
+  // 左下角杀手面板的能力图标也同步冷却状态（变暗 / 叠冷却遮罩）。
+  const kpPower = $('kp-power');
+  kpPower.classList.toggle('is-cool', sim.powerCooldown > 0 || (sim.killer.powerId !== 'myers_stalk' && (sim.killer.powerId === 'trapper_trap' || sim.killer.powerId === 'huntress_axe') && sim.player.powerCharges <= 0));
+  const kpUlt = $('kp-ult');
+  kpUlt.classList.toggle('is-cool', sim.ultCooldown > 0);
 
   const mins = Math.floor(sim.time / 60);
   const secs = Math.floor(sim.time % 60);
@@ -560,6 +640,44 @@ function updateHud(sim: Sim) {
   } else {
     channel.hidden = true;
   }
+
+  // 处决字幕：新的处决演出写入后，显示标题 + 台词 + 描述，几秒后淡出。
+  const caption = $('hud-execution-caption');
+  if (sim.executionScene && sim.executionScene.seq !== lastShownExecSeq) {
+    lastShownExecSeq = sim.executionScene.seq;
+    $('exec-title').textContent = sim.executionScene.title;
+    $('exec-line').textContent = sim.executionScene.line;
+    $('exec-line').hidden = !sim.executionScene.line;
+    $('exec-desc').textContent = sim.executionScene.description;
+    caption.hidden = false;
+    caption.classList.remove('show');
+    void caption.offsetWidth;
+    caption.classList.add('show');
+    if (execCaptionTimer) window.clearTimeout(execCaptionTimer);
+    execCaptionTimer = window.setTimeout(() => {
+      caption.classList.remove('show');
+      caption.hidden = true;
+    }, 4600);
+  }
+}
+
+/* ---------------------------- 全局地图 ---------------------------- */
+
+let lastShownExecSeq = -1;
+let execCaptionTimer = 0;
+
+/**
+ * 全局俯瞰：旧版点「全局」按钮就是整张地图缩到能看见全貌，
+ * 直接看到 scene 那张完整俯视图（庭院、马路、建筑、家具、地板纹理），
+ * 套一层「探索记忆」战争迷雾。这里把同样的做法搬进实时版——
+ * 相机缩到 fit，未探索的房间压黑，其余照常渲染。
+ */
+function toggleGlobalView() {
+  state.renderer.globalView = !state.renderer.globalView;
+  const hint = $('hud-global-hint');
+  if (hint) {
+    hint.hidden = !state.renderer.globalView;
+  }
 }
 
 function frame(now: number) {
@@ -573,8 +691,12 @@ function frame(now: number) {
       state.sim.navDirty = false;
     }
     const input = readInput();
-    step(state.sim, state.grid, input, state.abilities, dt);
-    updateSound(state.sim, state.sound, dt);
+    // 全局俯瞰时暂停游戏推进：旧版点「全局」就是停下来看地图，
+    // 人不会一边看地图一边被幸存者跑掉。
+    if (!state.renderer.globalView) {
+      step(state.sim, state.grid, input, state.abilities, dt);
+      updateSound(state.sim, state.sound, dt);
+    }
     state.renderer.follow(state.sim, dt);
     state.renderer.draw(state.sim);
     updateHud(state.sim);

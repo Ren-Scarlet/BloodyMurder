@@ -168,6 +168,7 @@ export function spawnSurvivors(world: World, count = 6, markedCount = 1): Surviv
       hidePropId: null,
       armed: false,
       armedTimer: 0,
+      lootCooldown: 0,
       marked: index < markedCount,
       highValue: false,
       bloodSacrifice: false,
@@ -268,6 +269,7 @@ export function createSim(world: World, killer: KillerConfig): Sim {
     ultCooldown: 0,
     powerCooldownMax: 1,
     ultCooldownMax: 1,
+    frenzy: 0,
     powerLabel: killer.powerName,
     ultLabel: killer.ultName,
     toast: '',
@@ -277,6 +279,10 @@ export function createSim(world: World, killer: KillerConfig): Sim {
     interactHint: '',
     navDirty: false,
     cardCooldowns: [0, 0, 0, 0],
+    shakeTimer: 0,
+    flashTimer: 0,
+    executionScene: null,
+    executionSceneSeq: 0,
   };
 }
 

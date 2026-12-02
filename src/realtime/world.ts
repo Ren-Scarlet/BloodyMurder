@@ -5,6 +5,7 @@ import {
   OBSTACLE_ROOMS,
   PHONE_ROOMS,
   ROOMS,
+  TOTEM_ROOMS,
   WEAPON_ROOMS,
 } from '../game/rooms';
 import type { RoomId } from '../game/types';
@@ -42,7 +43,15 @@ export interface Rect {
   h: number;
 }
 
-export type PropKind = 'furniture' | 'locker' | 'phone' | 'weapon' | 'pallet';
+export type PropKind =
+  | 'furniture'
+  | 'locker'
+  | 'phone'
+  | 'weapon'
+  | 'pallet'
+  | 'totem'
+  | 'itemBox'
+  | 'generator';
 
 /**
  * 门的状态。
@@ -93,11 +102,13 @@ export interface Prop extends Rect {
   room: RoomId;
   /** 高家具挡视线；矮家具只挡路。 */
   tall: boolean;
-  /** 木板可以被杀手砸掉。 */
+  /** 木板/图腾/道具箱/发电机可以被杀手砸掉。 */
   broken: boolean;
   /** 木板是否已经放下来挡路。没放下之前只是靠墙的备用板，不参与碰撞与寻路。 */
   down: boolean;
   hp: number;
+  /** 道具箱：还能翻几次；被砸毁后归零。 */
+  charges?: number;
 }
 
 export interface WorldRoom {
@@ -471,6 +482,58 @@ export function buildWorld(): World {
         tall: false,
       });
     }
+    // 图腾：只在阁楼与地下设备层；旧版语义是双向的——
+    // 杀手能汲取图腾拿奖励（抽卡/回体力），幸存者警觉后也会拆毁图腾。
+    if (TOTEM_ROOMS.includes(room.id)) {
+      addProp({
+        x: room.cx - 16,
+        y: room.cy - 16,
+        w: 32,
+        h: 32,
+        kind: 'totem',
+        name: '图腾',
+        room: room.id,
+        tall: false,
+        hp: 3,
+      });
+    }
+    // 发电机：地下设备层 / 工具间的固定设施，砸毁会发出巨响暴露位置。
+    if (room.id === 'basement' || room.id === 'workshop') {
+      addProp({
+        x: room.x + INSET + hash(`${room.id}:gen:x`) * Math.max(0, room.w - INSET * 2 - 40),
+        y: room.y + INSET + hash(`${room.id}:gen:y`) * Math.max(0, room.h - INSET * 2 - 40),
+        w: 40,
+        h: 40,
+        kind: 'generator',
+        name: '发电机',
+        room: room.id,
+        tall: false,
+        hp: 2,
+      });
+    }
+  }
+
+  // 道具箱：每局 2 个，随机放在非出入口的房间。幸存者可以翻出道具，
+  // 杀手可以砸毁（砸毁后本局失效）。放两个，给双方都留一点博弈空间。
+  const boxCandidates = rooms.filter(
+    (room) => room.id !== ENTRY_ROOM && room.id !== EXIT_ROOM && !OBSTACLE_ROOMS.includes(room.id),
+  );
+  const boxRooms = boxCandidates
+    .sort((a, b) => hash(`box:${a.id}`) - hash(`box:${b.id}`))
+    .slice(0, 2);
+  for (const room of boxRooms) {
+    addProp({
+      x: room.x + INSET + hash(`${room.id}:box:x`) * Math.max(0, room.w - INSET * 2 - 34),
+      y: room.y + INSET + hash(`${room.id}:box:y`) * Math.max(0, room.h - INSET * 2 - 34),
+      w: 34,
+      h: 34,
+      kind: 'itemBox',
+      name: '道具箱',
+      room: room.id,
+      tall: false,
+      hp: 1,
+      charges: 3,
+    });
   }
 
   const exit = roomById.get(EXIT_ROOM) ?? rooms[0];

@@ -1063,3 +1063,338 @@ body {
 .rt-interact[hidden] {
   display: none;
 }
+
+/* 左下角杀手能力面板：立绘大头像 + 力量/大招说明，进图第一眼就知道自己会什么 */
+.rt-killer-panel {
+  position: absolute;
+  left: 16px;
+  bottom: 118px;
+  z-index: 24;
+  display: grid;
+  grid-template-columns: 108px 1fr;
+  grid-template-rows: auto auto;
+  align-items: end;
+  column-gap: 12px;
+  row-gap: 7px;
+  width: min(300px, 27vw);
+  pointer-events: none;
+}
+
+/* 左列：立绘 + 名字 + 称号 + 配件槽，跨两行 */
+.rt-kp-portrait {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 3px;
+  min-width: 0;
+}
+
+.rt-kp-face {
+  display: block;
+  flex: 0 0 128px;
+  width: 104px;
+  height: 128px;
+  background: transparent center/contain no-repeat;
+  background-position: bottom center;
+  filter: drop-shadow(0 5px 10px rgba(0, 0, 0, 0.9));
+}
+
+.rt-kp-portrait > b {
+  max-width: 108px;
+  font-size: 12px;
+  font-weight: 800;
+  color: #eadbd0;
+  text-shadow: 0 2px 5px #000;
+  text-align: center;
+  line-height: 1.15;
+}
+
+.rt-kp-addons {
+  display: flex;
+  gap: 4px;
+  margin-top: 1px;
+}
+
+.rt-kp-addon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid rgba(194, 155, 130, 0.45);
+  border-radius: 4px;
+  background: rgba(20, 17, 15, 0.75);
+  color: #6a615a;
+  font-size: 13px;
+  line-height: 1;
+  transform: rotate(45deg);
+}
+
+.rt-kp-addon.empty {
+  color: #574f49;
+}
+
+/* 右上：力量 / 大招图标网格 */
+.rt-kp-abilities {
+  grid-column: 2;
+  grid-row: 1;
+  align-self: end;
+  min-width: 0;
+  padding-bottom: 3px;
+}
+
+.rt-kp-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 50px);
+  gap: 7px;
+  justify-content: start;
+}
+
+.rt-kp-power {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  width: 50px;
+  height: 50px;
+  padding: 3px;
+  border: 1px solid rgba(194, 155, 130, 0.55);
+  border-radius: 7px;
+  background: linear-gradient(145deg, rgba(35, 30, 28, 0.92), rgba(7, 9, 11, 0.9));
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.75);
+  transition: filter 0.15s, opacity 0.15s;
+}
+
+.rt-kp-power.is-cool {
+  filter: grayscale(0.8) brightness(0.55);
+  opacity: 0.7;
+}
+
+.rt-kp-icon {
+  display: block;
+  width: 28px;
+  height: 28px;
+  background: transparent center/contain no-repeat;
+}
+
+.rt-kp-power > b {
+  position: absolute;
+  left: 2px;
+  top: 1px;
+  font-size: 8px;
+  color: #e0b06a;
+  background: rgba(10, 8, 7, 0.7);
+  border-radius: 3px;
+  padding: 0 2px;
+  line-height: 1.2;
+}
+
+.rt-kp-power > em {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 1px;
+  font-style: normal;
+  font-size: 7px;
+  color: #c9b89a;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0 2px;
+  text-shadow: 0 1px 3px #000;
+}
+
+/* 右下：杀戮值 + 体力资源行 */
+.rt-kp-resources {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  align-self: start;
+  padding: 0 2px 0 0;
+}
+
+.rt-kp-frenzy {
+  margin: 0 0 5px;
+}
+
+.rt-kp-res-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  color: #e0d1c5;
+  font-size: 10px;
+  text-shadow: 0 1px 4px #000;
+}
+
+.rt-kp-res-line b {
+  color: #e6a18c;
+  font-size: 10px;
+}
+
+.rt-kp-res-icon {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  margin-right: 4px;
+  background: transparent center/contain no-repeat;
+  vertical-align: -2px;
+}
+
+.rt-kp-res-line span {
+  flex: 0 0 auto;
+}
+
+.rt-kp-frenzy-track {
+  height: 7px;
+  margin-top: 4px;
+  overflow: hidden;
+  border-radius: 6px;
+  background: #30201f;
+  box-shadow: 0 1px 5px #000;
+}
+
+.rt-kp-frenzy-track i {
+  display: block;
+  height: 100%;
+  border-radius: 6px;
+  background: linear-gradient(90deg, #71251f, #d34c35 72%, #f2a06d);
+  transition: width 0.2s;
+}
+
+.rt-killer-panel.is-frenzy .rt-kp-frenzy-track i {
+  animation: rtFrenzyPulse 1.2s ease-in-out infinite;
+}
+
+@keyframes rtFrenzyPulse {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.5); }
+}
+
+.rt-kp-ap {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: #e0d1c5;
+  font-size: 10px;
+  text-shadow: 0 1px 4px #000;
+}
+
+.rt-kp-ap b {
+  color: #d9c39a;
+  font-size: 11px;
+}
+
+@media (max-width: 900px) {
+  .rt-killer-panel {
+    left: 10px;
+    bottom: 100px;
+    width: 250px;
+    grid-template-columns: 88px 1fr;
+    column-gap: 8px;
+  }
+  .rt-kp-face {
+    flex-basis: 108px;
+    width: 84px;
+    height: 108px;
+  }
+  .rt-kp-portrait > b { max-width: 88px; font-size: 10px; }
+  .rt-kp-grid { grid-template-columns: repeat(2, 44px); gap: 5px; }
+  .rt-kp-power { width: 44px; height: 44px; }
+  .rt-kp-icon { width: 24px; height: 24px; }
+}
+
+@media (max-width: 700px) {
+  .rt-killer-panel {
+    left: 6px;
+    bottom: 92px;
+    width: 190px;
+    grid-template-columns: 68px 1fr;
+    column-gap: 6px;
+    row-gap: 5px;
+  }
+  .rt-kp-face { flex-basis: 84px; width: 64px; height: 84px; }
+  .rt-kp-portrait > b { max-width: 68px; font-size: 8px; }
+  .rt-kp-grid { grid-template-columns: repeat(2, 38px); gap: 4px; }
+  .rt-kp-power { width: 38px; height: 38px; }
+  .rt-kp-icon { width: 20px; height: 20px; }
+  .rt-kp-res-line, .rt-kp-ap { font-size: 8px; }
+}
+
+/* 全局俯瞰提示（Tab 开合）：旧版点「全局」就是整图缩到能看见全貌 */
+.rt-global-hint {
+  position: absolute;
+  top: 92px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 24;
+  padding: 6px 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(176, 150, 110, 0.32);
+  background: rgba(7, 9, 11, 0.85);
+  backdrop-filter: blur(8px);
+}
+.rt-global-hint em {
+  font-size: 11px;
+  font-style: normal;
+  color: #d9c39a;
+  letter-spacing: 0.05em;
+}
+.rt-global-hint[hidden] {
+  display: none;
+}
+
+/* 处决字幕：旧版的处决文本演出，底部居中显示标题 + 台词 + 描述 */
+.rt-execution-caption {
+  position: absolute;
+  left: 50%;
+  bottom: 150px;
+  transform: translateX(-50%);
+  z-index: 26;
+  width: min(560px, 88vw);
+  padding: 14px 20px;
+  border-radius: 10px;
+  border: 1px solid rgba(176, 70, 60, 0.4);
+  background: linear-gradient(160deg, rgba(20, 14, 14, 0.94), rgba(7, 9, 11, 0.92));
+  box-shadow: 0 16px 44px rgba(0, 0, 0, 0.6), 0 0 40px rgba(150, 20, 15, 0.25);
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.rt-execution-caption.show {
+  animation: execCaptionIn 4.6s ease-out both;
+}
+.rt-execution-caption b {
+  display: block;
+  font-size: 17px;
+  color: #e6c6b8;
+  letter-spacing: 0.06em;
+  margin-bottom: 4px;
+}
+.rt-execution-caption span {
+  display: block;
+  font-size: 13px;
+  color: #c96a58;
+  font-style: italic;
+  margin-bottom: 6px;
+}
+.rt-execution-caption p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #b9ada0;
+  line-height: 1.55;
+}
+.rt-execution-caption[hidden] {
+  display: none;
+}
+@keyframes execCaptionIn {
+  0% { opacity: 0; transform: translateX(-50%) translateY(8px); }
+  8% { opacity: 1; transform: translateX(-50%) translateY(0); }
+  80% { opacity: 1; }
+  100% { opacity: 0; transform: translateX(-50%) translateY(-4px); }
+}

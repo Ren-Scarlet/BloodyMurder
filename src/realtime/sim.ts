@@ -12,6 +12,8 @@ import {
 import { findPath, lineClear, type NavGrid } from './nav';
 import { damageSurvivor, downSurvivor, updateSurvivor, checkContract, emitKillerNoise } from './ai';
 import { powerSpeedBonus, updatePowers, usePower, useUlt } from './powers';
+import { executionMethodsAtRoom, type ExecutionMethod } from '../game/execution/sites';
+import { resolveExecutionText } from '../game/execution/resolve';
 import type { Sim, Survivor } from './types';
 import type { RealtimeAbility } from './abilities';
 import { sfx, sfxAt } from './sound';
@@ -189,7 +191,10 @@ export type Interaction =
   | { kind: 'breaker'; circuit: PowerCircuit }
   | { kind: 'door'; door: Door }
   | { kind: 'locker'; prop: Prop; inside: Survivor | null }
-  | { kind: 'pallet'; prop: Prop };
+  | { kind: 'pallet'; prop: Prop }
+  | { kind: 'totem'; prop: Prop }
+  | { kind: 'itemBox'; prop: Prop }
+  | { kind: 'generator'; prop: Prop };
 
 /** 当前按 E 会做什么。HUD 的提示条和真正的交互共用这一份判断，不会说一套做一套。 */
 export function nearestInteraction(sim: Sim): Interaction {
@@ -245,6 +250,12 @@ export function nearestInteraction(sim: Sim): Interaction {
     } else if (prop.kind === 'pallet' && prop.down) {
       // 立着的备用板不挡路，也砸不着——只有被人放下来之后才算障碍
       consider({ kind: 'pallet', prop }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
+    } else if (prop.kind === 'totem') {
+      consider({ kind: 'totem', prop }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
+    } else if (prop.kind === 'itemBox') {
+      consider({ kind: 'itemBox', prop }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
+    } else if (prop.kind === 'generator') {
+      consider({ kind: 'generator', prop }, prop.x + prop.w / 2, prop.y + prop.h / 2, 90);
     }
   }
 
@@ -272,6 +283,12 @@ export function interactionHint(sim: Sim): string {
       return it.inside ? 'E 打开衣柜 · 里面有人' : 'E 打开衣柜';
     case 'pallet':
       return 'E 砸碎木板';
+    case 'totem':
+      return 'E 汲取图腾力量';
+    case 'itemBox':
+      return 'E 搜刮道具箱';
+    case 'generator':
+      return 'E 砸毁发电机';
     default:
       return '';
   }
@@ -338,6 +355,60 @@ function interact(sim: Sim) {
       pushFeed(sim, '你砸碎了挡路的木板', 'good');
       return;
     }
+    case 'totem': {
+      const cx = it.prop.x + it.prop.w / 2;
+      const cy = it.prop.y + it.prop.h / 2;
+      it.prop.broken = true;
+      // 旧版语义：图腾是给杀手的奖励点（抽卡 / 加行动点二选一），
+      // 与贞子的诅咒无关。实时版翻译成两种即时增益，随机给一种。
+      const roll = Math.random();
+      if (roll < 0.5) {
+        // 抽卡：立刻刷新所有卡牌冷却
+        sim.cardCooldowns = sim.cardCooldowns.map(() => 0);
+        sim.bloodPoints += 100;
+        sim.floats.push({ x: cx, y: cy - 20, text: '汲取图腾 · 卡牌刷新', life: 1.8, color: '#c9a35c' });
+        pushFeed(sim, '你从图腾余烬中获得力量，卡牌冷却全部重置', 'good');
+      } else {
+        // 加行动点：回满体力 + 力量充能
+        sim.player.stamina = 100;
+        sim.player.powerCharges = 2;
+        sim.bloodPoints += 100;
+        sim.floats.push({ x: cx, y: cy - 20, text: '汲取图腾 · 体力/力量恢复', life: 1.8, color: '#c9a35c' });
+        pushFeed(sim, '你汲取图腾的力量，体力与力量恢复', 'good');
+      }
+      sfxAt('breaker', sim, cx, cy, 0.8);
+      emitKillerNoise(sim, 60, 'power');
+      return;
+    }
+    case 'itemBox': {
+      const cx = it.prop.x + it.prop.w / 2;
+      const cy = it.prop.y + it.prop.h / 2;
+      const charges = it.prop.charges ?? 0;
+      if (charges > 0) {
+        it.prop.charges = charges - 1;
+        sim.bloodPoints += 120;
+        sim.floats.push({ x: cx, y: cy - 20, text: '搜到补给 +120', life: 1.6, color: '#b8d0a8' });
+        sfxAt('pickup', sim, cx, cy, 0.7);
+        pushFeed(sim, '你搜刮了道具箱，拿到补给', 'good');
+      } else {
+        it.prop.broken = true;
+        sim.floats.push({ x: cx, y: cy - 20, text: '道具箱空了', life: 1.4, color: '#9a9a9a' });
+        pushFeed(sim, '道具箱已经空了', 'info');
+      }
+      return;
+    }
+    case 'generator': {
+      const cx = it.prop.x + it.prop.w / 2;
+      const cy = it.prop.y + it.prop.h / 2;
+      it.prop.broken = true;
+      sim.bloodPoints += 150;
+      sim.floats.push({ x: cx, y: cy - 20, text: '发电机已毁 +150', life: 1.6, color: '#c9a35c' });
+      sfxAt('breaker', sim, cx, cy, 0.95);
+      // 发电机被砸毁会发出巨响，暴露杀手位置
+      emitKillerNoise(sim, 120, 'power');
+      pushFeed(sim, '你砸毁了发电机，巨响暴露了你的位置', 'bad');
+      return;
+    }
     default: {
       sim.toast = sim.exitOpen ? '站到出口大门里按 E 撤离' : '这里没有可以互动的东西';
       sim.toastTimer = 1.4;
@@ -365,6 +436,11 @@ function attack(sim: Sim) {
     hitSomething = true;
     sfxAt('survivorImpact', sim, s.x, s.y, 0.95);
     sfxAt(s.gender === 'female' ? 'voiceFHit' : 'voiceMHit', sim, s.x, s.y, 0.9);
+    // 旧版攻击反馈：命中时全屏红光闪 + 屏幕震动（hit-red-flash / hit-screen-shake）。
+    sim.shakeTimer = 0.22;
+    sim.flashTimer = 0.42;
+    // 杀戮值：旧版「杀戮欲望」——砍中人就会累积，越高越嗜血（解锁 QTE 处决）。
+    sim.frenzy = Math.min(100, sim.frenzy + 15);
 
     const instaDown = sim.player.ultTimer > 0 || (s.marked && s.flashTimer > 0);
     if (instaDown) {
@@ -424,10 +500,32 @@ function updateExecute(sim: Sim, dt: number) {
     sim.bpExecutions += 1;
     sim.bpKills += 1;
     sim.bloodPoints += 900;
+    // 处决是最直接的「杀戮」，比普通挥刀涨得更猛。
+    sim.frenzy = Math.min(100, sim.frenzy + 20);
     sfxAt('kill', sim, target.x, target.y, 1);
     sfxAt(target.gender === 'female' ? 'voiceFScream' : 'voiceMScream', sim, target.x, target.y, 1);
     sim.floats.push({ x: target.x, y: target.y - 20, text: '处决 +900', life: 2, color: '#c2453c' });
     pushFeed(sim, `${target.name} 被处决`, 'good');
+    // 旧版处决文本：地点处决（目标所在房间有专属方法时）用特殊文本，否则普通处决。
+    const methods = executionMethodsAtRoom(target.room.id as never);
+    const site = methods.length > 0 ? methods[Math.floor(Math.random() * methods.length)] : undefined;
+    const text = resolveExecutionText({
+      kind: site ? 'special' : 'normal',
+      killer: sim.killer.name,
+      victimId: target.id,
+      victimName: target.name,
+      siteId: site?.id,
+      siteName: site?.name,
+      room: target.room.id as never,
+    });
+    sim.executionSceneSeq += 1;
+    sim.executionScene = {
+      seq: sim.executionSceneSeq,
+      title: text.title,
+      line: text.line,
+      description: text.description,
+      kind: site ? 'special' : 'normal',
+    };
     p.executeTarget = null;
     checkContract(sim);
   }
@@ -538,6 +636,8 @@ export function step(
   }
   sim.time += dt;
   sim.detected = false;
+  sim.shakeTimer = Math.max(0, sim.shakeTimer - dt);
+  sim.flashTimer = Math.max(0, sim.flashTimer - dt);
 
   updatePlayer(sim, input, dt);
   updatePowers(sim, dt);
