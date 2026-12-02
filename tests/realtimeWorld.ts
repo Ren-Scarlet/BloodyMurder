@@ -98,6 +98,21 @@ for (const ground of HUNTING_GROUNDS) {
   check(`${ground.name}：入口到出口存在可走路线`, route.length > 0,
     `房间数=${world.rooms.length} 门数=${world.doors.length}`);
 
+  const graphReached = new Set<string>([world.entry.id]);
+  const graphQueue = [world.entry.id];
+  for (let cursor = 0; cursor < graphQueue.length; cursor += 1) {
+    const current = graphQueue[cursor];
+    for (const door of world.doors) {
+      const next = door.a === current ? door.b : door.b === current ? door.a : null;
+      if (next && !graphReached.has(next)) {
+        graphReached.add(next);
+        graphQueue.push(next);
+      }
+    }
+  }
+  check(`${ground.name}：房间门网本身完整连通`, graphReached.size === world.rooms.length,
+    `门网可达=${graphReached.size}/${world.rooms.length}；缺失=${world.rooms.filter((room) => !graphReached.has(room.id)).map((room) => room.id).join(',')}`);
+
   let unreachableRooms = 0;
   const unreachableIds: string[] = [];
   for (const room of world.rooms) {
