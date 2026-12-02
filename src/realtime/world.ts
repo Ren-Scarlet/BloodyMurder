@@ -146,16 +146,6 @@ export interface World {
 
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 
-/** 稳定哈希：同一张图每次生成的家具位置一致。 */
-function hash(text: string): number {
-  let h = 2166136261;
-  for (let i = 0; i < text.length; i += 1) {
-    h ^= text.charCodeAt(i);
-    h = Math.imul(h, 16777619);
-  }
-  return (h >>> 0) / 4294967295;
-}
-
 /** 某个格子属于哪间房（BSP 保证不重叠，线性查表足够快）。 */
 function roomAtCell(rooms: WorldRoom[], col: number, row: number, unit: number): WorldRoom | null {
   for (const room of rooms) {
@@ -303,7 +293,7 @@ export function buildWorld(): World {
           maxHp: 2,
           closed: seed > 0.55 ? 1 : 0,
           circuit: null,
-          flip: hash(`flip:${key}`) > 0.5,
+          flip: random() > 0.5,
         });
       }
       wallCursor = Math.max(wallCursor, opening.end);
@@ -341,7 +331,7 @@ export function buildWorld(): World {
         door.a !== EXIT_ROOM &&
         door.b !== EXIT_ROOM,
     )
-    .sort((x, y) => hash(`lock:${x.a}${x.b}`) - hash(`lock:${y.a}${y.b}`));
+    .sort(() => random() - 0.5);
 
   const circuits: PowerCircuit[] = [];
   const lockedPerRoom = new Set<RoomId>();
@@ -658,8 +648,8 @@ export function buildWorld(): World {
     const room = roomById.get(method.room);
     if (!room) continue;
     const w = 48, h = 38;
-    const hx = hash(`execution:${method.id}:x`);
-    const hy = hash(`execution:${method.id}:y`);
+    const hx = random();
+    const hy = random();
     addProp({
       x: room.x + INSET + hx * Math.max(0, room.w - INSET * 2 - w),
       y: room.y + INSET + hy * Math.max(0, room.h - INSET * 2 - h),
@@ -713,8 +703,8 @@ export function buildWorld(): World {
     // 发电机：地下设备层 / 工具间的固定设施，砸毁会发出巨响暴露位置。
     if (room.id === 'basement' || room.id === 'workshop') {
       addProp({
-        x: room.x + INSET + hash(`${room.id}:gen:x`) * Math.max(0, room.w - INSET * 2 - 40),
-        y: room.y + INSET + hash(`${room.id}:gen:y`) * Math.max(0, room.h - INSET * 2 - 40),
+        x: room.x + INSET + random() * Math.max(0, room.w - INSET * 2 - 40),
+        y: room.y + INSET + random() * Math.max(0, room.h - INSET * 2 - 40),
         w: 40,
         h: 40,
         kind: 'generator',
