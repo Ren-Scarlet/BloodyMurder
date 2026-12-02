@@ -49,6 +49,25 @@ for (const ground of HUNTING_GROUNDS) {
   check(`${ground.name}：每扇门两侧入口都有净空`, blockedDoorApproaches === 0,
     `受阻采样点=${blockedDoorApproaches} ${blockedDetails.join(',')}`);
 
+  const blockedCrossings: string[] = [];
+  for (const door of world.doors) {
+    const previousState = door.state;
+    door.state = 'open';
+    const cx = door.x + door.w / 2, cy = door.y + door.h / 2;
+    const horizontal = door.w >= door.h;
+    const dx = horizontal ? 0 : 1;
+    const dy = horizontal ? 1 : 0;
+    for (let offset = -44; offset <= 44; offset += 8) {
+      if (blockedAt(world, cx + dx * offset, cy + dy * offset, 16, 'nav')) {
+        blockedCrossings.push(door.id);
+        break;
+      }
+    }
+    door.state = previousState;
+  }
+  check(`${ground.name}：门洞本身可以完整穿过`, blockedCrossings.length === 0,
+    `被实体挡住的门=${blockedCrossings.join(',') || '无'}`);
+
   const route = findPath(
     world,
     grid,
