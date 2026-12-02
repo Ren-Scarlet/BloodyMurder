@@ -27,21 +27,15 @@ export interface LayoutTemplate {
 
 export const LAYOUT_TEMPLATES = {
   midwich: {
-    style: 'tall', dimensions: [20, 14], extraDoorCount: 3,
-    // 学校改为横向展开的多翼平面：中央交通核连接六个教学/生活区，
-    // 避免旧模板把整栋楼拉成两条狭长竖翼。
+    style: 'tall', dimensions: [13, 18], extraDoorCount: 2,
     footprint: [
-      { left: 0, top: 0, width: 8, height: 5 },
-      { left: 12, top: 0, width: 8, height: 5 },
-      { left: 0, top: 5, width: 8, height: 4 },
-      { left: 12, top: 5, width: 8, height: 4 },
-      { left: 0, top: 9, width: 8, height: 5 },
-      { left: 12, top: 9, width: 8, height: 5 },
+      { left: 0, top: 0, width: 5, height: 18 },
+      { left: 8, top: 0, width: 5, height: 18 },
     ],
     fixedRooms: [
-      { room: 'stairwell', region: { left: 8, top: 0, width: 4, height: 5 } },
-      { room: 'corridor', region: { left: 8, top: 5, width: 4, height: 4 } },
-      { room: 'chapel', region: { left: 8, top: 9, width: 4, height: 5 } },
+      { room: 'corridor', region: { left: 5, top: 0, width: 3, height: 6 } },
+      { room: 'stairwell', region: { left: 5, top: 6, width: 3, height: 6 } },
+      { room: 'chapel', region: { left: 5, top: 12, width: 3, height: 6 } },
     ],
     roomOrder: ['attic','chapel','library','study','nursery','bedroom','guestroom','bathroom','foyer','hall','corridor','conservatory','dining','kitchen','workshop','storage','laundry','basement','wine','balcony','exit','garage','stairwell'],
     preferredLinks: [['corridor','stairwell'],['stairwell','chapel'],['hall','corridor'],['corridor','nursery'],['corridor','study'],['study','library'],['corridor','chapel'],['hall','foyer'],['dining','kitchen'],['dining','hall'],['stairwell','basement'],['basement','workshop'],['workshop','storage'],['laundry','storage']],
