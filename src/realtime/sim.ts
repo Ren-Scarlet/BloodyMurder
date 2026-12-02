@@ -461,7 +461,7 @@ function attack(sim: Sim) {
   const p = sim.player;
   if (p.attackCooldown > 0 || p.stunned > 0 || p.executeTimer > 0 || (sim.killer.powerId === 'sadako_teleport' && p.stealth)) return;
   p.attackCooldown = 0.6;
-  p.swingTimer = 0.24;
+  p.swingTimer = 0.32;
   p.swingDir = p.angle;
   p.swingHit = false;
 
@@ -521,7 +521,7 @@ function cycleExecutionSite(sim: Sim) {const p=sim.player;if(!p.carryId)return;c
 function startQteExecution(sim: Sim) {
   const p=sim.player;if(p.carryId||p.carriedCorpseId||sim.frenzy<50||p.executeTimer>0||p.stunned>0)return;
   const target=sim.survivors.filter(s=>s.health==='downed').map(s=>({s,d:Math.hypot(s.x-p.x,s.y-p.y)})).filter(v=>v.d<82).sort((a,b)=>a.d-b.d)[0]?.s;
-  if(!target)return;p.executeTimer=1.15;p.executeTarget=target.id;p.executeKind='qte';p.executeSiteId=null;p.qteSuccess=false;sim.toast='QTE：指示亮起时按空格';sim.toastTimer=1.3;sfxAt('execute',sim,target.x,target.y,0.85);
+  if(!target)return;p.executeTimer=1.15;p.executeTarget=target.id;p.executeKind='qte';p.executeSiteId=null;p.qteSuccess=false;sim.toast='QTE：移动指针进入中央区域时按空格';sim.toastTimer=1.3;sfxAt('execute',sim,target.x,target.y,0.85);
 }
 function startNormalExecution(sim: Sim) {
   const p=sim.player;if(p.carryId||p.executeTimer>0||p.stunned>0)return;
@@ -588,7 +588,7 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
   p.powerHold = input.powerHeld;
 
   if (p.executeTimer > 0) {
-    if(p.executeKind==='qte'&&input.qte){p.qteSuccess=p.executeTimer<=0.72&&p.executeTimer>=0.32;sim.toast=p.qteSuccess?'时机完美！':'时机偏差，处决仍会完成';sim.toastTimer=1.1;p.executeTimer=Math.min(p.executeTimer,0.3);}
+    if(p.executeKind==='qte'&&input.qte){const progress=1-p.executeTimer/1.15;const marker=50+44*Math.sin(progress*Math.PI*2*1.35);p.qteSuccess=marker>=42&&marker<=58;sim.toast=p.qteSuccess?'时机完美！':'时机偏差，处决仍会完成';sim.toastTimer=1.1;p.executeTimer=Math.min(p.executeTimer,0.3);}
     p.moving=false;return;
   }
   if (p.stunned > 0) {
