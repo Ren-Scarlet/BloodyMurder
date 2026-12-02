@@ -113,26 +113,49 @@ export function paintGround(ctx: Ctx, world: World): void {
  * 把整栋房子的外接矩形填成楼板色，空隙就成了「厚墙」，视觉上才是一栋房子。
  */
 export function paintHouseMass(ctx: Ctx, world: World): void {
-  if (world.rooms.length === 0) return;
-  let minX = Infinity;
-  let minY = Infinity;
-  let maxX = -Infinity;
-  let maxY = -Infinity;
-  for (const room of world.rooms) {
-    minX = Math.min(minX, room.x);
-    minY = Math.min(minY, room.y);
-    maxX = Math.max(maxX, room.x + room.w);
-    maxY = Math.max(maxY, room.y + room.h);
+  // 不能把整张地图的外接矩形涂成一整块楼板：
+  // 兰普金街中央马路会把北侧住宅与南侧住宅分开，其他地图的独立翼楼/庭院也应保留空隙。
+  // 以相互接壤的非道路房间组成建筑体，逐栋绘制楼板，不跨街道填充。
+  const buildings = world.rooms.filter((room) => !room.id.startsWith('street'));
+  const remaining = new Set(buildings);
+  const groups: WorldRoom[][] = [];
+  const touches = (a: WorldRoom, b: WorldRoom): boolean => {
+    const eps = 1;
+    const vertical = (Math.abs(a.x + a.w - b.x) <= eps || Math.abs(b.x + b.w - a.x) <= eps)
+      && Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y) > 1;
+    const horizontal = (Math.abs(a.y + a.h - b.y) <= eps || Math.abs(b.y + b.h - a.y) <= eps)
+      && Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x) > 1;
+    return vertical || horizontal;
+  };
+  while (remaining.size) {
+    const first = remaining.values().next().value as WorldRoom;
+    remaining.delete(first);
+    const group = [first];
+    for (let cursor = 0; cursor < group.length; cursor += 1) {
+      for (const candidate of [...remaining]) {
+        if (!touches(group[cursor], candidate)) continue;
+        remaining.delete(candidate);
+        group.push(candidate);
+      }
+    }
+    groups.push(group);
   }
-  const pad = 14;
-  ctx.save();
-  ctx.fillStyle = '#38312a';
-  ctx.fillRect(minX - pad, minY - pad, maxX - minX + pad * 2, maxY - minY + pad * 2);
-  // 楼板也要有颗粒，否则一大片平色很假
-  ctx.globalAlpha = 0.5;
-  ctx.globalCompositeOperation = 'overlay';
-  tileFill(ctx, texture('concrete'), { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 }, 31);
-  ctx.restore();
+
+  for (const group of groups) {
+    const minX = Math.min(...group.map((room) => room.x));
+    const minY = Math.min(...group.map((room) => room.y));
+    const maxX = Math.max(...group.map((room) => room.x + room.w));
+    const maxY = Math.max(...group.map((room) => room.y + room.h));
+    const pad = 14;
+    const mass = { x: minX - pad, y: minY - pad, w: maxX - minX + pad * 2, h: maxY - minY + pad * 2 };
+    ctx.save();
+    ctx.fillStyle = '#38312a';
+    ctx.fillRect(mass.x, mass.y, mass.w, mass.h);
+    ctx.globalAlpha = 0.5;
+    ctx.globalCompositeOperation = 'overlay';
+    tileFill(ctx, texture('concrete'), mass, 31);
+    ctx.restore();
+  }
 }
 
 /**
