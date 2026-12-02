@@ -624,6 +624,8 @@ function paintGenerator(ctx: Ctx, p: Prop): void {
  */
 export function paintDoors(ctx: Ctx, world: World): void {
   for (const door of world.doors) {
+    // 道路路段之间的连接是开放路面，不绘制木门或门框。
+    if (door.a.startsWith('street') && door.b.startsWith('street')) continue;
     const horizontal = door.side === 'n' || door.side === 's';
     const cx = door.x + door.w / 2;
     const cy = door.y + door.h / 2;
