@@ -161,9 +161,10 @@ for (const ground of HUNTING_GROUNDS) {
     }
     // 道路段之间是开放路面，不生成门；用固定道路邻接关系计入图连通。
     const currentRoom = world.roomById.get(current as never);
-    if (currentRoom?.id.startsWith('street')) {
+    if (currentRoom) {
       for (const neighborId of currentRoom.neighbors) {
-        if (!neighborId.startsWith('street') || graphReached.has(neighborId)) continue;
+        // 任一侧是道路的邻接边都属于开放路面/临街通道，不需要门对象。
+        if (!(currentRoom.id.startsWith('street') || neighborId.startsWith('street')) || graphReached.has(neighborId)) continue;
         graphReached.add(neighborId);
         graphQueue.push(neighborId);
       }
