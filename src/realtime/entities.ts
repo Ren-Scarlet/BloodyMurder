@@ -143,6 +143,7 @@ export function spawnSurvivors(world: World, count = 6, markedCount = 1): Surviv
       patrolIndex: 0,
       waitTimer: random() * 2,
       routineRoomId: room.id,
+      routineSeed: Math.floor(random() * 100000),
       routinePhase: '',
       routineActivity: '',
       friendId: index % 2 === 0 ? cast[index + 1]?.id ?? null : cast[index - 1]?.id ?? null,

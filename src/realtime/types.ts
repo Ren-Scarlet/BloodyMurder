@@ -54,6 +54,7 @@ export interface Survivor {
   patrolIndex: number;
   waitTimer: number;
   routineRoomId: RoomId | null;
+  routineSeed: number;
   routinePhase: string;
   routineActivity: string;
   friendId: string | null;

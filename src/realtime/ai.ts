@@ -257,7 +257,7 @@ function updateRoom(sim: Sim, s: Survivor) {
 }
 
 function updateRoutine(sim: Sim, s: Survivor) {
-  const routine = realtimeRoutineFor(sim.world, s.archetype, s.id, sim.time);
+  const routine = realtimeRoutineFor(sim.world, s.archetype, s.id, sim.time, s.routineSeed);
   if (s.routinePhase !== routine.phase || s.routineRoomId !== routine.room.id) {
     s.routinePhase = routine.phase;
     s.routineRoomId = routine.room.id;
@@ -333,7 +333,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
     s.dialogue = randomOf(['这里发生过什么……', '不……这不是真的。', '我得告诉其他人。']);
     s.dialogueTimer = 2.8;
     pushSurvivorFeed(sim, s.name + ' 发现了尸体', 'bad');
-    const friend = s.friendId ? sim.survivors.find((other) => other.id === s.friendId && other.health !== 'dead' && !other.hidden) : null;
+    const friend = s.friendId ? sim.survivors.find((other) => other.id === s.friendId && other.health !== 'dead' && other.health !== 'downed' && !other.hidden) : null;
     if (friend && Math.hypot(friend.x - s.x, friend.y - s.y) < 220) {
       friend.alert = Math.min(100, friend.alert + 12);
       friend.fear = Math.min(100, friend.fear + 10);
@@ -504,7 +504,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
       }
       const routineRoom = s.routineRoomId ? sim.world.roomById.get(s.routineRoomId) : null;
       if (s.alert < 25 && routineRoom && routineRoom.id !== s.room.id) {
-        const anchor = safeRoomPoint(sim, routineRoom, s.id.length + Math.floor(sim.time));
+        const anchor = safeRoomPoint(sim, routineRoom, s.id.length);
         walkTo(sim, grid, s, anchor, dt, 0.68);
         break;
       }
