@@ -68,6 +68,26 @@ for (const ground of HUNTING_GROUNDS) {
   check(`${ground.name}：门洞本身可以完整穿过`, blockedCrossings.length === 0,
     `被实体挡住的门=${blockedCrossings.join(',') || '无'}`);
 
+  const navBlockedDoors: string[] = [];
+  const noPropsWorldForDoors = { ...world, props: [] };
+  const noPropsGridForDoors = buildNav(noPropsWorldForDoors);
+  for (const door of world.doors) {
+    const roomA = world.roomById.get(door.a)!;
+    const roomB = world.roomById.get(door.b)!;
+    const cx = door.x + door.w / 2, cy = door.y + door.h / 2;
+    const horizontal = door.w >= door.h;
+    const ax = horizontal ? 0 : roomA.cx < cx ? -1 : 1;
+    const ay = horizontal ? roomA.cy < cy ? -1 : 1 : 0;
+    const bx = horizontal ? 0 : roomB.cx < cx ? -1 : 1;
+    const by = horizontal ? roomB.cy < cy ? -1 : 1 : 0;
+    const route = findPath(noPropsWorldForDoors, noPropsGridForDoors,
+      { x: cx + ax * 72, y: cy + ay * 72 },
+      { x: cx + bx * 72, y: cy + by * 72 }, 14);
+    if (!route.length) navBlockedDoors.push(`${door.a}<->${door.b}`);
+  }
+  check(`${ground.name}：每扇门都能被寻路穿过`, navBlockedDoors.length === 0,
+    `寻路无法穿过=${navBlockedDoors.join(',') || '无'}`);
+
   const route = findPath(
     world,
     grid,
