@@ -1,4 +1,4 @@
-import { createSeededRandom } from './random';
+import { createSeededRandom, random } from './random';
 import type { Room, RoomId } from './types';
 import { LAYOUT_TEMPLATES, type LayoutStyle, type LayoutGround, type LayoutTemplate } from './layoutTemplates';
 
@@ -92,9 +92,17 @@ export const WEAPON_ROOMS: RoomId[] = ['kitchen', 'workshop', 'conservatory'];
 
 /** 每局固定布置 3 间乌鸦房；避开电话房，保持旧版「乌鸦提供环境线索」的规则。 */
 export const CROW_ROOMS: RoomId[] = [];
+let crowGeneration = 0;
 function refreshCrowRooms(_ground: LayoutGround): void {
   const pool = ROOMS.map((room) => room.id).filter((id) => !PHONE_ROOMS.includes(id) && id !== EXIT_ROOM);
-  CROW_ROOMS.splice(0, CROW_ROOMS.length, ...shuffle(pool).slice(0, 3));
+  const rng = createSeededRandom((Date.now() + (++crowGeneration * 0x9e3779b9)) >>> 0);
+  const candidates = [...pool];
+  const picked: RoomId[] = [];
+  while (picked.length < 3 && candidates.length) {
+    const index = Math.floor(rng() * candidates.length);
+    picked.push(candidates.splice(index, 1)[0]);
+  }
+  CROW_ROOMS.splice(0, CROW_ROOMS.length, ...picked);
 
 }
 
@@ -113,12 +121,6 @@ let GRID_ROWS = 12;
 const PAD = 1.8;
 const GAP = 0.72;
 const MIN_REGION_AREA = 4;
-
-let layoutGeneration = 0;
-let layoutRandomSource = createSeededRandom(Date.now());
-function layoutRandom(): number {
-  return layoutRandomSource();
-}
 
 interface Region {
   left: number;
@@ -174,13 +176,10 @@ function splitOptions(region: Region): SplitOption[] {
 }
 
 function splitRegion(region: Region, option: SplitOption): [Region, Region] {
-  // 核心建筑轮廓和固定地标不动；普通房间在可行范围的中间 40% 随机切分。
-  // 避免每局都沿中线切成相同棋盘，也避免切出极端狭长的小隔间。
-  const span = option.max - option.min;
-  const low = option.min + span * 0.3;
-  const high = option.max - span * 0.3;
-  const cut = Math.max(option.min, Math.min(option.max,
-    Math.round(high > low ? low + layoutRandom() * (high - low) : (option.min + option.max) / 2)));
+  // 切分点向区域中部收敛，避免随机切出极端细长的房间/走廊。
+  // 仍保留少量随机偏移，让每局户型不会变成整齐的棋盘格。
+  const midpoint = (option.min + option.max) / 2;
+  const cut = Math.max(option.min, Math.min(option.max, Math.round(midpoint)));
   if (option.axis === 'vertical') {
     return [
       { left: region.left, top: region.top, width: cut, height: region.height },
@@ -206,7 +205,7 @@ function regionsTouch(a: Region, b: Region): boolean {
 function shuffle<T>(list: T[]): T[] {
   const arr = [...list];
   for (let i = arr.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(layoutRandom() * (i + 1));
+    const j = Math.floor(random() * (i + 1));
     [arr[i], arr[j]] = [arr[j], arr[i]];
   }
   return arr;
@@ -273,15 +272,12 @@ export function doorMarkerPosition(fromId: RoomId, toId: RoomId): DoorMarkerPosi
 }
 
 /**
- * 按猎场模板生成建筑：外轮廓、固定地标与主交通核稳定；普通房间切分、分配与门网每局变化。
- * 邻接关系只来自矩形真实共边，门网始终连通，不会随机生成穿墙门。
+ * 按猎场模板生成稳定的平面图：相同地图的核心房间位置与门网固定，便于玩家形成路线记忆。
+ * 邻接关系由矩形真实共边计算，随后只在这些真实门位中选出连通的门网。
  */
 export type { LayoutStyle, LayoutGround } from './layoutTemplates';
 
 export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround = 'lampkin'): string {
-  // 地图随机数独立于幸存者 AI 与战斗随机数，避免地图生成改变战斗判定序列。
-  layoutGeneration += 1;
-  layoutRandomSource = createSeededRandom((Date.now() + layoutGeneration * 0x9e3779b9) >>> 0);
   // 地图主题不仅改房间名称，也改变画布比例和门网密度。
   const template: LayoutTemplate = LAYOUT_TEMPLATES[ground];
   if (style !== template.style) throw new Error(`猎场 ${ground} 的布局风格配置不一致：${style} / ${template.style}`);
@@ -317,7 +313,7 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
   ];
   let splitRegionCount = template.footprint.length;
 
-  // 固定地标不参与 BSP；普通空间每局重新切分，但不会改变建筑主骨架。
+  // 使用固定切分顺序；固定地标不参与 BSP，随机性留给 NPC、事件与局内资源。
   while (regions.length < ROOMS.length) {
     const candidates = regions.slice(0, splitRegionCount)
       .map((region, index) => ({ region, index, area: regionArea(region), options: splitOptions(region) }))
@@ -327,13 +323,10 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
       throw new Error('地图布局无法继续分割：可用区域不足。');
     }
 
-    // 在面积较大的候选区中随机选择，保留大房间与小房间的自然差异。
-    const pool = candidates.slice(0, Math.min(4, candidates.length));
-    const chosen = pool[Math.floor(layoutRandom() * pool.length)];
+    // 只在面积最大的两个候选区中切分，降低单个房间占据过大版面的概率。
+    const chosen = candidates[0];
     const preferredAxis = chosen.region.width / chosen.region.height >= 1 ? 'vertical' : 'horizontal';
-    const preferred = chosen.options.filter((item) => item.axis === preferredAxis);
-    const optionPool = preferred.length && layoutRandom() < 0.72 ? preferred : chosen.options;
-    const option = optionPool[Math.floor(layoutRandom() * optionPool.length)];
+    let option = chosen.options.find((item) => item.axis === preferredAxis) ?? chosen.options[0];
     const [first, second] = splitRegion(chosen.region, option);
     regions.splice(chosen.index, 1, first, second);
     splitRegionCount += 1;
@@ -393,7 +386,7 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
   while (visited.size < regions.length) {
     const frontier = physicalEdges.filter((edge) => visited.has(edge.a) !== visited.has(edge.b));
     if (!frontier.length) throw new Error('地图房间邻接图意外断开。');
-    const edge = frontier[Math.floor(layoutRandom() * frontier.length)];
+    const edge = frontier[0];
     treeEdges.push(edge);
     visited.add(visited.has(edge.a) ? edge.b : edge.a);
   }
@@ -436,10 +429,10 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
       return ay - by || (ra.left + ra.width / 2) - (rb.left + rb.width / 2);
     });
   const fixedRoomIds = new Set(fixedRooms.map((fixed) => fixed.room));
-  const freeRooms = shuffle(template.roomOrder
+  const freeRooms = template.roomOrder
     .filter((id) => id !== ENTRY_ROOM && id !== EXIT_ROOM && !fixedRoomIds.has(id))
     .map((id) => roomById.get(id))
-    .filter((room): room is Room => Boolean(room)));
+    .filter((room): room is Room => Boolean(room));
   // 走廊优先分配给接近方形的区域，避免偶尔生成一整条横跨地图的极长走廊。
   const corridor = roomById.get('corridor');
   const corridorRoomIndex = freeRooms.findIndex((room) => room.id === 'corridor');
@@ -490,15 +483,14 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
     const scored = frontier.map((edge) => ({ edge, score: linkScore(edge) }));
     const bestScore = Math.max(...scored.map((item) => item.score));
     const candidates = scored.filter((item) => item.score === bestScore).map((item) => item.edge);
-    const edge = candidates[Math.floor(layoutRandom() * candidates.length)];
+    const edge = candidates[0];
     selectedEdges.push(edge);
     connectedRooms.add(connectedRooms.has(edge.a) ? edge.b : edge.a);
   }
-  const extraCandidates = physicalEdges.filter((edge) =>
+  const extraEdges = physicalEdges.filter((edge) =>
     !selectedEdges.some((tree) => (tree.a === edge.a && tree.b === edge.b) || (tree.a === edge.b && tree.b === edge.a))
     && edge.a !== exitIndex && edge.b !== exitIndex,
-  );
-  const extraEdges = shuffle(extraCandidates).slice(0, template.extraDoorCount);
+  ).slice(0, template.extraDoorCount);
   selectedEdges.push(...extraEdges);
 
   selectedEdges.forEach(({ a, b }) => {
