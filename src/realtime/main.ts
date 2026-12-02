@@ -717,11 +717,8 @@ function updateHud(sim: Sim) {
           : sim.player.moving
             ? '行走'
             : '静止';
-  $('hud-stamina-bar').style.width = `${Math.round(sim.player.stamina)}%`;
-
-  $('hud-blood').textContent = String(Math.round(sim.bloodPoints));
-  $('hud-kills').textContent = String(sim.kills);
-  $('hud-escaped').textContent = String(sim.escaped);
+  // 旧 HUD 的体力条、血点/击杀/逃离独立计数器已随界面重做移除。
+  // 当前资源统一显示在右下角杀手面板，不能再访问旧 DOM 节点。
   // 左下角杀手面板：杀戮值进度条 + 体力（对应旧版 杀戮值/行动点 资源行）。
   const frenzy = Math.round(sim.frenzy);
   $('kp-frenzy-val').textContent = `${frenzy}/100`;
