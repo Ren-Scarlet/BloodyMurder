@@ -683,6 +683,7 @@ function updateIntelHud(sim: Sim) {
     selected.highValue ? '高价值目标' : '',
     selected.bloodSacrifice ? '血祭目标' : '',
     selected.armed ? '持有武器' : '',
+    selected.flashlightUses > 0 ? '手电筒 ×' + selected.flashlightUses : '',
     selected.hidden ? '藏匿中' : '',
   ].filter(Boolean);
   detail.innerHTML = `

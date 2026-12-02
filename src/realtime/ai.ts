@@ -254,6 +254,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
     if (s.bleedout <= 0) {
       s.health = 'dead';
       s.state = 'dead';
+      if (!sim.corpses.some(body => body.personId === s.id)) sim.corpses.push({ id: 'corpse-' + s.id, personId: s.id, name: s.name, portrait: s.portrait, gender: s.gender, x: s.x, y: s.y, room: s.room, carried: false, hidden: false, deathMethod: '失血身亡' });
       sim.kills += 1;
       sim.bpKills += 1;
       sim.bloodPoints += 500;
