@@ -474,7 +474,9 @@ export function buildWorld(): World {
     const roomDoors = doors.filter((door) => door.a === room.id || door.b === room.id);
     if (!roomDoors.length) return true;
 
-    // 与实时寻路网格保持相同的 10px 采样和 14px 身体半径，避免粗采样漏掉窄通道。\n    const step = 10;\n    const margin = 15;
+    // 与实时寻路网格保持相同的 10px 采样和 14px 身体半径，避免粗采样漏掉窄通道。
+    const step = 10;
+    const margin = 15;
     const cols = Math.max(1, Math.floor((room.w - margin * 2) / step) + 1);
     const rows = Math.max(1, Math.floor((room.h - margin * 2) / step) + 1);
     const points: Array<{ x: number; y: number; free: boolean }> = [];
