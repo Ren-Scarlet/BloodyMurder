@@ -490,6 +490,7 @@ export function buildWorld(): World {
         const blocked = props.some((prop) =>
           prop.room === room.id &&
           !prop.broken &&
+          prop.kind !== 'executionSite' &&
           !(prop.kind === 'pallet' && !prop.down) &&
           circleHitsRect(x, y, 14, prop),
         );
@@ -810,6 +811,8 @@ export function blockedAt(world: World, x: number, y: number, r: number, mode: B
   }
   for (const prop of world.props) {
     if (prop.broken) continue;
+    // 地点处决设施是贴近互动的场景道具，不作为门口/通道的硬碰撞体。
+    if (prop.kind === 'executionSite') continue;
     // 还没放下的木板只是靠墙的一块料，谁都能从上面走过去
     if (prop.kind === 'pallet' && !prop.down) continue;
     if (mode === 'sight' && !prop.tall) continue;
