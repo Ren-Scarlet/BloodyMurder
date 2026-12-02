@@ -354,7 +354,7 @@ export function usePower(host: NpcHost, state: GameState, powerId: string): bool
       // 无法侦测状态下仍可积累尾随值，但不会因此增加警戒或生成察觉对白。
       if (!playerIsHidden(state)) {
         person.alert = Math.min(100, person.alert + 15);
-        person.activity = person.alert >= 40 ? '试图离开持续注视的视线' : '感觉有人在远处持续盯着自己';
+        person.activity = person.alert >= 40 ? '正在逃离持续注视的视线' : '感觉有人在远处持续盯着自己';
         person.dialogue = randomOf(['我总觉得有人在看着我……', '那边是不是有个人影？', '不能一直待在这里，我得换个地方。']);
       } else {
         person.activity = '仍未察觉杀手的存在';
