@@ -169,8 +169,8 @@ for (const ground of HUNTING_GROUNDS) {
       }
     }
   }
-  const streetDoorCount = world.doors.filter((door) => door.a.startsWith('street') && door.b.startsWith('street')).length;
-  check(`${ground.name}：道路段之间不生成木门`, streetDoorCount === 0,
+  const streetDoorCount = world.doors.filter((door) => door.a.startsWith('street') || door.b.startsWith('street')).length;
+  check(`${ground.name}：道路及临街边界不生成木门`, streetDoorCount === 0,
     `道路木门数=${streetDoorCount}`);
   check(`${ground.name}：房间连接图本身完整连通`, graphReached.size === world.rooms.length,
     `可达=${graphReached.size}/${world.rooms.length}；缺失=${world.rooms.filter((room) => !graphReached.has(room.id)).map((room) => room.id).join(',')}`);
