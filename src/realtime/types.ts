@@ -235,6 +235,8 @@ export interface Contract {
   target: number;
   progress: number;
   label: string;
+  /** 开局掌握的最后目击线索；不等于目标当前坐标。 */
+  clue: string;
 }
 
 export interface CorpseMarker {
