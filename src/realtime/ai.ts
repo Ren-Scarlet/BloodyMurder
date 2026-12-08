@@ -6,6 +6,7 @@ import { survivorSpeed } from './entities';
 import type { NoiseEvent, Sim, Survivor } from './types';
 import { sfxAt } from './sound';
 import { realtimeRoutineFor } from './npc-routines';
+import type { RoomId } from '../game/types';
 
 /* 现场动态直接写数组：ai.ts 被 sim.ts 导入，反过来 import 会成环。 */
 let feedSeq = 10000;
