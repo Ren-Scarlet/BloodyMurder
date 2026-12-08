@@ -613,7 +613,7 @@ function updatePlayer(sim: Sim, input: InputState, dt: number) {
   speed *= powerSpeedBonus(sim);
   if(p.carryId||p.carriedCorpseId)speed*=0.72;
   if (p.crouching) speed *= 0.54;
-  else if (p.sprinting) speed *= 1.62;
+  else if (p.sprinting) speed *= 1.4;
   if (p.speedBuff > 0) speed *= 1.12;
 
   if (p.moving) {
