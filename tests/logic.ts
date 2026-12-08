@@ -87,7 +87,7 @@ import {
   nextStepToward,
   updateNpcDialogue,
 } from '../src/game/engine';
-import { CABINET_ROOMS, ENTRY_ROOM, OBSTACLE_ROOMS, PHONE_ROOMS, ROOM_MAP, ROOMS, buildLayout, doorMarkerPosition, layoutAspect } from '../src/game/rooms';
+import { CABINET_ROOMS, ENTRY_ROOM, OBSTACLE_ROOMS, PHONE_ROOMS, ROOM_MAP, ROOMS, HUNTING_GROUND_SCALE, buildLayout, doorMarkerPosition, layoutAspect } from '../src/game/rooms';
 import { cardImage } from '../src/game/assetMap';
 import { readdirSync } from 'node:fs';
 import { getKiller, personChip, personDetailHtml } from '../src/ui/render/shared';
@@ -289,8 +289,8 @@ function caseLayoutTemplateAndExecutionText(): void {
     withRandomSource(createSeededRandom(77), () => buildLayout(ground.layoutStyle, ground.id));
     const correctCells = fixed.length === 3 && fixed.every((item) => {
       const cell = ROOM_MAP[item.room].cell;
-      return cell.left === item.region.left && cell.top === item.region.top
-        && cell.width === item.region.width && cell.height === item.region.height;
+      return cell.left === item.region.left * HUNTING_GROUND_SCALE && cell.top === item.region.top * HUNTING_GROUND_SCALE
+        && cell.width === item.region.width * HUNTING_GROUND_SCALE && cell.height === item.region.height * HUNTING_GROUND_SCALE;
     });
     const linkedSpine = fixed.every((item, index) => index === 0 || ROOM_MAP[item.room].neighbors.includes(fixed[index - 1].room));
     check('地图地标：' + ground.name + '的三个固定骨架房间独立占格且连成路线', correctCells && linkedSpine,
