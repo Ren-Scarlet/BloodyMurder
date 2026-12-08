@@ -194,12 +194,13 @@ export function createSim(world: World, killer: KillerConfig): Sim {
   const sacrifice = survivors.length ? survivors[Math.floor(random() * survivors.length)] : null;
   if (sacrifice) sacrifice.bloodSacrifice = true;
 
-  const contracts = [
-    { kind: 'kill_count' as const, target: 3, label: '无声收割：击杀 3 名幸存者' },
-    { kind: 'marked_kill' as const, target: 1, label: '血色清单：处理名单上的目标' },
-    { kind: 'executions' as const, target: 2, label: '行刑名单：完成 2 次处决' },
-  ];
-  const contract = randomOf(contracts);
+  const target = survivors.find((survivor) => survivor.marked) ?? survivors[0] ?? null;
+  const contract = {
+    kind: 'marked_kill' as const,
+    target: 1,
+    label: '猎杀名单：找到并处理指定目标',
+    clue: target ? `最后目击线索：${target.name} 最近在「${target.room.name}」附近活动；目标可能已经离开。` : '目标情报暂不可用。',
+  };
 
   return {
     world,
