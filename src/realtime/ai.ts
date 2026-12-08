@@ -275,10 +275,37 @@ function safeRoomPoint(sim: Sim, room: Survivor['room'], seed: number): { x: num
   return candidates.find((point) => !blockedAt(sim.world, point.x, point.y, 16)) ?? { x: room.cx, y: room.cy };
 }
 
+function secureDoorBehind(sim: Sim, s: Survivor, previousRoom: RoomId, nextRoom: RoomId) {
+  if (s.state !== 'flee' && s.state !== 'escape') return;
+  const door = sim.world.doors.find((candidate) =>
+    (candidate.a === previousRoom && candidate.b === nextRoom) ||
+    (candidate.b === previousRoom && candidate.a === nextRoom),
+  );
+  if (!door || door.state !== 'open') return;
+
+  const cx = door.x + door.w / 2;
+  const cy = door.y + door.h / 2;
+  door.state = 'closed';
+  door.closed = 1;
+  const shouldLock = s.archetype === 'alarmist' || (s.alert >= 65 && s.fear >= 65 && random() < 0.7);
+  if (shouldLock) {
+    door.state = 'locked';
+    door.hp = 2;
+    door.maxHp = 2;
+    door.circuit = null;
+  }
+  sim.navDirty = true;
+  emitNoise(sim, cx, cy, shouldLock ? 42 : 28, 'walk');
+  sfxAt('click', sim, cx, cy, 0.55);
+  pushSurvivorFeed(sim, shouldLock ? s.name + ' 逃进房间并反锁了身后的门' : s.name + ' 逃进房间并关上了门', 'bad');
+}
+
 function updateRoom(sim: Sim, s: Survivor) {
   for (const room of sim.world.rooms) {
     if (s.x >= room.x && s.x <= room.x + room.w && s.y >= room.y && s.y <= room.y + room.h) {
       if (s.room.id !== room.id) {
+        const previousRoom = s.room.id;
+        secureDoorBehind(sim, s, previousRoom, room.id);
         s.room = room;
         s.patrol = [0, 1, 2].map((n) => safeRoomPoint(sim, room, n + s.id.length));
         s.patrolIndex = 0;
