@@ -122,7 +122,7 @@ const PAD = 1.8;
 const GAP = 0.72;
 const MIN_REGION_AREA = 4;
 /** 战略猎杀需要更长的观察、接近与绕行路线；所有猎场统一扩大有效空间。 */
-const HUNTING_GROUND_SCALE = 2;
+export const HUNTING_GROUND_SCALE = 2;
 
 interface Region {
   left: number;
@@ -473,7 +473,7 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
     room.y = region.top;
     room.rect = cellRect(region);
     room.cell = { left: region.left, top: region.top, width: region.width, height: region.height };
-    const area = regionArea(region);
+    const area = regionArea(region) / (HUNTING_GROUND_SCALE * HUNTING_GROUND_SCALE);
     room.size = area >= 12 ? 'large' : area >= 7 ? 'medium' : 'small';
   });
 
