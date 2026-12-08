@@ -805,7 +805,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         if (s.callProgress >= 6) {
           sim.alarm = Math.max(sim.alarm, 75);
           sim.alarmHoldTimer = Math.max(sim.alarmHoldTimer, 90);
-          sim.floats.push({ x: s.x, y: s.y, text: '报警成功 · 外部响应已启动', life: 2.8, color: '#e0b063' });
+          sim.floats.push({ x: s.x, y: s.y, text: '报警成功 · 全场警报持续', life: 2.8, color: '#e0b063' });
           pushSurvivorFeed(sim, s.name + ' 成功报警，附近人员开始撤离', 'bad');
           s.callProgress = 0;
           s.fear = Math.min(100, s.fear + 20);
