@@ -1,6 +1,6 @@
 import { buildLayout } from '../src/game/rooms';
 import { HUNTING_GROUNDS, applyHuntingGround } from '../src/game/maps';
-import { buildWorld, blockedAt } from '../src/realtime/world';
+import { buildWorld, blockedAt, UNIT } from '../src/realtime/world';
 import { buildNav, findPath } from '../src/realtime/nav'; 
 import { LAYOUT_TEMPLATES } from '../src/game/layoutTemplates';
 
@@ -22,6 +22,7 @@ for (const ground of HUNTING_GROUNDS) {
   applyHuntingGround(ground.id);
   const world = buildWorld();
   const grid = buildNav(world);
+  check(`${ground.name}：地图空间已按战略猎杀标准扩大`, world.width >= Math.ceil(LAYOUT_TEMPLATES[ground.id].dimensions[0] * 1.35) * UNIT && world.height >= Math.ceil(LAYOUT_TEMPLATES[ground.id].dimensions[1] * 1.35) * UNIT, `地图尺寸=${world.width}×${world.height}`);
 
   let blockedDoorApproaches = 0;
   const blockedDetails: string[] = [];
