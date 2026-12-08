@@ -122,7 +122,7 @@ const PAD = 1.8;
 const GAP = 0.72;
 const MIN_REGION_AREA = 4;
 /** 战略猎杀需要更长的观察、接近与绕行路线；所有猎场统一扩大有效空间。 */
-const HUNTING_GROUND_SCALE = 1.35;
+const HUNTING_GROUND_SCALE = 2;
 
 interface Region {
   left: number;
