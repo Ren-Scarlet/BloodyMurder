@@ -296,7 +296,7 @@ export function createSim(world: World, killer: KillerConfig): Sim {
 export function survivorSpeed(s: Survivor): number {
   if (s.health === 'downed' || s.health === 'dead') return 0;
   let base = s.health === 'injured' ? 96 : 114;
-  if (s.state === 'flee' || s.state === 'escape') base = 168;
+  if (s.state === 'flee' || s.state === 'escape') base = 178;
   if (s.sprintBurst > 0) base *= 1.3;
   if (s.slowTimer > 0) base *= 0.62;
   if (s.armed) base *= 1.02;
