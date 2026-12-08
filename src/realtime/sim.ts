@@ -98,7 +98,7 @@ export function doorInFront(sim: Sim, range = 88, arc = 1.05): Door | null {
 }
 
 export function doorLabel(door: Door): string {
-  if (door.state === 'locked') return '电子门锁';
+  if (door.state === 'locked') return door.circuit ? '电子门锁' : '反锁木门';
   if (door.state === 'closed') return door.hp < door.maxHp ? '破损的木门' : '关着的木门';
   return '敞开的门';
 }
@@ -132,7 +132,7 @@ function toggleDoor(sim: Sim, door: Door) {
   const cx = door.x + door.w / 2;
   const cy = door.y + door.h / 2;
   if (door.state === 'locked') {
-    sim.toast = '电子门锁锁着：劈开它，或者去砸掉对应的电闸';
+    sim.toast = door.circuit ? '电子门锁锁着：劈开它，或者去砸掉对应的电闸' : '幸存者反锁了木门：劈开门锁才能通过';
     sim.toastTimer = 2;
     return;
   }
@@ -297,7 +297,7 @@ export function interactionHint(sim: Sim): string {
     case 'breaker':
       return it.circuit.broken ? '' : 'E 砸毁电闸 · 解除电子锁';
     case 'door':
-      return it.door.state === 'locked' ? '左键 劈门锁 / E 无效' : `E ${it.door.state === 'closed' ? '开门' : '关门'}`;
+      return it.door.state === 'locked' ? (it.door.circuit ? '左键 劈开电子锁' : '左键 劈开反锁') : `E ${it.door.state === 'closed' ? '开门' : '关门'}`;
     case 'locker':
       return it.inside ? 'E 打开衣柜 · 里面有人' : 'E 打开衣柜';
     case 'pallet':
@@ -723,8 +723,9 @@ export function step(
   }
   for (const b of sim.blood) b.life -= dt * 0.2;
 
-  // 警报降温
-  if (!sim.detected) sim.alarm = Math.max(0, sim.alarm - 2.6 * dt);
+  // 报警成功后进入持续响应窗口；不能因为玩家暂时离开视野，警报就立刻消失。
+  sim.alarmHoldTimer = Math.max(0, sim.alarmHoldTimer - dt);
+  if (!sim.detected && sim.alarmHoldTimer <= 0) sim.alarm = Math.max(0, sim.alarm - 2.6 * dt);
 
   // 漂浮字
   for (const f of sim.floats) {
