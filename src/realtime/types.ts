@@ -259,6 +259,8 @@ export interface Sim {
 
   time: number;
   alarm: number;
+  /** 报警成功后的持续响应窗口，期间警报不会因暂时失去视线而快速归零。 */
+  alarmHoldTimer: number;
   detected: boolean;
   contract: Contract;
   kills: number;
