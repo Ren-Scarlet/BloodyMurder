@@ -802,8 +802,10 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
         s.dialogue = `报警中 ${Math.floor((s.callProgress / 6) * 100)}%`;
         s.dialogueTimer = 0.4;
         if (s.callProgress >= 6) {
-          sim.alarm = Math.min(100, sim.alarm + 30);
-          sim.floats.push({ x: s.x, y: s.y, text: '报警成功 +30 警报', life: 2.4, color: '#e0b063' });
+          sim.alarm = Math.max(sim.alarm, 75);
+          sim.alarmHoldTimer = Math.max(sim.alarmHoldTimer, 90);
+          sim.floats.push({ x: s.x, y: s.y, text: '报警成功 · 外部响应已启动', life: 2.8, color: '#e0b063' });
+          pushSurvivorFeed(sim, s.name + ' 成功报警，附近人员开始撤离', 'bad');
           s.callProgress = 0;
           s.fear = Math.min(100, s.fear + 20);
           emitNoise(sim, s.x, s.y, 70, 'scream');
