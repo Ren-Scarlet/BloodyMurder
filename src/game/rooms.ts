@@ -121,6 +121,8 @@ let GRID_ROWS = 12;
 const PAD = 1.8;
 const GAP = 0.72;
 const MIN_REGION_AREA = 4;
+/** 战略猎杀需要更长的观察、接近与绕行路线；所有猎场统一扩大有效空间。 */
+const HUNTING_GROUND_SCALE = 1.35;
 
 interface Region {
   left: number;
@@ -281,7 +283,13 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
   // 地图主题不仅改房间名称，也改变画布比例和门网密度。
   const template: LayoutTemplate = LAYOUT_TEMPLATES[ground];
   if (style !== template.style) throw new Error(`猎场 ${ground} 的布局风格配置不一致：${style} / ${template.style}`);
-  [GRID_COLS, GRID_ROWS] = template.dimensions;
+  const scaleRegion = (region: Region): Region => ({
+    left: region.left * HUNTING_GROUND_SCALE,
+    top: region.top * HUNTING_GROUND_SCALE,
+    width: region.width * HUNTING_GROUND_SCALE,
+    height: region.height * HUNTING_GROUND_SCALE,
+  });
+  [GRID_COLS, GRID_ROWS] = template.dimensions.map((value) => Math.ceil(value * HUNTING_GROUND_SCALE)) as [number, number];
 
   // 每张地图按自己的 roomOrder 选择活动房间；固定地标骨架由模板定义，不参与随机切分。
   const activeBlueprints = template.roomOrder
@@ -306,12 +314,13 @@ export function buildLayout(style: LayoutStyle = 'street', ground: LayoutGround 
   // 不再把整个画布铺满，也不会产生脱离建筑的孤立房间。
   // 每种猎场有独立的建筑轮廓：学校纵向教学楼、度假村主楼与侧翼、
   // 幼儿园分支建筑、医院紧凑病区、住宅街多翼平面。
-  const fixedRooms = template.fixedRooms ?? [];
+  const fixedRooms = (template.fixedRooms ?? []).map((fixed) => ({ ...fixed, region: scaleRegion(fixed.region) }));
+  const footprint = template.footprint.map(scaleRegion);
   const regions: Region[] = [
-    ...template.footprint.map((region) => ({ ...region })),
+    ...footprint,
     ...fixedRooms.map((fixed) => ({ ...fixed.region })),
   ];
-  let splitRegionCount = template.footprint.length;
+  let splitRegionCount = footprint.length;
 
   // 使用固定切分顺序；固定地标不参与 BSP，随机性留给 NPC、事件与局内资源。
   while (regions.length < ROOMS.length) {
