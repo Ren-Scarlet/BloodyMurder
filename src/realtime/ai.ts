@@ -433,7 +433,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
       s.fear = Math.min(100, s.fear + 22 * dt + 18);
       s.threatMemoryTimer = Math.max(s.threatMemoryTimer, 28);
       if (s.state !== 'hide') setState(s, 'flee');
-      s.sprintBurst = Math.max(s.sprintBurst, 1.1);
+      s.sprintBurst = Math.max(s.sprintBurst, 3.2);
       if (s.dialogueTimer <= 0.4) {
         s.dialogue = randomOf(['他手里的是……尸体？！', '快离开这里！', '救命！他杀了人！']);
         s.dialogueTimer = 2.2;
@@ -444,7 +444,7 @@ export function updateSurvivor(sim: Sim, grid: NavGrid, s: Survivor, dt: number)
       (s.state === 'patrol' || s.state === 'idle' || s.state === 'search' || s.state === 'investigate' || s.state === 'loot')
     ) {
       scream(sim, s, randomOf(['那个人不对劲！', '我得离开这里！', '别靠近我！']));
-      s.sprintBurst = 0.9;
+      s.sprintBurst = 3.2;
       s.threatMemoryTimer = Math.max(s.threatMemoryTimer, 8);
       setState(s, 'flee');
     }
@@ -956,7 +956,7 @@ export function damageSurvivor(sim: Sim, s: Survivor, amount: number) {
   if (s.health === 'dead' || s.health === 'downed') return;
   s.hp = Math.max(0, s.hp - amount);
   s.flashTimer = 0.35;
-  s.sprintBurst = 1.2;
+  s.sprintBurst = 3.2;
   if (s.hp <= 0) {
     downSurvivor(sim, s);
     return;
