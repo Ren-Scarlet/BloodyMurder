@@ -548,7 +548,7 @@ export class Renderer {
         label = '砸毁电闸'; icon = 'wall'; break;
       case 'door':
         x = it.door.x + it.door.w / 2; y = it.door.y + it.door.h / 2;
-        label = it.door.state === 'closed' ? '开门' : it.door.state === 'locked' ? '门锁已锁定' : '关门';
+        label = it.door.state === 'closed' ? '开门' : it.door.state === 'locked' ? (it.door.circuit ? '电子门锁' : '反锁木门') : '关门';
         icon = 'obstacle'; break;
       case 'locker':
         x = it.prop.x + it.prop.w / 2; y = it.prop.y + it.prop.h / 2;
