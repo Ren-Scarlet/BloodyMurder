@@ -6,7 +6,7 @@ import { isMuted, playSfx, toggleMute, unlockAudio } from '../ui/audio';
 import { killerConfigs, createSim } from './entities';
 import { cardImage, uiIcon } from '../game/assetMap';
 import { artSrc, preloadArt } from './art';
-import { buildWorld, type World } from './world';
+import { buildWorld, sightBlocked, type World } from './world';
 import { buildNav, type NavGrid } from './nav';
 import { Renderer } from './render';
 import { emptyInput, step, type InputState } from './sim';
@@ -646,11 +646,7 @@ function updateIntelHud(sim: Sim) {
   $('hud-task-name').textContent = sim.contract.label;
   $('hud-summary-task').textContent = sim.contract.label;
   $('hud-summary-progress').textContent = `${progress} / ${sim.contract.target}`;
-  $('hud-task-desc').textContent = sim.contract.kind === 'kill_count'
-    ? '击杀指定数量的幸存者，完成本局契约。'
-    : sim.contract.kind === 'marked_kill'
-      ? '找到并处理被标记的高价值目标。'
-      : '完成指定次数的处决。';
+  $('hud-task-desc').textContent = sim.contract.clue;
   $('hud-task-progress').textContent = `${progress} / ${sim.contract.target}`;
   $('hud-task-fill').style.width = `${Math.round(progress / Math.max(1, sim.contract.target) * 100)}%`;
   $('hud-task-clock').textContent = `${String(Math.floor(sim.time / 60)).padStart(2, '0')}:${String(Math.floor(sim.time % 60)).padStart(2, '0')}`;
@@ -661,15 +657,20 @@ function updateIntelHud(sim: Sim) {
     selectedSurvivorId = sim.survivors.find((s) => s.health !== 'dead')?.id ?? sim.survivors[0]?.id ?? null;
   }
 
+  const isKnown = (survivor: Sim['survivors'][number]) => {
+    const distance = Math.hypot(survivor.x - sim.player.x, survivor.y - sim.player.y);
+    return !survivor.hidden && distance <= 390 && !sightBlocked(sim.world, sim.player.x, sim.player.y, survivor.x, survivor.y);
+  };
   const list = $('hud-alive');
   list.innerHTML = sim.survivors.map((s) => {
     const selected = s.id === selectedSurvivorId;
-    const stateClass = s.health === 'dead' ? 'is-dead' : s.health === 'downed' ? 'is-down' : s.health === 'injured' ? 'is-hurt' : '';
-    const tags = [s.marked ? '指定目标' : '', s.highValue ? '高价值' : '', s.bloodSacrifice ? '祭品' : ''].filter(Boolean).join(' · ');
+    const known = isKnown(s);
+    const stateClass = known ? (s.health === 'dead' ? 'is-dead' : s.health === 'downed' ? 'is-down' : s.health === 'injured' ? 'is-hurt' : '') : '';
+    const tags = [s.marked ? '指定目标' : ''].filter(Boolean).join(' · ');
     return `<button type="button" class="rt-survivor-row ${stateClass} ${selected ? 'is-selected' : ''}" data-sid="${escapeRt(s.id)}" aria-pressed="${selected}">
       <img src="${escapeRt(s.portrait)}" alt="" onerror="this.style.display='none'">
-      <span class="rt-survivor-copy"><b>${escapeRt(s.name)}</b><small>${survivorHealthLabel(s.health)} · ${survivorStateLabel(s.state)}</small>${tags ? `<em>${escapeRt(tags)}</em>` : ''}</span>
-      <i class="rt-survivor-health">${s.health === 'dead' ? '✕' : s.health === 'downed' ? '倒地' : s.health === 'injured' ? '受伤' : '存活'}</i>
+      <span class="rt-survivor-copy"><b>${escapeRt(s.name)}</b><small>${known ? survivorHealthLabel(s.health) + ' · ' + survivorStateLabel(s.state) : (s.marked ? '目标行踪未确认' : '位置未知')}</small>${tags ? `<em>${escapeRt(tags)}</em>` : ''}</span>
+      <i class="rt-survivor-health">${known ? (s.health === 'dead' ? '✕' : s.health === 'downed' ? '倒地' : s.health === 'injured' ? '受伤' : '存活') : '未知'}</i>
     </button>`;
   }).join('');
 
@@ -679,6 +680,7 @@ function updateIntelHud(sim: Sim) {
     detail.innerHTML = '<header><b>幸存者信息</b><span>暂无目标</span></header><div class="rt-detail-empty">当前没有可查看的幸存者</div>';
     return;
   }
+  const selectedKnown = isKnown(selected);
   const flags = [
     selected.marked ? '契约指定目标' : '',
     selected.highValue ? '高价值目标' : '',
@@ -688,16 +690,16 @@ function updateIntelHud(sim: Sim) {
     selected.hidden ? '藏匿中' : '',
   ].filter(Boolean);
   detail.innerHTML = `
-    <header><b>幸存者信息</b><span>${escapeRt(selected.room.name)}</span></header>
+    <header><b>幸存者信息</b><span>${selectedKnown ? escapeRt(selected.room.name) : '位置未知'}</span></header>
     <div class="rt-detail-person">
       <img src="${escapeRt(selected.portrait)}" alt="">
-      <div><strong>${escapeRt(selected.name)}</strong><small>${survivorHealthLabel(selected.health)} · ${survivorStateLabel(selected.state)}</small></div>
+      <div><strong>${escapeRt(selected.name)}</strong><small>${selectedKnown ? survivorHealthLabel(selected.health) + ' · ' + survivorStateLabel(selected.state) : '尚未目击，无法确认状态'}</small></div>
     </div>
-    <div class="rt-detail-vitals"><span>生命 <b>${Math.max(0, Math.round(selected.hp))}</b></span><span>警戒 <b>${Math.round(selected.alert)}%</b></span><span>恐惧 <b>${Math.round(selected.fear)}%</b></span></div>
+    ${selectedKnown ? `<div class="rt-detail-vitals"><span>生命 <b>${Math.max(0, Math.round(selected.hp))}</b></span><span>警戒 <b>${Math.round(selected.alert)}%</b></span><span>恐惧 <b>${Math.round(selected.fear)}%</b></span></div>
     <div class="rt-detail-bars">
       <div><span>警戒值</span><i><b style="width:${Math.max(0, Math.min(100, selected.alert))}%"></b></i></div>
       <div><span>恐惧值</span><i><b class="fear" style="width:${Math.max(0, Math.min(100, selected.fear))}%"></b></i></div>
-    </div>
+    </div>` : '<div class="rt-detail-empty">目标位置尚未确认。观察日常路线、调查线索，或利用杀手专属能力寻找目标。</div>'}
     <div class="rt-detail-flags">${flags.length ? flags.map((flag) => `<span>${escapeRt(flag)}</span>`).join('') : '<span>暂无特殊状态</span>'}</div>
   `;
 }
