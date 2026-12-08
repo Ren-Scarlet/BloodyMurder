@@ -653,7 +653,11 @@ function updateIntelHud(sim: Sim) {
   $('hud-task-kills').textContent = `击杀 ${sim.kills} · 处决 ${sim.executions}`;
   $('hud-task-alarm').textContent = `${Math.round(sim.alarm)} / 100`;
 
-  if (!sim.survivors.some((s) => s.id === selectedSurvivorId)) {
+  const rosterOpen = !$('hud-roster-panel').hidden;
+  const dossierOpen = !$('hud-dossier-panel').hidden;
+  if (!rosterOpen && !dossierOpen) return;
+
+  if (dossierOpen && !sim.survivors.some((s) => s.id === selectedSurvivorId)) {
     selectedSurvivorId = sim.survivors.find((s) => s.health !== 'dead')?.id ?? sim.survivors[0]?.id ?? null;
   }
 
@@ -661,18 +665,21 @@ function updateIntelHud(sim: Sim) {
     const distance = Math.hypot(survivor.x - sim.player.x, survivor.y - sim.player.y);
     return !survivor.hidden && distance <= 390 && !sightBlocked(sim.world, sim.player.x, sim.player.y, survivor.x, survivor.y);
   };
-  const list = $('hud-alive');
-  list.innerHTML = sim.survivors.map((s) => {
-    const selected = s.id === selectedSurvivorId;
-    const known = isKnown(s);
-    const stateClass = known ? (s.health === 'dead' ? 'is-dead' : s.health === 'downed' ? 'is-down' : s.health === 'injured' ? 'is-hurt' : '') : '';
-    const tags = [s.marked ? '指定目标' : ''].filter(Boolean).join(' · ');
-    return `<button type="button" class="rt-survivor-row ${stateClass} ${selected ? 'is-selected' : ''}" data-sid="${escapeRt(s.id)}" aria-pressed="${selected}">
-      <img src="${escapeRt(s.portrait)}" alt="" onerror="this.style.display='none'">
-      <span class="rt-survivor-copy"><b>${escapeRt(s.name)}</b><small>${known ? survivorHealthLabel(s.health) + ' · ' + survivorStateLabel(s.state) : (s.marked ? '目标行踪未确认' : '位置未知')}</small>${tags ? `<em>${escapeRt(tags)}</em>` : ''}</span>
-      <i class="rt-survivor-health">${known ? (s.health === 'dead' ? '✕' : s.health === 'downed' ? '倒地' : s.health === 'injured' ? '受伤' : '存活') : '未知'}</i>
-    </button>`;
-  }).join('');
+  if (rosterOpen) {
+    const list = $('hud-alive');
+    list.innerHTML = sim.survivors.map((s) => {
+      const selected = s.id === selectedSurvivorId;
+      const known = isKnown(s);
+      const stateClass = known ? (s.health === 'dead' ? 'is-dead' : s.health === 'downed' ? 'is-down' : s.health === 'injured' ? 'is-hurt' : '') : '';
+      const tags = [s.marked ? '指定目标' : ''].filter(Boolean).join(' · ');
+      return `<button type="button" class="rt-survivor-row ${stateClass} ${selected ? 'is-selected' : ''}" data-sid="${escapeRt(s.id)}" aria-pressed="${selected}">
+        <img src="${escapeRt(s.portrait)}" alt="" onerror="this.style.display='none'">
+        <span class="rt-survivor-copy"><b>${escapeRt(s.name)}</b><small>${known ? survivorHealthLabel(s.health) + ' · ' + survivorStateLabel(s.state) : (s.marked ? '目标行踪未确认' : '位置未知')}</small>${tags ? `<em>${escapeRt(tags)}</em>` : ''}</span>
+        <i class="rt-survivor-health">${known ? (s.health === 'dead' ? '✕' : s.health === 'downed' ? '倒地' : s.health === 'injured' ? '受伤' : '存活') : '未知'}</i>
+      </button>`;
+    }).join('');
+  }
+  if (!dossierOpen) return;
 
   const selected = sim.survivors.find((s) => s.id === selectedSurvivorId);
   const detail = $('hud-survivor-detail');
@@ -778,12 +785,14 @@ function updateHud(sim: Sim) {
     hint.hidden = true;
   }
 
-  const feed = $('hud-feed');
-  feed.innerHTML = sim.feed.length
-    ? sim.feed
-        .map((line) => `<div class="rt-feed-line ${line.kind}" style="opacity:${Math.min(1, line.life / 2.5)}">${line.text}</div>`)
-        .join('')
-    : '<div class="rt-feed-line">猎场暂时平静，尚未发现新的异常。</div><div class="rt-feed-line">现场动态会在幸存者行动、发现目标、报警、破坏设施和追逐时更新。</div>';
+  if (!$('hud-event-panel').hidden) {
+    const feed = $('hud-feed');
+    feed.innerHTML = sim.feed.length
+      ? sim.feed
+          .map((line) => `<div class="rt-feed-line ${line.kind}" style="opacity:${Math.min(1, line.life / 2.5)}">${line.text}</div>`)
+          .join('')
+      : '<div class="rt-feed-line">猎场暂时平静，尚未发现新的异常。</div><div class="rt-feed-line">现场动态会在幸存者行动、发现目标、报警、破坏设施和追逐时更新。</div>';
+  }
 
   const toast = $('hud-toast');
   if (sim.toastTimer > 0) {
@@ -852,6 +861,8 @@ function toggleGlobalView() {
   }
 }
 
+let hudRefreshTimer = 0;
+
 function frame(now: number) {
   const dt = Math.min((now - state.lastTime) / 1000, 0.05);
   state.lastTime = now;
@@ -871,7 +882,15 @@ function frame(now: number) {
     }
     state.renderer.follow(state.sim, dt);
     state.renderer.draw(state.sim);
-    updateHud(state.sim);
+
+    // HUD 不需要跟随 60 FPS 重建 DOM；界面每秒刷新 5 次即可，
+    // 角色移动与 Canvas 场景仍保持原来的逐帧更新。
+    hudRefreshTimer += dt;
+    if (hudRefreshTimer >= 0.2) {
+      hudRefreshTimer %= 0.2;
+      updateHud(state.sim);
+    }
+
     if (state.sim.status !== 'playing' && state.sim.resultShown > 0.6) {
       endGame(state.sim.status === 'won');
     }
