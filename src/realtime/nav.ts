@@ -8,7 +8,9 @@ import { blockedAt, type World, type WorldRoom } from './world';
  * 保证画出来的路线真的能走（不会贴着门框蹭）。
  */
 
-const CELL = 10;
+// 与注释中的 20px 粗网格保持一致。地图扩大后仍维持接近原来的节点总量，
+// 避免每次重建寻路网格和 A* 搜索都额外承担 4 倍节点。
+const CELL = 20;
 const BASE_RADIUS = 14;
 
 export interface NavGrid {
