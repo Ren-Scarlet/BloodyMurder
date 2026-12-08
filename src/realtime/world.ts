@@ -660,16 +660,18 @@ export function buildWorld(): World {
     const names = FURNITURE[room.id] ?? ['杂物'];
     // 每间屋子只摆 2 件家具时，房间大得像个空仓库。
     // 密度提上来之后才有「住过人的屋子」的样子，同时也多了可绕的障碍。
-    const areaUnits = (room.w * room.h) / (UNIT * UNIT);
-    // 小房间不再硬塞 3 件家具；面积越小，家具数量越少。
+    const baseRoomWidth = room.w / HUNTING_GROUND_SCALE;
+    const baseRoomHeight = room.h / HUNTING_GROUND_SCALE;
+    const areaUnits = (baseRoomWidth * baseRoomHeight) / (UNIT * UNIT);
+    // 地图扩大不代表家具也按比例膨胀；按原始房间面积决定数量与实体尺寸，避免堵死门路。
     const count = room.id === 'balcony' || room.id === 'workshop' ? 0 : areaUnits <= 4 ? 1 : areaUnits <= 6 ? 2 : areaUnits <= 10 ? 3 : 4;
     for (let i = 0; i < count; i += 1) {
       const h1 = worldRandom();
       const h2 = worldRandom();
       const name = names[i % names.length];
       const wide = 0.5 + h1 * 0.35;
-      const w = clamp(room.w * (0.13 + h2 * 0.1), 26, room.w * 0.34);
-      const h = clamp(room.h * (0.13 + h1 * 0.1) * wide, 22, room.h * 0.34);
+      const w = clamp(baseRoomWidth * (0.13 + h2 * 0.1), 26, baseRoomWidth * 0.34);
+      const h = clamp(baseRoomHeight * (0.13 + h1 * 0.1) * wide, 22, baseRoomHeight * 0.34);
       // 家具靠四角摆，中间留出走道。
       // 之前是全房间均匀随机，结果每间屋子都像刚搬完家——家具浮在空地上，不像住过人的地方，
       // 而且四散的大件会把追逐路线切碎。靠角之后，屋子有「墙边一圈、中间空场」的真实格局。
