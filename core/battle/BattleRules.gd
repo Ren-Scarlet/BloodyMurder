@@ -23,8 +23,8 @@ var charge_blocks_move: bool = true   # true=集气后本回合主动走位为 0
 var charges_per_turn: int = 1
 
 # 主动走位（不通过卡牌的点地板移动）。
-# moves_per_turn = 0 时整个走位功能关闭，只剩卡牌里的 move 效果。
-# 移动力本身读角色数据的 move 字段（缺省 3 格），全局规则只限制次数。
+# moves_per_turn = 0 时关闭主动走位；大于 0 时作为总开关，不再限制走位次数。
+# 角色 move 字段是每回合移动点池；每次移动按曼哈顿距离扣除，可拆分多次使用。
 var moves_per_turn: int = 1
 var fill_deck_size: int = 30          # 没有自带卡组时，循环填充到多少张
 var max_rounds: int = 200             # 防死循环
