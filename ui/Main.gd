@@ -239,9 +239,6 @@ func _build_board() -> void:
 	add_child(_board_view)
 	_board_view.build(self)
 
-func _make_cell(r: int, c: int) -> Control:
-	return _board_view.make_cell(self, r, c)
-
 func _setup_tokens() -> void:
 	if _board_view != null:
 		_board_view.setup_tokens(self)
@@ -385,9 +382,6 @@ func _build_hand() -> void:
 
 func _refresh_hand() -> void:
 	_hud.refresh_hand(self)
-
-func _hand_card(card_id: String, card: Dictionary) -> Control:
-	return _hud.hand_card(self, card_id, card)
 
 func _build_end_button() -> void:
 	_hud.build_end_button(self)
@@ -771,14 +765,6 @@ func _idle_phase_text() -> String:
 	if RuleEngine.move_range_of(_current_owner()) > 0:
 		return "当前行动：%s　·　点自己的棋子可走位" % owner
 	return "当前行动：%s" % owner
-
-func _enter_target_pick(card_id: String) -> void:
-	_interaction.enter_target_pick(self, card_id)
-	_update_action_buttons()
-
-func _enter_move_pick() -> void:
-	_interaction.enter_move_pick(self)
-	_update_action_buttons()
 
 func _clear_pick() -> void:
 	_interaction.clear_pick(self)
