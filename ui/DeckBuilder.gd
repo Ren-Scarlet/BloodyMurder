@@ -299,8 +299,6 @@ func _toast(msg: String) -> void:
 	_toast_lbl.text = msg
 
 func _load_seat_deck() -> void:
-	var seat: Dictionary = Session.seats[_cur_seat] as Dictionary
-	var cid := str(seat.get("character_id", ""))
 	_deck.clear()
 	for card_id in Session.get_deck(cid):
 		_deck[str(card_id)] = int(_deck.get(str(card_id), 0)) + 1
