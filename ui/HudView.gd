@@ -32,6 +32,8 @@ func build_hand(main) -> void:
 	main._hand_root = Control.new()
 	main._hand_root.position = Vector2(0, 0)
 	main._hand_root.size = Vector2(1280, 720)
+	# 这是覆盖全屏的手牌绘制层，只允许实际手牌按钮接收输入，空白区域必须穿透到棋盘。
+	main._hand_root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	main.add_child(main._hand_root)
 	refresh_hand(main)
 
