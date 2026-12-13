@@ -2,6 +2,7 @@ extends RefCounted
 class_name BattleKernel
 
 const BattleFlowController = preload("res://core/battle/BattleFlow.gd")
+const BattleActionController = preload("res://core/battle/BattleAction.gd")
 #
 # 战斗内核：动作流水线 + 事件派发 + 胜负判定。
 #
@@ -16,6 +17,7 @@ var rules: BattleRules = BattleRules.new()
 var state: BattleState = null
 var prompt_handler: Callable = Callable()
 var _flow = null
+var _action = null
 
 var _scripts: Dictionary = {}     # unit_id -> CharacterScript
 var _card_stack: Array = []
@@ -30,6 +32,8 @@ func setup(p_content, p_rules: BattleRules = null) -> void:
 	rules = p_rules if p_rules != null else BattleRules.new()
 	_flow = BattleFlowController.new()
 	_flow.setup(self)
+	_action = BattleActionController.new()
+	_action.setup(self)
 
 # ---------------------------------------------------------------- 开局
 
@@ -1414,15 +1418,7 @@ func warnings() -> Array:
 	return _warnings.duplicate()
 
 func _can_act(pid: String) -> bool:
-	if state == null or not is_running():
-		return false
-	if state.phase != "ACTION":
-		return false
-	if not state.is_alive(pid):
-		return false
-	if rules.strict_turn and pid != state.current_player_id():
-		return false
-	return true
+	return _action.can_act(pid) if _action != null else false
 
 # ---------------------------------------------------------------- 提示 / 外部动作
 
@@ -1437,26 +1433,7 @@ func ask(prompt: Dictionary, callback: Callable) -> void:
 		callback.call({"accepted": false})
 
 func submit(action: Dictionary) -> bool:
-	if state == null:
-		return false
-	match str(action.get("type", "")):
-		"PLAY_CARD":
-			return play_card(str(action.get("player", "")), str(action.get("card", "")), str(action.get("target", "")))
-		"END_TURN":
-			return end_turn(str(action.get("player", "")))
-		"CHARGE":
-			return charge(str(action.get("player", "")))
-		"MULLIGAN":
-			return mulligan(str(action.get("player", "")), action.get("indices", [])) > 0
-		"DRAW":
-			state.draw(str(action.get("player", "")), int(action.get("count", 1)))
-			changed.emit()
-			return true
-		"CONCEDE":
-			_finish(-1)
-			return true
-		_:
-			return false
+	return _action.submit(action) if _action != null else false
 
 # ---------------------------------------------------------------- 存档 / 读档
 
