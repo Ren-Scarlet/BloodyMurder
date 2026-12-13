@@ -22,6 +22,17 @@ export default function App() {
   const [snapshot, setSnapshot] = useState<RoomSnapshot | null>(null);
   const [gameState, setGameState] = useState<GameState | null>(null);
   const [message, setMessage] = useState("");
+  const [previewMode, setPreviewMode] = useState(false);
+
+  function openPreview() {
+    const demo: GameState = { roomCode: "DEMO1", status: "playing", roundNumber: 1, turnOrder: ["demo-0","demo-1","demo-2","demo-3"], activePlayerId: "demo-0", players: [
+      { id:"demo-0", displayName:"樱之诗", seat:0, position:{x:3,y:4}, level:1, experience:2, energy:4, movement:5, handCount:6, isConnected:true },
+      { id:"demo-1", displayName:"月下清风", seat:1, position:{x:4,y:12}, level:2, experience:3, energy:5, movement:5, handCount:7, isConnected:true },
+      { id:"demo-2", displayName:"赤焰之翼", seat:2, position:{x:11,y:4}, level:1, experience:1, energy:4, movement:5, handCount:6, isConnected:true },
+      { id:"demo-3", displayName:"星河", seat:3, position:{x:10,y:12}, level:3, experience:0, energy:8, movement:5, handCount:8, isConnected:true },
+    ]};
+    setPreviewMode(true); setGameState(demo); setSnapshot({state:demo,isHost:true,myPlayerId:"demo-0"}); setMessage("界面预览模式：示例数据不会保存，也不是真实联机。");
+  }
 
   useEffect(() => {
     const onConnect = () => setConnected(true);
@@ -79,7 +90,7 @@ export default function App() {
       <button className="gold-button" disabled={!connected || !displayName.trim()} onClick={createRoom}>创建房间</button>
       <div className="entry-separator"><span>或者加入战局</span></div>
       <input value={roomCodeInput} maxLength={5} onChange={e => setRoomCodeInput(e.target.value.toUpperCase())} placeholder="输入五位房间码" />
-      <button className="dark-button" disabled={!connected || !displayName.trim() || roomCodeInput.trim().length !== 5} onClick={joinRoom}>加入房间</button>
+      <button className="dark-button" disabled={!connected || !displayName.trim() || roomCodeInput.trim().length !== 5} onClick={joinRoom}>加入房间</button>\n      <button className="preview-button" onClick={openPreview}>先看看完整战场界面</button>
       <div className="entry-message" role="status">{message}</div>
     </section>
     <div className="entry-foot">TACTICAL CARD BATTLE · 2 VS 2</div>
