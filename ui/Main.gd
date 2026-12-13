@@ -23,8 +23,8 @@ const C_SUB := Color(0.62, 0.68, 0.76)
 # 地图场地：竖 15 格、横 17 格
 const MAP_COLS: int = 17
 const MAP_ROWS: int = 15
-const CELL_W: float = 24.0
-const CELL_H: float = 24.0
+const CELL_W: float = 28.0
+const CELL_H: float = 26.0
 
 # ---------------- 资源路径 ----------------
 const P_BG := "res://assets/bg.png"
