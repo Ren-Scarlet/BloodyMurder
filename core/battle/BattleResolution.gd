@@ -479,6 +479,7 @@ func _unit(i: int) -> void:
 		return
 
 	var pos_before := int(state.players.get(tid, {}).get("position", -1))
+	var damage_seq_before := int(state.seq)
 	state.log({"type": "STRIKE", "player": actor_id, "target": tid})
 	# 结算单元开始：留一个通用钩子点（先制/无视毅力这类「改结算方式」的词条挂这里）
 	var uctx := _fork_ctx(actor_id)
@@ -503,33 +504,47 @@ func _unit(i: int) -> void:
 		kernel.check_death(tid, actor_id, _death_opts())
 		if state.is_alive(actor_id):
 			kernel.check_death(actor_id, tid)
-	_track_triggers(tid, pos_before)
+	_track_triggers(tid, pos_before, _was_damaged_since(tid, damage_seq_before))
 	_do_after(it)
 	_unit(i + 1)
 
 
 # 记录「本次结算产生了什么事实」，供追打判断（受击状态 / 位移 / 命中）
-func _track_triggers(tid: String, pos_before: int) -> void:
+func _was_damaged_since(tid: String, seq_before: int) -> bool:
+	for entry in state.action_log:
+		if not (entry is Dictionary):
+			continue
+		var e: Dictionary = entry
+		if int(e.get("seq", 0)) <= seq_before:
+			continue
+		if str(e.get("type", "")) == "DAMAGE" and str(e.get("target", "")) == tid:
+			if int(e.get("amount", 0)) > 0 or int(e.get("absorbed", 0)) > 0:
+				return true
+	return false
+
+
+# 只记录本次结算真正产生的追打条件，不能因为目标被列入队列就自动触发。
+func _track_triggers(tid: String, pos_before: int, was_hit: bool) -> void:
 	if tid == "" or not state.players.has(tid):
 		return
 	var u: Dictionary = state.players[tid]
-	if int(u.get("position", -1)) != pos_before:
+	var moved := int(u.get("position", -1)) != pos_before
+	if moved:
 		if not _triggers.has("位移"):
 			_triggers.append("位移")
-		if not _triggers.has(tid):
-			_triggers.append(tid)
-	if int(u.get("hp", 0)) < int(u.get("max_hp", 0)) and int(u.get("hp", 0)) <= 0:
-		pass
-	for sid in (u.get("statuses", {}) as Dictionary).keys():
-		var def: Dictionary = content.get_status(str(sid))
-		if bool(def.get("hit_state", false)):
-			if not _triggers.has(str(sid)):
-				_triggers.append(str(sid))
-			if not _triggers.has(str(def.get("name", sid))):
-				_triggers.append(str(def.get("name", sid)))
-			if not _triggers.has("受击状态"):
-				_triggers.append("受击状态")
-	if not _triggers.has(tid):
+	if was_hit:
+		if not _triggers.has("命中"):
+			_triggers.append("命中")
+		for sid in (u.get("statuses", {}) as Dictionary).keys():
+			var def: Dictionary = content.get_status(str(sid))
+			if bool(def.get("hit_state", false)):
+				if not _triggers.has(str(sid)):
+					_triggers.append(str(sid))
+				if not _triggers.has(str(def.get("name", sid))):
+					_triggers.append(str(def.get("name", sid)))
+				if not _triggers.has("受击状态"):
+					_triggers.append("受击状态")
+	if (moved or was_hit) and not _triggers.has(tid):
 		_triggers.append(tid)
 
 
@@ -561,6 +576,9 @@ func _apply_intercept(tid: String) -> void:
 	if tid == "" or not state.players.has(tid):
 		return
 	if not bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "intercept", false)):
+		return
+	# 霸体目标忽视拦截；霸体攻击卡本身也不会被拦截效果锁住。
+	if kernel.status_flag(tid, "ignore_intercept") or bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "ignore_intercept", false)):
 		return
 	# 无法干预：不被拦截影响
 	if bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "no_interfere", false)):
