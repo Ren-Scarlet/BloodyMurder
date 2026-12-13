@@ -21,7 +21,7 @@ func build(main) -> void:
 	frame.add_theme_stylebox_override("panel", main._sb(Color(0.06, 0.08, 0.11, 0.88), main.C_GOLD_DIM, 2, 6))
 	add_child(frame)
 
-	var board_img := main._img(main.P_BOARD, "棋盘底图\nassets/board.png", gx - 6, gy - 6, board_w + 12, board_h + 12, Color(0.13, 0.16, 0.20))
+	var board_img: Control = main._img(main.P_BOARD, "棋盘底图\nassets/board.png", gx - 6, gy - 6, board_w + 12, board_h + 12, Color(0.13, 0.16, 0.20))
 	add_child(board_img)
 
 	grid = GridContainer.new()
@@ -34,7 +34,7 @@ func build(main) -> void:
 		for c in range(main.MAP_COLS):
 			grid.add_child(make_cell(main, r, c))
 
-	var rune := main._img(main.P_RUNE, "中央法阵\nassets/rune.png",
+	var rune: Control = main._img(main.P_RUNE, "中央法阵\nassets/rune.png",
 		640 - 90, gy + board_h / 2.0 - 72, 180, 144, Color(0, 0, 0, 0))
 	rune.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(rune)
@@ -46,7 +46,7 @@ func make_cell(main, r: int, c: int) -> Control:
 	var shade := Color(0.16, 0.19, 0.23, 0.55)
 	if (r + c) % 2 == 0:
 		shade = Color(0.22, 0.25, 0.29, 0.55)
-	var base := main._sb(shade, Color(0.30, 0.34, 0.40, 0.7), 1, 0)
+	var base: StyleBoxFlat = main._sb(shade, Color(0.30, 0.34, 0.40, 0.7), 1, 0)
 	cell.add_theme_stylebox_override("panel", base)
 	cell.mouse_filter = Control.MOUSE_FILTER_STOP
 	var idx := r * main.MAP_COLS + c
