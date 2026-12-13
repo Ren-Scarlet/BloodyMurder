@@ -1,39 +1,62 @@
 @echo off
-chcp 65001 >nul
-title 卡牌同步
+setlocal
+title BloodyMurder Content Tests
 cd /d "%~dp0..\.."
 
 where python >nul 2>nul
 if errorlevel 1 (
-  echo 没找到 python，请先安装 Python 并勾选 Add Python to PATH
-  pause
-  exit /b 1
+  echo ERROR: Python was not found in PATH.
+  goto :failed
 )
 
-echo [1/3] 表格 -^> 卡牌数据
+echo [1/6] Building card data...
 python tools\cards\cards_tool.py build
-if errorlevel 1 (
-  echo.
-  echo 表格有问题，已停止。上面的行号就是出错的位置。
-  pause
-  exit /b 1
-)
+if errorlevel 1 goto :failed
 
 echo.
-echo [2/3] 检查内容
-set GODOT=G:\游戏制作\Godot_v4.7.2-stable_win64.exe
+echo [2/6] Validating content references...
+python tools\content_pipeline.py validate
+if errorlevel 1 goto :failed
+
+echo.
+echo [3/6] Testing content pipeline...
+python tests\test_content_pipeline.py
+if errorlevel 1 goto :failed
+
+echo.
+echo [4/6] Testing natural-language card parser...
+python tools\cards\test_nl.py
+if errorlevel 1 goto :failed
+
+set "GODOT=G:\游戏制作\Godot_v4.7.2-stable_win64.exe"
 if not exist "%GODOT%" (
-  echo 没找到 Godot：%GODOT%
-  echo 数据已经写好，可以跳过检查。
+  echo WARNING: Godot executable was not found:
+  echo %GODOT%
+  echo Python checks passed. Godot smoke tests were skipped.
   pause
   exit /b 0
 )
+
+echo.
+echo [5/6] Running Godot smoke tests...
 "%GODOT%" --headless --path "%~dp0..\.." -s res://tools/validate_content.gd
-
-echo.
-echo [3/3] 冒烟测试
+if errorlevel 1 goto :failed
 "%GODOT%" --headless --path "%~dp0..\.." -s res://tests/BattleSmoke.gd
+if errorlevel 1 goto :failed
+"%GODOT%" --headless --path "%~dp0..\.." -s res://tests/KeywordSmoke.gd
+if errorlevel 1 goto :failed
+"%GODOT%" --headless --path "%~dp0..\.." -s res://tests/ResolutionSmoke.gd
+if errorlevel 1 goto :failed
+"%GODOT%" --headless --path "%~dp0..\.." -s res://tests/UiPickSmoke.gd
+if errorlevel 1 goto :failed
 
 echo.
-echo 完成。有失败项就把上面的内容发给我。
+echo [6/6] ALL CHECKS PASSED.
 pause
+exit /b 0
+
+:failed
+echo.
+echo CHECK FAILED. Read the error messages above.
+pause
+exit /b 1
