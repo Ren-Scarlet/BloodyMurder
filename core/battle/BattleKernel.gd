@@ -1370,6 +1370,30 @@ func _ask_follow_up_at(order: Array, index: int, triggers: Array, actor_id: Stri
 	)
 
 
+func _follow_up_candidate(uid: String, triggers: Array) -> String:
+	if not state.players.has(uid):
+		return ""
+	var u: Dictionary = state.players[uid]
+	for cid in (u.get("hand", []) as Array):
+		var c: Dictionary = content.get_card(str(cid))
+		if c.is_empty():
+			continue
+		var need: Array = c.get("follow_up", [])
+		if need.is_empty():
+			continue
+		for t in need:
+			if triggers.has(str(t)):
+				return str(cid)
+	return ""
+
+
+func _follow_up_target(uid: String, triggers: Array) -> String:
+	for t in triggers:
+		if state.players.has(str(t)) and str(t) != uid and state.is_alive(str(t)):
+			return str(t)
+	return ""
+
+
 func end_follow_up() -> void:
 	_follow_up_depth = 0
 
