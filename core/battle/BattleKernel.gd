@@ -166,6 +166,7 @@ func begin_turn(uid: String, do_draw: bool = true) -> void:
 	if regen > 0:
 		BattleOps.grant_energy(self, uid, regen)
 	u["limits"]["turn"] = {}
+	u["move_remaining"] = maxi(0, int(u.get("move_points", 3)))
 	if do_draw and rules.draw_per_turn > 0:
 		state.draw(uid, rules.draw_per_turn)
 	state.log({"type": "TURN_START", "player": uid})
@@ -261,17 +262,12 @@ func move_range_of(pid: String) -> int:
 	if state == null or not state.is_alive(pid) or rules.moves_per_turn <= 0:
 		return 0
 	var u: Dictionary = state.players.get(pid, {})
-	if u.is_empty():
+	if u.is_empty() or bool(control_of(pid).get("no_move", false)):
 		return 0
-	if bool(control_of(pid).get("no_move", false)):
-		return 0
-	# 集气占用了本回合的机动：只有主动走位被禁，卡牌的位移仍然生效
+	# 集气占用了本回合的机动：只有主动走位被禁，卡牌里的位移仍然生效。
 	if rules.charge_blocks_move and int((u.get("limits", {}).get("turn", {}) as Dictionary).get("charged", 0)) > 0:
 		return 0
-	var used := int((u.get("limits", {}).get("turn", {}) as Dictionary).get("move", 0))
-	if used >= rules.moves_per_turn:
-		return 0
-	return maxi(0, int(u.get("move_points", 3)))
+	return maxi(0, int(u.get("move_remaining", u.get("move_points", 3))))
 
 func can_move_to(pid: String, to_pos: int) -> bool:
 	var reach := move_range_of(pid)
@@ -292,12 +288,15 @@ func move_unit(pid: String, to_pos: int) -> bool:
 	if not can_move_to(pid, to_pos):
 		state.log({"type": "MOVE_REJECTED", "player": pid, "to": to_pos})
 		return false
-	if not _consume_limit(pid, "move", {"per_turn": maxi(1, rules.moves_per_turn)}):
-		return false
 	var u: Dictionary = state.players[pid]
 	var from_pos := int(u.get("position", -1))
+	var cost := state.distance(from_pos, to_pos)
+	var remaining := int(u.get("move_remaining", u.get("move_points", 3)))
+	if cost <= 0 or cost > remaining:
+		return false
+	u["move_remaining"] = remaining - cost
 	u["position"] = to_pos
-	state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos})
+	state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos, "cost": cost, "remaining": int(u["move_remaining"])})
 	emit_event("unit_moved", {
 		"source_id": pid, "owner_id": pid, "target_id": pid,
 		"from": from_pos, "to": to_pos
