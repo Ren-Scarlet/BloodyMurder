@@ -49,7 +49,7 @@ func make_cell(main, r: int, c: int) -> Control:
 	var base: StyleBoxFlat = main._sb(shade, Color(0.30, 0.34, 0.40, 0.7), 1, 0)
 	cell.add_theme_stylebox_override("panel", base)
 	cell.mouse_filter = Control.MOUSE_FILTER_STOP
-	var idx := r * main.MAP_COLS + c
+	var idx: int = r * main.MAP_COLS + c
 	cell_base[idx] = base
 	cell.gui_input.connect(main._on_cell_gui_input.bind(idx))
 	return cell
