@@ -240,6 +240,9 @@ def validate_project() -> list[str]:
     global_cards = read_json(DATA_DIR / "cards.json", {})
     global_traits = read_json(DATA_DIR / "traits.json", {})
     chars_index = read_json(DATA_DIR / "characters_index.json", [])
+    seen_card_ids = set(global_cards)
+    seen_trait_ids = set(global_traits)
+    seen_character_ids: set[str] = set()
     for cid, card in global_cards.items():
         validate_card(str(cid), card, keywords, statuses, errors, "全局")
     for tid, trait in global_traits.items():
@@ -255,11 +258,20 @@ def validate_project() -> list[str]:
         if not safe_id(cid):
             errors.append(f"{folder.name}/character.json 的 id 无效")
             continue
+        if cid in seen_character_ids:
+            errors.append(f"角色目录存在重复角色 id：{cid}")
+        seen_character_ids.add(cid)
         cards = read_json(folder / "cards.json", {})
         traits = read_json(folder / "traits.json", {})
         for card_id, card in cards.items():
+            if str(card_id) in seen_card_ids:
+                errors.append(f"卡牌编号重复（跨全局 / 角色目录）：{card_id}")
+            seen_card_ids.add(str(card_id))
             validate_card(str(card_id), card, keywords, statuses, errors, folder.name)
         for trait_id, trait in traits.items():
+            if str(trait_id) in seen_trait_ids:
+                errors.append(f"特质编号重复（跨全局 / 角色目录）：{trait_id}")
+            seen_trait_ids.add(str(trait_id))
             validate_trait(str(trait_id), trait, statuses, errors, folder.name)
         available_traits = set(global_traits) | set(traits)
         for tid in ch.get("traits", ch.get("passives", [])):
@@ -302,16 +314,25 @@ def import_package(path: Path, overwrite: bool = False) -> None:
     targets: dict[Path, Any] = {}
     current_cards = read_json(DATA_DIR / "cards.json", {})
     current_traits = read_json(DATA_DIR / "traits.json", {})
+    existing_card_ids = set(current_cards)
+    existing_trait_ids = set(current_traits)
+    for existing_dir in CHAR_DIR.iterdir():
+        if not existing_dir.is_dir() or existing_dir.name.startswith("."):
+            continue
+        existing_card_ids.update(read_json(existing_dir / "cards.json", {}).keys())
+        existing_trait_ids.update(read_json(existing_dir / "traits.json", {}).keys())
     for cid, card in package.get("cards", {}).items():
-        if cid in current_cards and not overwrite:
-            raise FileExistsError(f"全局卡牌已存在：{cid}（如确需替换，添加 --overwrite）")
+        if cid in existing_card_ids:
+            raise FileExistsError(f"卡牌编号已在项目中使用：{cid}（全局与角色专属卡必须唯一）")
         current_cards[cid] = card
+        existing_card_ids.add(cid)
     if package.get("cards"):
         targets[DATA_DIR / "cards.json"] = current_cards
     for tid, trait in package.get("traits", {}).items():
-        if tid in current_traits and not overwrite:
-            raise FileExistsError(f"全局特质已存在：{tid}（如确需替换，添加 --overwrite）")
+        if tid in existing_trait_ids:
+            raise FileExistsError(f"特质编号已在项目中使用：{tid}（全局与角色专属特质必须唯一）")
         current_traits[tid] = trait
+        existing_trait_ids.add(tid)
     if package.get("traits"):
         targets[DATA_DIR / "traits.json"] = current_traits
     index = read_json(DATA_DIR / "characters_index.json", [])
@@ -327,13 +348,15 @@ def import_package(path: Path, overwrite: bool = False) -> None:
         new_cards = copy.deepcopy(old_cards)
         new_traits = copy.deepcopy(old_traits)
         for card_id, card in entry.get("cards", {}).items():
-            if card_id in old_cards and not overwrite:
-                raise FileExistsError(f"角色「{cid}」的专属卡已存在：{card_id}")
+            if card_id in existing_card_ids:
+                raise FileExistsError(f"卡牌编号已在项目中使用：{card_id}（全局与角色专属卡必须唯一）")
             new_cards[card_id] = card
+            existing_card_ids.add(card_id)
         for trait_id, trait in entry.get("traits", {}).items():
-            if trait_id in old_traits and not overwrite:
-                raise FileExistsError(f"角色「{cid}」的特质已存在：{trait_id}")
+            if trait_id in existing_trait_ids:
+                raise FileExistsError(f"特质编号已在项目中使用：{trait_id}（全局与角色专属特质必须唯一）")
             new_traits[trait_id] = trait
+            existing_trait_ids.add(trait_id)
         targets[folder / "character.json"] = ch
         targets[folder / "cards.json"] = new_cards
         targets[folder / "traits.json"] = new_traits
