@@ -54,7 +54,7 @@ func enter_move_pick(main) -> void:
 	var owner := main._current_owner()
 	var cells: Array = RuleEngine.reachable_cells(owner)
 	if cells.is_empty():
-		main._toast("本回合不能移动（次数已用完 / 被定身 / 四周被占）")
+		main._toast("本回合不能移动（移动点不足 / 被定身 / 四周被占）")
 		return
 	main._clear_highlights()
 	main._pick_mode = main.PICK_MOVE
