@@ -26,6 +26,9 @@ var rng_seed: int = 0
 var winner_team: int = -1
 var cols: int = GRID_COLS
 var rows: int = GRID_ROWS
+var hand_limit: int = 10          # 手牌上限，超出部分直接进弃牌堆（燃烧）
+var omens: Array = []             # 本局令咒 id，用于回放与展示
+var domains: Array = []           # 领域：[{owner, center, radius, open, duration}]
 var _rng := RandomNumberGenerator.new()
 
 func _init(p_seed: int = 0) -> void:
@@ -50,6 +53,7 @@ func add_player(id: String, character_id: String, team: int, name: String, chara
 		"shield": 0,
 		"energy": base_energy,
 		"max_energy": base_energy,
+		"move_points": int(character.get("move", 3)),
 		"level": level,
 		"exp": 0,
 		"wins": 0,
@@ -63,7 +67,11 @@ func add_player(id: String, character_id: String, team: int, name: String, chara
 		"traits": (character.get("traits", []) as Array).duplicate(),
 		"limits": {"turn": {}, "round": {}, "battle": {}},
 		"script_state": {},
-		"flags": {}
+		"flags": {},
+		"sealed_cards": [],      # 被封印的卡（打出时失去所有效果）
+		"pending": [],           # 延迟：等下一个打牌时点才结算的卡
+		"is_clone": false,       # 分身：视为一个目标，但不占出手顺位
+		"clone_owner": ""
 	}
 	players[id] = unit
 	if not order.has(id):
@@ -114,6 +122,40 @@ func enemies_of(pid: String) -> Array:
 		if is_alive(oid) and team_of(oid) != team:
 			ids.append(oid)
 	return ids
+
+# 分身：由某个单位生成的、被视为独立目标的单位。
+func clones_of(pid: String) -> Array:
+	var out: Array = []
+	for other in order:
+		var oid := str(other)
+		if not is_alive(oid):
+			continue
+		var u: Dictionary = players[oid]
+		if bool(u.get("is_clone", false)) and str(u.get("clone_owner", "")) == pid:
+			out.append(oid)
+	return out
+
+func is_clone(pid: String) -> bool:
+	return players.has(pid) and bool(players[pid].get("is_clone", false))
+
+# 领域：某个格子在哪些领域里（用于「无法离开领域」「领域外无法影响领域内」）
+func domain_of_cell(pos: int) -> Array:
+	var out: Array = []
+	for d in domains:
+		if not (d is Dictionary):
+			continue
+		var center := int((d as Dictionary).get("center", -1))
+		var radius := int((d as Dictionary).get("radius", 0))
+		if center < 0:
+			continue
+		if distance(center, pos) <= radius:
+			out.append(d)
+	return out
+
+func domains_covering(pid: String) -> Array:
+	if not players.has(pid):
+		return []
+	return domain_of_cell(int(players[pid].get("position", -1)))
 
 # ---------------------------------------------------------------- 位置 / 距离
 
@@ -182,6 +224,7 @@ func draw(pid: String, count: int) -> Array:
 	if not players.has(pid):
 		return drawn
 	var u: Dictionary = players[pid]
+	var burned := 0
 	for _i in range(maxi(0, count)):
 		if (u["deck"] as Array).is_empty():
 			if (u["discard"] as Array).is_empty():
@@ -194,6 +237,15 @@ func draw(pid: String, count: int) -> Array:
 		var cid = (u["deck"] as Array).pop_back()
 		(u["hand"] as Array).append(cid)
 		drawn.append(cid)
+		# 手牌上限：超出部分直接烧掉，避免无限囤牌
+		if hand_limit > 0:
+			while (u["hand"] as Array).size() > hand_limit:
+				var overflow = (u["hand"] as Array).pop_back()
+				(u["discard"] as Array).append(overflow)
+				drawn.erase(overflow)
+				burned += 1
+	if burned > 0:
+		self.log({"type": "HAND_OVERFLOW", "player": pid, "count": burned})
 	return drawn
 
 func discard_from_hand(pid: String, card_id: String) -> bool:
@@ -270,7 +322,10 @@ func serialize() -> Dictionary:
 		"seq": seq,
 		"winner_team": winner_team,
 		"cols": cols,
-		"rows": rows
+		"rows": rows,
+		"hand_limit": hand_limit,
+		"omens": omens.duplicate(),
+		"domains": domains.duplicate(true)
 	}
 
 func deserialize(data: Dictionary) -> void:
@@ -298,3 +353,11 @@ func deserialize(data: Dictionary) -> void:
 	winner_team = int(data.get("winner_team", -1))
 	cols = int(data.get("cols", GRID_COLS))
 	rows = int(data.get("rows", GRID_ROWS))
+	hand_limit = int(data.get("hand_limit", 10))
+	omens.clear()
+	for o in data.get("omens", []):
+		omens.append(str(o))
+	domains.clear()
+	for d in data.get("domains", []):
+		if d is Dictionary:
+			domains.append((d as Dictionary).duplicate(true))

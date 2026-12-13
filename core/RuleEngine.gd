@@ -1,18 +1,23 @@
 extends Node
+#
+# RuleEngine 现在是「战斗内核门面」：
+# - UI / 网络层只认这里的 API 与信号，不直接碰 BattleKernel。
+# - 真正的规则在 core/battle/ 下，换规则不用动 UI。
+#
+# 兼容契约（Main.gd / NetworkManager.gd 依赖）：
+#   state.players / state.serialize() / current_player_id()
+#   start_game / play_card / end_turn / mulligan / emit_state / apply_state
+#   state_changed / prompt_requested / game_over
 
 signal state_changed(state: Dictionary)
 signal prompt_requested(prompt: Dictionary, callback: Callable)
 signal game_over(winner_id: String)
 
-var state: GameState
-var _pending: Dictionary = {}
-var _responders: Array[String] = []
-var _response_index: int = 0
-var _ability_uses: Dictionary = {}
+var state: BattleState = null
+var kernel: BattleKernel = null
 
-# 框架阶段：默认跳过响应窗口，让「出牌→结算→刷新」闭环顺畅。
-# 接入完整响应/连锁规则时，把此项设为 false。
-var enable_response_window: bool = false
+# 响应/连锁窗口：数据里没有响应卡时不会改变任何对局
+var enable_response_window: bool = true
 
 func _ready() -> void:
 	GameRegistry.loaded.connect(_on_registry_loaded)
@@ -20,226 +25,183 @@ func _ready() -> void:
 		_on_registry_loaded()
 
 func _on_registry_loaded() -> void:
-	EffectRegistry.ensure_ready()
+	_setup_kernel()
+
+func _setup_kernel() -> void:
+	if kernel != null:
+		kernel.changed.disconnect(_on_kernel_changed)
+		kernel.battle_ended.disconnect(_on_battle_ended)
+	kernel = BattleKernel.new()
+	kernel.setup(GameRegistry.db)
+	kernel.rules.enable_reactions = enable_response_window
+	kernel.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		# 服务器 / 无头环境没人接提示时自动决策，避免卡在半途
+		if prompt_requested.get_connections().is_empty():
+			if str(prompt.get("type", "")) == "CHOOSE_OPTION":
+				callback.call({"index": 0})
+			else:
+				callback.call({"accepted": false})
+			return
+		prompt_requested.emit(prompt, callback)
+	kernel.changed.connect(_on_kernel_changed)
+	kernel.battle_ended.connect(_on_battle_ended)
+	state = kernel.state
+
+func _on_kernel_changed() -> void:
+	if kernel == null:
+		return
+	state = kernel.state
+	emit_state()
+
+func _on_battle_ended(team: int) -> void:
+	var winner_id := ""
+	if state != null:
+		for pid in state.order:
+			if state.team_of(str(pid)) == team:
+				winner_id = str(pid)
+				break
+	if winner_id == "":
+		winner_id = "平局"
+	game_over.emit(winner_id)
+
+# ---------------------------------------------------------------- 开局
 
 func start_game(player_specs: Array) -> void:
-	state = GameState.new()
-	_ability_uses.clear()
-	for spec in player_specs:
-		state.add_player(
-			str(spec["id"]),
-			str(spec["character_id"]),
-			int(spec.get("team", 0)),
-			str(spec.get("name", spec["id"]))
-		)
+	if kernel == null:
+		_setup_kernel()
+	if kernel == null:
+		push_error("RuleEngine: 内容库未就绪，无法开局")
+		return
 	var pool: Array = GameRegistry.all_card_ids()
-	state.deck.clear()
-	# 补足牌库：示例卡池很小，循环装填到足够 4 人抽牌+调度（每人 6 张）。
-	var need: int = maxi(60, player_specs.size() * 12)
-	while state.deck.size() < need:
-		for card_id in pool:
-			state.deck.append(str(card_id))
-		if pool.is_empty():
-			state.deck.append("attack_boost")
-	state.shuffle_deck()
-	for pid in state.player_ids():
-		state.draw(pid, 6)
-	# 开局天气：每回合开始抽一张，游戏开始时先抽第一张
-	state.draw_weather()
-	var first := state.current_player_id()
-	if state.players.has(first):
-		state.players[first]["energy"] = 4
-	_emit_trigger("ON_GAME_START", {"source_player": first})
+	var ok: bool = kernel.start(player_specs, pool)
+	state = kernel.state
+	if not ok:
+		push_error("RuleEngine: 开局失败")
+		return
 	emit_state()
 
-# 游戏开始时的手牌调度：把选中的手牌放到一旁，抽等量，再洗回。
 func mulligan(player_id: String, discard_indices: Array) -> int:
-	if state == null:
+	if kernel == null:
 		return 0
-	var count := state.mulligan(player_id, discard_indices)
-	if count > 0:
-		state.action_log.append({
-			"type": "MULLIGAN",
-			"player": player_id,
-			"count": count,
-			"round": state.round
-		})
-		emit_state()
-	return count
+	return kernel.mulligan(player_id, discard_indices)
 
 func play_card(player_id: String, card_id: String, target_id: String = "") -> bool:
-	if state == null:
+	if kernel == null:
 		return false
-	var card := GameRegistry.get_card(card_id)
-	if card.is_empty() or not state.players.has(player_id):
+	return kernel.play_card(player_id, card_id, target_id)
+
+# 当前实际费用（含费用修正），UI 显示与校验都用它
+func cost_of(player_id: String, card_id: String) -> int:
+	if kernel == null:
+		return 0
+	return kernel.cost_of(player_id, card_id)
+
+func set_response_window(enabled: bool) -> void:
+	enable_response_window = enabled
+	if kernel != null:
+		kernel.rules.enable_reactions = enabled
+
+# 令咒在开局后才抽出，抽完由 UI 调这里挂上全局效果
+func apply_omens(omens: Array) -> void:
+	if kernel == null:
+		return
+	kernel.apply_omens(omens)
+
+# ---------------------------------------------------------------- 出牌查询（UI 点选用）
+
+# 这张卡此刻的实际形态（含派生升级），费用/目标都以它为准
+func card_info(player_id: String, card_id: String) -> Dictionary:
+	if kernel == null:
+		return {}
+	return kernel.preview_card(player_id, card_id)
+
+# 是否需要玩家手动点一个目标（群体/自动最近/自身 都不需要）
+func card_needs_pick(player_id: String, card_id: String) -> bool:
+	if kernel == null:
 		return false
-	var p: Dictionary = state.players[player_id]
-	var cost := int(card.get("cost", 0))
-	if int(p.get("energy", 0)) < cost or not p["hand"].has(card_id):
+	var card: Dictionary = card_info(player_id, card_id)
+	if card.is_empty():
 		return false
-	state.spend_energy(player_id, cost)
-	p["hand"].erase(card_id)
-	p["discard"].append(card_id)
-	state.action_log.append({
-		"type": "PLAY_CARD",
-		"player": player_id,
-		"card": card_id,
-		"target": target_id,
-		"round": state.round
-	})
+	return kernel.needs_pick(card)
+
+# 这张卡此刻能选哪些单位（已完成阵营/射程/不可选中/嘲讽过滤）
+func legal_targets(player_id: String, card_id: String) -> Array:
+	if kernel == null or state == null:
+		return []
+	var card: Dictionary = card_info(player_id, card_id)
+	if card.is_empty():
+		return []
 	var ctx := {
-		"source_player": player_id,
-		"target_player": target_id,
-		"card": card
+		"source_id": player_id,
+		"owner_id": player_id,
+		"target_id": "",
+		"card": card,
+		"state": state
 	}
-	_emit_trigger("ON_CARD_PLAYED", ctx)
-	if enable_response_window:
-		_open_response_window(player_id, card, target_id)
-	else:
-		_pending = {
-			"source_player": player_id,
-			"card": card,
-			"target_player": target_id,
-			"responses": []
-		}
-		_resolve_pending()
-	return true
+	return kernel.target_candidates(card.get("target", "self"), ctx)
+
+# 本回合还能走几格（0 = 不能走）
+func move_range_of(player_id: String) -> int:
+	if kernel == null:
+		return 0
+	return kernel.move_range_of(player_id)
+
+# 可达格子（格索引列表），与 move_unit 判定同一处规则
+func reachable_cells(player_id: String) -> Array:
+	var out: Array = []
+	if kernel == null or state == null:
+		return out
+	if kernel.move_range_of(player_id) <= 0:
+		return out
+	for pos in range(state.cols * state.rows):
+		if kernel.can_move_to(player_id, pos):
+			out.append(pos)
+	return out
+
+func move_unit(player_id: String, to_pos: int) -> bool:
+	if kernel == null:
+		return false
+	return kernel.move_unit(player_id, to_pos)
+
+# ---------------------------------------------------------------- 集气
+
+# 集气：+N 能量（不超上限），本回合不能再用移动力，但仍可出牌。
+func charge(player_id: String) -> bool:
+	if kernel == null:
+		return false
+	return kernel.charge(player_id)
+
+# UI 用：按钮是否可点，和 charge 共用同一处判定
+func can_charge(player_id: String) -> bool:
+	if kernel == null:
+		return false
+	return kernel.can_charge(player_id)
+
+# 本回合开始会回几点能量（UI 提示「天气影响回能」用）
+func energy_regen_of(player_id: String) -> int:
+	if kernel == null:
+		return 0
+	return kernel.energy_regen_for(player_id)
 
 func end_turn(player_id: String) -> void:
-	if state == null or player_id != state.current_player_id():
+	if kernel == null:
 		return
-	var ids := state.player_ids()
-	var idx := ids.find(player_id)
-	state.current_player_index = (idx + 1) % ids.size()
-	var is_new_round := state.current_player_index == 0
-	if is_new_round:
-		state.round += 1
-		_emit_trigger("ON_ROUND_END", {"source_player": player_id})
-		# 每回合开始抽取新天气
-		state.draw_weather()
-		var next := state.current_player_id()
-		state.draw(next, 1)
-		if state.players.has(next):
-			var level := int(state.players[next].get("level", 1))
-			state.players[next]["energy"] = 3 + level
-	_tick_modifiers()
-	emit_state()
+	kernel.end_turn(player_id)
 
 func emit_state() -> void:
 	if state != null:
 		state_changed.emit(state.serialize())
 
 func apply_state(data: Dictionary) -> void:
-	if state == null:
-		state = GameState.new()
-	state.deserialize(data)
+	if kernel == null:
+		_setup_kernel()
+	if kernel == null:
+		return
+	kernel.load_state(data)
+	state = kernel.state
 	emit_state()
 
 func apply_network_action(action: Dictionary) -> void:
-	var type := str(action.get("type", ""))
-	if type == "PLAY_CARD":
-		play_card(
-			str(action.get("player", "")),
-			str(action.get("card", "")),
-			str(action.get("target", ""))
-		)
-	elif type == "END_TURN":
-		end_turn(str(action.get("player", "")))
-	elif type == "DRAW":
-		if state != null:
-			state.draw(str(action.get("player", "")), int(action.get("count", 1)))
-			emit_state()
-
-func _open_response_window(source_pid: String, card: Dictionary, target_id: String) -> void:
-	_pending = {
-		"source_player": source_pid,
-		"card": card,
-		"target_player": target_id,
-		"responses": []
-	}
-	_responders.clear()
-	for pid in state.player_ids():
-		if pid != source_pid:
-			_responders.append(str(pid))
-	_response_index = 0
-	_ask_next_response()
-
-func _ask_next_response() -> void:
-	if _response_index >= _responders.size():
-		_resolve_pending()
+	if kernel == null:
 		return
-	var responder := _responders[_response_index]
-	var card_name := str(_pending.get("card", {}).get("name", ""))
-	var prompt := {
-		"type": "YES_NO",
-		"text": "玩家 %s 是否响应「%s」？" % [responder, card_name],
-		"player_id": responder
-	}
-	prompt_requested.emit(prompt, Callable(self, "_on_response"))
-
-func _on_response(choice: Dictionary) -> void:
-	if _response_index >= _responders.size():
-		return
-	var responder := _responders[_response_index]
-	if bool(choice.get("accepted", false)):
-		var cid := str(choice.get("card_id", "attack_boost"))
-		if state != null and state.players.has(responder) and state.players[responder]["hand"].has(cid):
-			state.players[responder]["hand"].erase(cid)
-			state.players[responder]["discard"].append(cid)
-			_pending["responses"].append({"player_id": responder, "card_id": cid})
-			_emit_trigger("ON_INTERVENE", {"source_player": responder})
-	_response_index += 1
-	_ask_next_response()
-
-func _resolve_pending() -> void:
-	if _pending.is_empty():
-		return
-	var ctx := {
-		"source_player": _pending.get("source_player", ""),
-		"target_player": _pending.get("target_player", ""),
-		"card": _pending.get("card", {})
-	}
-	var effects: Array = ctx["card"].get("effects", [])
-	for effect in effects:
-		EffectRegistry.execute(effect, ctx)
-	_pending.clear()
-	emit_state()
-
-func _emit_trigger(trigger: String, base_ctx: Dictionary) -> void:
-	if state == null:
-		return
-	for pid in state.player_ids():
-		var char_def := GameRegistry.get_character(str(state.players[pid].get("character_id", "")))
-		for ability_id in char_def.get("passives", []):
-			var ability := GameRegistry.get_ability(str(ability_id))
-			if str(ability.get("trigger", "")) != trigger:
-				continue
-			var key := "%d:%s" % [state.round, str(ability_id)]
-			var limit := int(ability.get("limits", {}).get("per_round", 0))
-			var used := int(_ability_uses.get(key, 0))
-			if limit > 0 and used >= limit:
-				continue
-			var ctx := base_ctx.duplicate(true)
-			ctx["source_player"] = str(pid)
-			var ok := true
-			for cond in ability.get("conditions", []):
-				if not EffectRegistry.check_condition(cond, ctx):
-					ok = false
-					break
-			if not ok:
-				continue
-			_ability_uses[key] = used + 1
-			for effect in ability.get("effects", []):
-				EffectRegistry.execute(effect, ctx)
-
-func _tick_modifiers() -> void:
-	if state == null:
-		return
-	for pid in state.player_ids():
-		var kept := []
-		for mod in state.players[pid].get("modifiers", []):
-			var windows := int(mod.get("windows", 0)) - 1
-			if windows > 0:
-				mod["windows"] = windows
-				kept.append(mod)
-		state.players[pid]["modifiers"] = kept
+	kernel.submit(action)

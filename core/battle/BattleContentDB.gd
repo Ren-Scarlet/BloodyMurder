@@ -10,7 +10,8 @@ const CHARACTER_ROOTS := ["res://characters", "user://characters"]
 const DATA_DIR := "res://data"
 
 const KNOWN_OPS := [
-	"damage", "heal", "shield", "gain_energy", "gain_resource", "add_modifier",
+	"damage", "drain", "lose_hp", "heal", "revive", "modify_max_hp", "execute",
+	"shield", "gain_energy", "gain_resource", "add_modifier",
 	"apply_status", "remove_status", "draw", "discard", "set_aside_exclusive",
 	"move", "choose", "ask", "modify", "cancel", "log", "script", "sequence"
 ]
@@ -20,9 +21,14 @@ var characters: Dictionary = {}
 var traits: Dictionary = {}
 var statuses: Dictionary = {}
 var keywords: Dictionary = {}
+var weather_defs: Dictionary = {}   # id 与名称都建索引
+var omens: Dictionary = {}
 var weather_names: Array = []
 var errors: Array = []
 var warnings: Array = []
+# 没有 characters/<id>/character.json 的索引角色，先用通用面板补一个可玩版本。
+# 这样「加索引 → 能进对局 → 之后再补专属机制」，不会卡在内容制作上。
+var autogen_from_index: bool = true
 
 func load_all() -> Dictionary:
 	cards.clear()
@@ -31,6 +37,8 @@ func load_all() -> Dictionary:
 	statuses.clear()
 	keywords.clear()
 	weather_names.clear()
+	weather_defs.clear()
+	omens.clear()
 	errors.clear()
 	warnings.clear()
 
@@ -40,10 +48,42 @@ func load_all() -> Dictionary:
 	_load_keywords()
 	_load_global_cards()
 	_load_weather()
+	_load_omens()
 	for root in CHARACTER_ROOTS:
 		_load_character_root(str(root))
+	if autogen_from_index:
+		_load_index_fallback()
 	_validate()
 	return {"errors": errors.duplicate(), "warnings": warnings.duplicate()}
+
+func _load_index_fallback() -> void:
+	var data: Variant = _read_json(DATA_DIR + "/characters_index.json")
+	if not (data is Array):
+		return
+	for entry in data:
+		if not (entry is Dictionary):
+			continue
+		var cid := str(entry.get("id", ""))
+		if cid == "" or characters.has(cid):
+			continue
+		var cname := str(entry.get("name", cid))
+		characters[cid] = {
+			"id": cid,
+			"name": cname,
+			"num": int(entry.get("num", 0)),
+			"ip": str(entry.get("ip", "")),
+			"portrait": "res://assets/avatars/%s.png" % cid,
+			"max_hp": 10,
+			"level": 1,
+			"energy_max": 4,
+			"move": 3,
+			"resources": {},
+			"traits": [],
+			"exclusive_cards": [],
+			"_root": "",
+			"_script_path": "",
+			"generated": true
+		}
 
 # ---------------------------------------------------------------- 查询
 
@@ -62,6 +102,12 @@ func get_status(id: String) -> Dictionary:
 func get_keyword(id: String) -> Dictionary:
 	return keywords.get(id, {})
 
+func get_weather(id_or_name: String) -> Dictionary:
+	return weather_defs.get(id_or_name, {})
+
+func get_omen(id_or_name: String) -> Dictionary:
+	return omens.get(id_or_name, {})
+
 func all_card_ids() -> Array:
 	return cards.keys()
 
@@ -79,28 +125,28 @@ func cards_for_character(character_id: String) -> Array:
 # ---------------------------------------------------------------- 加载：数据表
 
 func _load_global_cards() -> void:
-	var data := _read_json(DATA_DIR + "/cards.json")
+	var data: Variant = _read_json(DATA_DIR + "/cards.json")
 	if data is Dictionary:
 		_merge_cards(data, "")
 	elif data is Array:
 		_merge_cards_array(data, "")
 
 func _load_global_traits() -> void:
-	var data := _read_json(DATA_DIR + "/traits.json")
+	var data: Variant = _read_json(DATA_DIR + "/traits.json")
 	if data is Dictionary:
 		for id in data.keys():
 			if data[id] is Dictionary:
 				_merge_trait(str(id), data[id], "")
 
 func _load_legacy_abilities() -> void:
-	var data := _read_json(DATA_DIR + "/abilities.json")
+	var data: Variant = _read_json(DATA_DIR + "/abilities.json")
 	if data is Dictionary:
 		for id in data.keys():
 			if data[id] is Dictionary:
 				_merge_legacy_ability(str(id), data[id])
 
 func _load_statuses() -> void:
-	var data := _read_json(DATA_DIR + "/statuses.json")
+	var data: Variant = _read_json(DATA_DIR + "/statuses.json")
 	if data is Dictionary:
 		for id in data.keys():
 			if data[id] is Dictionary:
@@ -116,7 +162,7 @@ func _load_statuses() -> void:
 				statuses[str(s["id"])] = s
 
 func _load_keywords() -> void:
-	var data := _read_json(DATA_DIR + "/keywords.json")
+	var data: Variant = _read_json(DATA_DIR + "/keywords.json")
 	if data is Dictionary:
 		for id in data.keys():
 			if data[id] is Dictionary:
@@ -129,11 +175,28 @@ func _load_keywords() -> void:
 				keywords[str(entry["id"])] = entry
 
 func _load_weather() -> void:
-	var data := _read_json(DATA_DIR + "/weather.json")
+	var data: Variant = _read_json(DATA_DIR + "/weather.json")
 	if data is Array:
 		for entry in data:
-			if entry is Dictionary:
-				weather_names.append(str(entry.get("name", "")))
+			if not (entry is Dictionary):
+				continue
+			var w: Dictionary = (entry as Dictionary).duplicate(true)
+			w["id"] = str(w.get("id", w.get("name", "")))
+			w["hooks"] = _norm_hooks(w.get("hooks", []))
+			weather_names.append(str(w.get("name", "")))
+			weather_defs[str(w["id"])] = w
+			weather_defs[str(w.get("name", w["id"]))] = w
+
+func _load_omens() -> void:
+	var data: Variant = _read_json(DATA_DIR + "/omens.json")
+	var list: Array = data if data is Array else []
+	for entry in list:
+		if not (entry is Dictionary):
+			continue
+		var o: Dictionary = (entry as Dictionary).duplicate(true)
+		o["id"] = str(o.get("id", o.get("name", "")))
+		o["hooks"] = _norm_hooks(o.get("hooks", []))
+		omens[str(o["id"])] = o
 
 # ---------------------------------------------------------------- 加载：角色
 
@@ -150,18 +213,18 @@ func _load_character_root(root: String) -> void:
 	dir.list_dir_end()
 
 func _load_character_dir(dir_path: String) -> void:
-	var data := _read_json(dir_path.path_join("character.json"))
+	var data: Variant = _read_json(dir_path.path_join("character.json"))
 	if not (data is Dictionary) or not data.has("id"):
 		return
 	var char_def: Dictionary = data
 	char_def["_root"] = dir_path
 	# 角色专属卡与特质：跟着角色目录走，新增角色不需要动全局表
-	var local_cards := _read_json(dir_path.path_join("cards.json"))
+	var local_cards: Variant = _read_json(dir_path.path_join("cards.json"))
 	if local_cards is Dictionary:
 		_merge_cards(local_cards, str(char_def["id"]))
 	elif local_cards is Array:
 		_merge_cards_array(local_cards, str(char_def["id"]))
-	var local_traits := _read_json(dir_path.path_join("traits.json"))
+	var local_traits: Variant = _read_json(dir_path.path_join("traits.json"))
 	if local_traits is Dictionary:
 		for id in local_traits.keys():
 			if local_traits[id] is Dictionary:
@@ -195,8 +258,15 @@ func _normalize_card(id: String, raw: Dictionary, owner: String) -> Dictionary:
 	var card: Dictionary = raw.duplicate(true)
 	card["id"] = str(card.get("id", id))
 	card["cost"] = int(card.get("cost", 0))
+	card["level"] = maxi(1, int(card.get("level", 1)))
 	card["type"] = str(card.get("type", "ability"))
 	card["tags"] = (card.get("tags", []) as Array).duplicate()
+	# 词条：卡面短词，行为由 keywords.json 提供；tags 仍用于筛选/归类
+	var kws: Array = []
+	if card.get("keywords") is Array:
+		for k in card["keywords"]:
+			kws.append(str(k))
+	card["keywords"] = kws
 	if owner != "":
 		card["owner"] = owner
 	# 效果统一叫 ops；旧字段 effects 自动转换
@@ -209,10 +279,56 @@ func _normalize_card(id: String, raw: Dictionary, owner: String) -> Dictionary:
 		else:
 			card["target"] = "self"
 	card["target"] = _norm_target(card["target"])
+	# 响应卡：on 统一成数组，when 归一化成条件表达式
+	if card.get("reaction") is Dictionary:
+		var r: Dictionary = card["reaction"]
+		var on = r.get("on", [])
+		if on is String:
+			r["on"] = [on]
+		elif not (on is Array):
+			r["on"] = []
+		if r.has("when"):
+			r["when"] = _norm_condition(r["when"])
+		card["reaction"] = r
 	if not card.has("text"):
 		card["text"] = ""
 	if not card.has("name"):
 		card["name"] = str(card["id"])
+	# 卡牌自身钩子：on_hit（命中时）直接展开成 hit 事件钩子
+	var card_hooks: Array = []
+	if card.get("on_hit") is Array:
+		card_hooks.append({"on": "hit", "do": card["on_hit"]})
+	if card.get("hooks") is Array:
+		card_hooks.append_array(card["hooks"])
+	card["hooks"] = _norm_hooks(card_hooks)
+	# 派生：满足条件时换成派生形态（改名字、加词条、加效果）
+	if card.get("derive") is Dictionary:
+		var d: Dictionary = card["derive"]
+		if d.has("when"):
+			d["when"] = _norm_condition(d["when"])
+		if not (d.get("add_keywords") is Array):
+			d["add_keywords"] = []
+		var dhooks: Array = []
+		if d.get("on_hit") is Array:
+			dhooks.append({"on": "hit", "do": d["on_hit"]})
+		if d.get("add_ops") is Array:
+			dhooks.append({"on": "card_resolved", "do": d["add_ops"]})
+		if d.get("hooks") is Array:
+			dhooks.append_array(d["hooks"])
+		d["hooks"] = _norm_hooks(dhooks)
+		card["derive"] = d
+	# 条件效果：按条件在结算时追加/替换
+	if card.get("conditionals") is Array:
+		var conds: Array = []
+		for c in card["conditionals"]:
+			if not (c is Dictionary):
+				continue
+			if c.has("when"):
+				c["when"] = _norm_condition(c["when"])
+			if c.get("do") is Array:
+				c["do"] = _norm_ops(c["do"])
+			conds.append(c)
+		card["conditionals"] = conds
 	return card
 
 func _merge_trait(id: String, raw: Dictionary, owner: String) -> void:
@@ -285,7 +401,7 @@ func _norm_ops(ops: Array) -> Array:
 
 func _convert_legacy_effect(effect: Dictionary) -> Dictionary:
 	var t := str(effect.get("type", ""))
-	var target := _norm_target(effect.get("target", "SELF"))
+	var target: Variant = _norm_target(effect.get("target", "SELF"))
 	match t:
 		"DRAW_CARDS":
 			return {"op": "draw", "count": int(effect.get("amount", 1)), "target": target}
@@ -386,11 +502,22 @@ func _validate() -> void:
 			errors.append("卡牌 %s 缺少 name" % cid)
 		if int(c.get("cost", 0)) < 0:
 			errors.append("卡牌 %s 的 cost 不能为负" % cid)
+		if int(c.get("level", 1)) < 1:
+			errors.append("卡牌 %s 的 level 必须大于等于 1" % cid)
+		for kw in c.get("keywords", []):
+			if not keywords.has(str(kw)):
+				warnings.append("卡牌 %s 引用了未定义词条 %s" % [cid, kw])
 		if not (c.get("ops") is Array):
 			errors.append("卡牌 %s 的 ops 必须是数组" % cid)
 			continue
 		for op in c["ops"]:
 			_validate_op(str(cid), op)
+		if c.has("reaction"):
+			var r = c["reaction"]
+			if not (r is Dictionary):
+				errors.append("卡牌 %s 的 reaction 必须是对象" % cid)
+			elif (r.get("on", []) as Array).is_empty():
+				errors.append("卡牌 %s 的 reaction.on 不能为空" % cid)
 	for ch_id in characters.keys():
 		var ch: Dictionary = characters[ch_id]
 		if str(ch.get("name", "")) == "":

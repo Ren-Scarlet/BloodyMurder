@@ -3,160 +3,265 @@
     "id": "attack_boost",
     "name": "攻击强化",
     "cost": 1,
-    "type": "ability",
-    "tags": ["强化", "快速"],
-    "speed": "quick",
+    "level": 1,
     "range": 0,
-    "text": "快速，接下来三个回合，你的最终伤害 +1。",
-    "image": "res://data/attack_boost.jpg",
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "强化",
+      "快速"
+    ],
     "target": "self",
     "ops": [
-      {"op": "add_modifier", "stat": "damage_dealt", "value": 1, "mode": "add", "duration_turns": 3}
-    ]
+      {
+        "op": "add_modifier",
+        "stat": "damage_dealt",
+        "mode": "add",
+        "value": 1,
+        "duration_turns": 3
+      }
+    ],
+    "text": "快速，接下来三个回合，你的最终伤害 +1。",
+    "image": "res://data/attack_boost.jpg",
+    "speed": "quick"
   },
   "basic_attack": {
     "id": "basic_attack",
     "name": "普通攻击",
     "cost": 1,
-    "type": "attack",
-    "tags": ["攻击"],
-    "speed": "normal",
+    "level": 1,
     "range": 3,
-    "damage": 3,
-    "text": "对射程 3 以内的一名目标造成 3 点伤害。",
-    "target": {"side": "enemy", "range": 3, "select": "single"},
+    "type": "attack",
+    "keywords": [],
+    "tags": [
+      "攻击"
+    ],
+    "target": {
+      "side": "enemy",
+      "range": 3,
+      "select": "single"
+    },
     "ops": [
-      {"op": "damage", "amount": 3}
-    ]
+      {
+        "op": "damage",
+        "amount": 3
+      }
+    ],
+    "text": "对射程 3 以内的一名目标造成 3 点伤害。",
+    "speed": "normal"
   },
   "curse_technique": {
     "id": "curse_technique",
     "name": "无下限术式",
     "cost": 1,
-    "type": "special",
-    "tags": ["特殊", "咒力", "专属"],
-    "speed": "normal",
+    "level": 1,
     "range": 0,
-    "text": "消耗 3 点咒力激活：本回合你不会受到伤害与被命中。",
-    "image": "res://data/curse_technique.jpg",
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "特殊",
+      "咒力",
+      "专属"
+    ],
     "target": "self",
     "ops": [
       {
         "op": "sequence",
-        "when": {"type": "resource", "resource": "咒力", "cmp": ">=", "value": 3},
+        "when": {
+          "type": "resource",
+          "resource": "咒力",
+          "cmp": ">=",
+          "value": 3
+        },
         "steps": [
-          {"op": "gain_resource", "resource": "咒力", "amount": -3},
-          {"op": "apply_status", "status": "untargetable", "duration_turns": 1}
+          {
+            "op": "gain_resource",
+            "resource": "咒力",
+            "amount": -3
+          },
+          {
+            "op": "apply_status",
+            "status": "untargetable",
+            "duration_turns": 1
+          }
         ]
       }
-    ]
+    ],
+    "text": "消耗 3 点咒力激活：本回合你不会受到伤害与被命中。",
+    "image": "res://data/curse_technique.jpg",
+    "speed": "normal"
   },
   "spirit_bolt": {
     "id": "spirit_bolt",
     "name": "灵击符",
     "cost": 2,
-    "type": "attack",
-    "tags": ["攻击", "灵击"],
-    "speed": "normal",
+    "level": 1,
     "range": 4,
-    "damage": 2,
+    "type": "attack",
+    "keywords": [],
+    "tags": [
+      "攻击",
+      "灵击"
+    ],
+    "target": {
+      "side": "enemy",
+      "range": 4,
+      "select": "single"
+    },
+    "ops": [
+      {
+        "op": "damage",
+        "amount": 2
+      },
+      {
+        "op": "move",
+        "mode": "dash",
+        "distance": 1
+      }
+    ],
     "text": "造成 2 点伤害并移动 1 格。",
     "image": "res://data/spirit_bolt.jpg",
-    "target": {"side": "enemy", "range": 4, "select": "single"},
-    "ops": [
-      {"op": "damage", "amount": 2},
-      {"op": "move", "mode": "dash", "distance": 1, "target": "self"}
-    ]
+    "speed": "normal"
   },
   "dodge": {
     "id": "dodge",
     "name": "闪避",
     "cost": 1,
-    "type": "ability",
-    "tags": ["移动", "防御"],
-    "speed": "quick",
+    "level": 1,
     "range": 0,
-    "text": "移动 3 格。",
-    "image": "res://data/dodge.jpg",
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "移动",
+      "防御"
+    ],
     "target": "self",
     "ops": [
-      {"op": "move", "mode": "dash", "distance": 3, "target": "self"}
-    ]
+      {
+        "op": "move",
+        "mode": "dash",
+        "distance": 3
+      }
+    ],
+    "text": "移动 3 格。",
+    "image": "res://data/dodge.jpg",
+    "speed": "quick"
   },
   "guard": {
     "id": "guard",
     "name": "防御",
     "cost": 1,
-    "type": "defense",
-    "tags": ["防御"],
-    "speed": "quick",
+    "level": 1,
     "range": 0,
-    "text": "获得 3 点护盾，抵挡 3 点伤害。",
-    "image": "res://data/guard.jpg",
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "防御"
+    ],
     "target": "self",
     "ops": [
-      {"op": "shield", "amount": 3, "target": "self"}
-    ]
+      {
+        "op": "shield",
+        "amount": 3
+      }
+    ],
+    "text": "获得 3 点护盾，抵挡 3 点伤害。",
+    "image": "res://data/guard.jpg",
+    "speed": "quick"
   },
   "sword": {
     "id": "sword",
     "name": "绯想之剑",
     "cost": 2,
-    "type": "attack",
-    "tags": ["攻击", "近战"],
-    "speed": "normal",
+    "level": 1,
     "range": 2,
-    "damage": 3,
+    "type": "attack",
+    "keywords": [],
+    "tags": [
+      "攻击",
+      "近战"
+    ],
+    "target": {
+      "side": "enemy",
+      "range": 2,
+      "select": "single"
+    },
+    "ops": [
+      {
+        "op": "damage",
+        "amount": 3
+      }
+    ],
     "text": "造成 3 点伤害。",
     "image": "res://data/sword.jpg",
-    "target": {"side": "enemy", "range": 2, "select": "single"},
-    "ops": [
-      {"op": "damage", "amount": 3}
-    ]
+    "speed": "normal"
   },
   "heal": {
     "id": "heal",
     "name": "治愈",
     "cost": 1,
-    "type": "ability",
-    "tags": ["恢复"],
-    "speed": "normal",
+    "level": 1,
     "range": 0,
-    "text": "恢复 3 点生命。",
-    "image": "res://data/heal.jpg",
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "恢复"
+    ],
     "target": "self",
     "ops": [
-      {"op": "heal", "amount": 3, "target": "self"}
-    ]
+      {
+        "op": "heal",
+        "amount": 3
+      }
+    ],
+    "text": "恢复 3 点生命。",
+    "image": "res://data/heal.jpg",
+    "speed": "normal"
   },
   "charge": {
     "id": "charge",
     "name": "充能",
     "cost": 0,
-    "type": "ability",
-    "tags": ["能量", "快速"],
-    "speed": "quick",
+    "level": 1,
     "range": 0,
-    "text": "恢复 2 点能量。",
-    "image": "res://data/charge.jpg",
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "能量",
+      "快速"
+    ],
     "target": "self",
     "ops": [
-      {"op": "gain_energy", "amount": 2, "target": "self"}
-    ]
+      {
+        "op": "gain_energy",
+        "amount": 2
+      }
+    ],
+    "text": "恢复 2 点能量。",
+    "image": "res://data/charge.jpg",
+    "speed": "quick"
   },
   "dash": {
     "id": "dash",
     "name": "疾行",
     "cost": 0,
-    "type": "ability",
-    "tags": ["移动"],
-    "speed": "normal",
+    "level": 1,
     "range": 0,
-    "text": "移动 2 格。",
-    "image": "res://data/dash.jpg",
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "移动"
+    ],
     "target": "self",
     "ops": [
-      {"op": "move", "mode": "dash", "distance": 2, "target": "self"}
-    ]
+      {
+        "op": "move",
+        "mode": "dash",
+        "distance": 2
+      }
+    ],
+    "text": "移动 2 格。",
+    "image": "res://data/dash.jpg",
+    "speed": "normal"
   }
 }

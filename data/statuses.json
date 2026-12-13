@@ -9,8 +9,15 @@
       {
         "on": "before_target",
         "priority": 100,
-        "when": {"type": "owner_is_candidate"},
-        "do": [{"op": "cancel", "reason": "untargetable"}]
+        "when": {
+          "type": "owner_is_candidate"
+        },
+        "do": [
+          {
+            "op": "cancel",
+            "reason": "untargetable"
+          }
+        ]
       }
     ]
   },
@@ -24,8 +31,15 @@
       {
         "on": "before_damage",
         "priority": 100,
-        "when": {"type": "owner_is_target"},
-        "do": [{"op": "cancel", "reason": "damage_immune"}]
+        "when": {
+          "type": "owner_is_target"
+        },
+        "do": [
+          {
+            "op": "cancel",
+            "reason": "damage_immune"
+          }
+        ]
       }
     ]
   },
@@ -39,8 +53,17 @@
       {
         "on": "modify_damage",
         "priority": 50,
-        "when": {"type": "owner_is_target"},
-        "do": [{"op": "modify", "path": "amount", "mode": "add", "value": 1}]
+        "when": {
+          "type": "owner_is_target"
+        },
+        "do": [
+          {
+            "op": "modify",
+            "path": "amount",
+            "mode": "add",
+            "value": 1
+          }
+        ]
       }
     ]
   },
@@ -54,8 +77,17 @@
       {
         "on": "modify_damage",
         "priority": 50,
-        "when": {"type": "owner_is_source"},
-        "do": [{"op": "modify", "path": "amount", "mode": "add", "value": -1}]
+        "when": {
+          "type": "owner_is_source"
+        },
+        "do": [
+          {
+            "op": "modify",
+            "path": "amount",
+            "mode": "add",
+            "value": -1
+          }
+        ]
       }
     ]
   },
@@ -69,9 +101,143 @@
       {
         "on": "turn_start",
         "priority": 50,
-        "when": {"type": "owner_is_source"},
-        "do": [{"op": "heal", "amount": 1, "target": "self"}]
+        "when": {
+          "type": "owner_is_source"
+        },
+        "do": [
+          {
+            "op": "heal",
+            "amount": 1,
+            "target": "self"
+          }
+        ]
       }
     ]
+  },
+  "taunt": {
+    "id": "taunt",
+    "name": "嘲讽",
+    "desc": "存在嘲讽单位时，敌方只能把它作为目标。",
+    "taunt": true,
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "stun": {
+    "id": "stun",
+    "name": "眩晕",
+    "desc": "跳过下一个回合：不抽牌、不回复能量，直接交接。",
+    "control": "skip",
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "silence": {
+    "id": "silence",
+    "name": "沉默",
+    "desc": "不能打出卡牌，仍可结束回合。",
+    "control": "no_card",
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "root": {
+    "id": "root",
+    "name": "定身",
+    "desc": "不能移动。",
+    "control": "no_move",
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "phantom": {
+    "id": "phantom",
+    "name": "幻影",
+    "desc": "受到攻击时减少一层，免疫这次攻击（含多段），不受伤。",
+    "stack_mode": "add",
+    "max_stacks": 9,
+    "hooks": [
+      {
+        "on": "before_attack",
+        "priority": 120,
+        "when": {
+          "type": "owner_is_target"
+        },
+        "do": [
+          {
+            "op": "cancel",
+            "reason": "phantom"
+          },
+          {
+            "op": "remove_status",
+            "status": "phantom",
+            "stacks": 1,
+            "target": "self"
+          }
+        ]
+      }
+    ]
+  },
+  "resolve": {
+    "id": "resolve",
+    "name": "毅力",
+    "desc": "生命值为 0 时不被击败，吃掉一层；层数用尽才倒下。",
+    "survive": true,
+    "stack_mode": "add",
+    "max_stacks": 9,
+    "hooks": []
+  },
+  "hover": {
+    "id": "hover",
+    "name": "滞空",
+    "desc": "特殊状态，无特别效果。",
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "blind": {
+    "id": "blind",
+    "name": "致盲",
+    "desc": "目标下一张卡攻击距离 -2。",
+    "range_penalty": 2,
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "knockback": {
+    "id": "knockback",
+    "name": "击退",
+    "desc": "受击状态：有位移实质，可被追打。",
+    "hit_state": true,
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "knockup": {
+    "id": "knockup",
+    "name": "击飞",
+    "desc": "受击状态：有位移实质，可被追打。",
+    "hit_state": true,
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "prone": {
+    "id": "prone",
+    "name": "倒地",
+    "desc": "受击状态：仅作文字描述，配合追打。",
+    "hit_state": true,
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
+  "airborne": {
+    "id": "airborne",
+    "name": "浮空",
+    "desc": "受击状态：仅作文字描述，配合追打。",
+    "hit_state": true,
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
   }
 }

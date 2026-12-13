@@ -1,0 +1,226 @@
+extends SceneTree
+#
+# 结算事务冒烟测试：验证「一张卡对多个响应者依次一对一结算」。
+# 运行：
+#   Godot_v4.x --headless --path G:/游戏制作/ACG_Client -s res://tests/ResolutionSmoke.gd
+#
+# 覆盖：
+#   1. 原目标 + 响应参战者都吃伤害，响应者反击落地
+#   2. 前置效果（前进/抽牌）只执行一次
+#   3. 队友用能力卡响应不参战、不被卷入伤害
+#   4. 位移把攻击者推远后，后续单元重判距离并跳过
+#   5. 队友不能用攻击卡响应
+#   6. 见切取消发生在卡效果之前，取消后不抽牌
+
+const ContentDBScript = preload("res://core/battle/BattleContentDB.gd")
+const RulesScript = preload("res://core/battle/BattleRules.gd")
+const KernelScript = preload("res://core/battle/BattleKernel.gd")
+
+var db
+var passed := 0
+var failed := 0
+var _respond: Dictionary = {}
+
+
+func _initialize() -> void:
+	print("=== 结算事务测试 ===")
+	db = ContentDBScript.new()
+	db.load_all()
+	_install_cards()
+	_test_multi_reactor()
+	_test_front_effects_once()
+	_test_push_breaks_range()
+	_test_ally_strike_blocked()
+	_test_counter_cancels_before_effects()
+	_test_mutual_kill()
+	print("--------------------------------")
+	print("通过 %d / %d" % [passed, passed + failed])
+	quit(0 if failed == 0 else 1)
+
+
+# ---------------------------------------------------------------- 测试卡
+
+func _install_cards() -> void:
+	_card("t_strike", {
+		"name": "测试突进", "cost": 1, "level": 1, "range": 0,
+		"type": "attack", "tags": ["攻击", "移动"], "keywords": [],
+		"target": "self",
+		"ops": [
+			{"op": "move", "mode": "forward", "distance": 1},
+			{"op": "draw", "count": 1},
+			{"op": "damage", "amount": 3,
+				"target": {"side": "enemy", "range": 2, "select": "single"}}
+		]
+	})
+	_card("t_riposte", {
+		"name": "测试反击", "cost": 1, "level": 1, "range": 0,
+		"type": "ability", "tags": ["响应", "攻击"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"ops": [{"op": "damage", "amount": 2, "target": "caster"}],
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1}
+	})
+	_card("t_push", {
+		"name": "测试击退", "cost": 1, "level": 1, "range": 0,
+		"type": "ability", "tags": ["响应", "攻击"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"ops": [{"op": "move", "mode": "push", "distance": 1, "target": "caster"}],
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1}
+	})
+	_card("t_ally", {
+		"name": "测试援助", "cost": 1, "level": 1, "range": 0,
+		"type": "ability", "tags": ["响应", "能量"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"ops": [{"op": "gain_energy", "amount": 1, "target": "self"}],
+		"reaction": {"on": ["card_played"], "for": "any", "cost": 1}
+	})
+	_card("t_any_strike", {
+		"name": "测试友伤", "cost": 1, "level": 1, "range": 0,
+		"type": "ability", "tags": ["响应", "攻击"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"ops": [{"op": "damage", "amount": 2, "target": "caster"}],
+		"reaction": {"on": ["card_played"], "for": "any", "cost": 1}
+	})
+	# 终结卡：无词条，只用来测相杀（双方伤害都落地后再一起判死）
+	_card("t_finisher", {
+		"name": "测试终结", "cost": 1, "level": 1, "range": 0,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": "self",
+		"ops": [{"op": "damage", "amount": 3,
+			"target": {"side": "enemy", "range": 3, "select": "single"}}]
+	})
+
+
+func _card(id: String, data: Dictionary) -> void:
+	data["id"] = id
+	db.cards[id] = data
+
+
+# ---------------------------------------------------------------- 场景
+
+func _battle(decks: Dictionary, seed: int):
+	var k = KernelScript.new()
+	k.setup(db, RulesScript.new())
+	k.rules.enable_reactions = true
+	k.prompt_handler = func(p: Dictionary, cb: Callable) -> void:
+		if str(p.get("kind", "")) == "REACTION":
+			var uid := str(p.get("player_id", ""))
+			cb.call({"index": 1 if bool(_respond.get(uid, false)) else 0})
+		elif str(p.get("type", "")) == "CHOOSE_OPTION":
+			cb.call({"index": 0})
+		else:
+			cb.call({"accepted": false})
+	var specs: Array = []
+	for uid in ["p1", "p2", "p3", "p4"]:
+		specs.append({
+			"id": uid, "character_id": "gojo_example",
+			"team": 0 if uid in ["p1", "p4"] else 1,
+			"name": uid.to_upper(),
+			"deck": (decks.get(uid, []) as Array)
+		})
+	k.start(specs, db.all_card_ids(), seed)
+	# 座位：(5,5) p1 | (4,5) p4 | (7,5) p2 | (8,5) p3
+	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(5, 5))
+	k.state.players["p4"]["position"] = k.state.pos_of(Vector2i(4, 5))
+	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(7, 5))
+	k.state.players["p3"]["position"] = k.state.pos_of(Vector2i(8, 5))
+	return k
+
+
+# ---------------------------------------------------------------- 1. 多响应者
+
+func _test_multi_reactor() -> void:
+	_respond = {"p2": false, "p3": true, "p4": true}
+	var k = _battle({"p1": ["t_strike"], "p2": ["basic_attack"], "p3": ["t_riposte"], "p4": ["t_ally"]}, 5101)
+	var hp1: int = int(k.state.players["p1"]["hp"])
+	var hp2: int = int(k.state.players["p2"]["hp"])
+	var hp3: int = int(k.state.players["p3"]["hp"])
+	var hp4: int = int(k.state.players["p4"]["hp"])
+	var ok: bool = k.play_card("p1", "t_strike", "p2")
+	_ok_if(ok, "突进卡打出成功")
+	_ok_if(int(k.state.players["p2"]["hp"]) == hp2 - 3,
+		"原目标承受 3 点（实际 %d）" % int(k.state.players["p2"]["hp"]))
+	_ok_if(int(k.state.players["p3"]["hp"]) == hp3 - 3,
+		"响应参战者也承受 3 点（实际 %d）" % int(k.state.players["p3"]["hp"]))
+	_ok_if(int(k.state.players["p1"]["hp"]) == hp1 - 2,
+		"响应者的反击落地（实际 %d）" % int(k.state.players["p1"]["hp"]))
+	_ok_if(int(k.state.players["p4"]["hp"]) == hp4, "队友用能力卡不参战，不掉血")
+	_ok_if(k.state.phase == "ACTION", "事务结束后回到行动阶段")
+
+
+# ---------------------------------------------------------------- 2. 前置只一次
+
+func _test_front_effects_once() -> void:
+	_respond = {"p2": false, "p3": true, "p4": false}
+	var k = _battle({"p1": ["t_strike"], "p2": ["basic_attack"], "p3": ["t_riposte"], "p4": ["basic_attack"]}, 5102)
+	var pos0: int = int(k.state.players["p1"]["position"])
+	k.play_card("p1", "t_strike", "p2")
+	var pos1: int = int(k.state.players["p1"]["position"])
+	_ok_if(k.state.distance(pos0, pos1) == 1, "前进只走 1 格（实际 %d 格）" % k.state.distance(pos0, pos1))
+	_ok_if((k.state.players["p1"]["hand"] as Array).size() == 1,
+		"抽牌只执行一次（手牌 %d 张）" % (k.state.players["p1"]["hand"] as Array).size())
+
+
+# ---------------------------------------------------------------- 3. 位移重判
+
+func _test_push_breaks_range() -> void:
+	_respond = {"p2": true, "p3": true, "p4": false}
+	var k = _battle({"p1": ["t_strike"], "p2": ["t_push"], "p3": ["t_riposte"], "p4": ["basic_attack"]}, 5103)
+	var hp2: int = int(k.state.players["p2"]["hp"])
+	var hp3: int = int(k.state.players["p3"]["hp"])
+	var hp1: int = int(k.state.players["p1"]["hp"])
+	var ok: bool = k.play_card("p1", "t_strike", "p2")
+	_ok_if(ok, "带击退的响应场景打出成功")
+	_ok_if(int(k.state.players["p2"]["hp"]) == hp2 - 3, "第一单元正常结算")
+	_ok_if(int(k.state.players["p3"]["hp"]) == hp3, "被推远后第三单元重判距离并跳过")
+	_ok_if(int(k.state.players["p1"]["hp"]) == hp1, "击退卡没有伤害，攻击者不掉血")
+
+
+# ---------------------------------------------------------------- 4. 队友攻击卡
+
+func _test_ally_strike_blocked() -> void:
+	_respond = {"p2": false, "p3": false, "p4": true}
+	var k = _battle({"p1": ["t_strike"], "p2": ["basic_attack"], "p3": ["basic_attack"], "p4": ["t_any_strike"]}, 5104)
+	var hp4: int = int(k.state.players["p4"]["hp"])
+	var en4: int = int(k.state.players["p4"]["energy"])
+	k.play_card("p1", "t_strike", "p2")
+	_ok_if(int(k.state.players["p4"]["hp"]) == hp4, "队友的攻击卡不被允许响应")
+	_ok_if(int(k.state.players["p4"]["energy"]) == en4, "队友没有支付能量")
+	_ok_if((k.state.players["p4"]["hand"] as Array).has("t_any_strike"), "队友的攻击卡仍在手里")
+
+
+# ---------------------------------------------------------------- 5. 取消先于效果
+
+func _test_counter_cancels_before_effects() -> void:
+	_respond = {"p2": true, "p3": false, "p4": false}
+	var k = _battle({"p1": ["t_strike"], "p2": ["template_counter"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5105)
+	var hp2: int = int(k.state.players["p2"]["hp"])
+	var pos0: int = int(k.state.players["p1"]["position"])
+	k.play_card("p1", "t_strike", "p2")
+	_ok_if(int(k.state.players["p2"]["hp"]) == hp2, "取消后原目标不掉血")
+	_ok_if(int(k.state.players["p1"]["position"]) == pos0, "取消后前进没有发生")
+	_ok_if((k.state.players["p1"]["hand"] as Array).is_empty(), "取消后抽牌没有发生")
+	_ok_if(k.state.phase == "ACTION", "取消后恢复正常阶段")
+
+
+# ---------------------------------------------------------------- 6. 相杀：双方伤害都落地再判死
+
+func _test_mutual_kill() -> void:
+	_respond = {"p2": true, "p3": false, "p4": false}
+	var k = _battle({"p1": ["t_finisher"], "p2": ["t_riposte"], "p3": [], "p4": []}, 5106)
+	k.state.players["p1"]["hp"] = 2
+	k.state.players["p2"]["hp"] = 3
+	var ok: bool = k.play_card("p1", "t_finisher", "p2")
+	_ok_if(ok, "终结卡打出成功")
+	_ok_if(not bool(k.state.players["p2"]["alive"]), "相杀：目标 3 点伤害落地后被击败")
+	_ok_if(not bool(k.state.players["p1"]["alive"]), "相杀：反击 2 点也落地，双方同时被击败（不因先结算而占便宜）")
+
+
+# ---------------------------------------------------------------- 断言
+
+func _ok_if(cond: bool, msg: String) -> void:
+	if cond:
+		passed += 1
+		print("  [通过] " + msg)
+	else:
+		failed += 1
+		print("  [失败] " + msg)

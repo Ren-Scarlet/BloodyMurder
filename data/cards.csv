@@ -1,0 +1,19 @@
+﻿编号,名称,费用,等级,类型,词条,标签,射程,目标,效果,描述,归属,卡图,高级(JSON)
+attack_boost,攻击强化,1,1,技能,,强化，快速,0,自己,攻击力+1 3回合,快速，接下来三个回合，你的最终伤害 +1。,,attack_boost.jpg,"{""speed"": ""quick""}"
+basic_attack,普通攻击,1,1,攻击,,攻击,3,单体敌方3,造成3点伤害,对射程 3 以内的一名目标造成 3 点伤害。,,,"{""speed"": ""normal""}"
+curse_technique,无下限术式,1,1,技能,,特殊，咒力，专属,0,自己,如果咒力不低于3：（消耗3点咒力，不可选中1回合）,消耗 3 点咒力激活：本回合你不会受到伤害与被命中。,,curse_technique.jpg,"{""speed"": ""normal""}"
+spirit_bolt,灵击符,2,1,攻击,,攻击，灵击,4,单体敌方4,造成2点伤害，冲刺1格,造成 2 点伤害并移动 1 格。,,spirit_bolt.jpg,"{""speed"": ""normal""}"
+dodge,闪避,1,1,技能,,移动，防御,0,自己,冲刺3格,移动 3 格。,,dodge.jpg,"{""speed"": ""quick""}"
+guard,防御,1,1,技能,,防御,0,自己,获得3点护盾,获得 3 点护盾，抵挡 3 点伤害。,,guard.jpg,"{""speed"": ""quick""}"
+sword,绯想之剑,2,1,攻击,,攻击，近战,2,单体敌方2,造成3点伤害,造成 3 点伤害。,,sword.jpg,"{""speed"": ""normal""}"
+heal,治愈,1,1,技能,,恢复,0,自己,治疗3点生命,恢复 3 点生命。,,heal.jpg,"{""speed"": ""normal""}"
+charge,充能,0,1,技能,,能量，快速,0,自己,获得2点能量,恢复 2 点能量。,,charge.jpg,"{""speed"": ""quick""}"
+dash,疾行,0,1,技能,,移动,0,自己,冲刺2格,移动 2 格。,,dash.jpg,"{""speed"": ""normal""}"
+template_strike,范本斩,1,1,攻击,,攻击，专属,2,单体敌方2,造成3点伤害,对射程 2 内一名敌人造成 3 点伤害。,_template,,"{""speed"": ""normal""}"
+flash_assault,闪击,1,1,攻击,先制,攻击，移动，专属,0,自己,前进2格，对相邻的一名敌人造成3点伤害,"先制，前进2格，对0-1格内一名敌人造成3点伤害。
+派生「闪击战术」：此卡获得快速，命中时抽一张牌。
+生命值不高于6：此卡先手打出时，你不会受到相杀伤害。",_template,,"{""derive"": {""name"": ""闪击战术"", ""when"": {""type"": ""level"", ""cmp"": "">="", ""value"": 2}, ""add_keywords"": [""快速""], ""on_hit"": [{""op"": ""draw"", ""count"": 1}]}, ""speed"": ""normal""}"
+flash_assault_plus,闪击+,2,2,攻击,先制,攻击，移动，专属,0,自己,前进3格，对相邻的一名敌人造成4点伤害,先制，前进3格，对0-1格内一名敌人造成4点伤害。,_template,,"{""speed"": ""normal""}"
+template_counter,范本见切,1,1,技能,,响应，防御，专属,0,自己,取消:counter,响应：敌方打出一张卡时，消耗 1 点能量取消它。这张卡只能用于响应。,_template,,"{""reaction"": {""on"": [""card_played""], ""for"": ""enemy"", ""priority"": 20, ""cost"": 1}, ""speed"": ""quick"", ""unplayable"": true}"
+template_riposte,范本反击,2,1,技能,,响应，攻击，专属,0,自己,对原卡施放者造成2点伤害,响应：敌方打出一张卡时，对其造成 2 点伤害（伤害先结算）。,_template,,"{""reaction"": {""on"": [""card_played""], ""for"": ""enemy"", ""priority"": 10, ""cost"": 2}, ""speed"": ""quick"", ""unplayable"": true}"
+example_row,示例卡·连斩,2,1,攻击,,攻击,1,单体敌方1,对相邻的一名敌人造成4点伤害，抽1张牌,对相邻敌人造成4点伤害，抽1张牌。,_template,,

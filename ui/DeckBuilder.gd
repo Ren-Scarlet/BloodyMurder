@@ -28,29 +28,21 @@ var _toast_lbl: Label
 
 func _ready() -> void:
 	_load_pool()
-	_build_ui()
 	if Session.seats.is_empty():
 		# 防止直接运行本场景时无数据
-		Session.add_seat("示例角色", 0, "玩家 1")
-		Session.add_seat("示例角色", 1, "玩家 2")
+		Session.add_seat("gojo_example", 0, "玩家 1")
+		Session.add_seat("black_witch_example", 1, "玩家 2")
+	_build_ui()
 	_load_seat_deck()
 	_rebuild_pool()
 	_rebuild_deck()
 
 func _load_pool() -> void:
-	var f := FileAccess.open("res://data/cards.json", FileAccess.READ)
-	if f == null:
-		return
-	var j := JSON.new()
-	if j.parse(f.get_as_text()) != OK:
-		return
-	var data = j.get_data()
-	if not (data is Dictionary):
-		return
-	for k in (data as Dictionary).keys():
-		var d = (data as Dictionary)[k]
-		if d is Dictionary:
-			(d as Dictionary)["id"] = str(k)
+	# 走内容库而不是直接读 cards.json：这样角色目录里的专属卡也会出现在卡池里。
+	_pool.clear()
+	for cid in GameRegistry.all_card_ids():
+		var d: Dictionary = GameRegistry.get_card(str(cid))
+		if not d.is_empty():
 			_pool.append(d)
 
 func _build_ui() -> void:

@@ -2,37 +2,43 @@
   {
     "id": "sunny",
     "name": "晴天",
-    "text": "天气占位：数据可在 data/weather.json 自行补充。",
+    "text": "回合开始恢复 3 点能量（占位值，待补天气机制）。",
+    "energy_regen": 3,
     "image": ""
   },
   {
     "id": "typhoon",
     "name": "台风",
-    "text": "天气占位：数据可在 data/weather.json 自行补充。",
+    "text": "回合开始恢复 2 点能量（占位值）。",
+    "energy_regen": 2,
     "image": ""
   },
   {
     "id": "diamond_dust",
     "name": "钻石尘",
-    "text": "天气占位：数据可在 data/weather.json 自行补充。",
+    "text": "回合开始恢复 2 点能量（占位值）。",
+    "energy_regen": 2,
     "image": ""
   },
   {
     "id": "aurora",
     "name": "极光天",
-    "text": "天气占位：数据可在 data/weather.json 自行补充。",
+    "text": "回合开始恢复 3 点能量（占位值）。",
+    "energy_regen": 3,
     "image": ""
   },
   {
     "id": "mist_rain",
     "name": "雾雨",
-    "text": "天气占位：数据可在 data/weather.json 自行补充。",
+    "text": "回合开始只恢复 1 点能量（占位值）。",
+    "energy_regen": 1,
     "image": ""
   },
   {
     "id": "cloudy",
     "name": "阴天",
-    "text": "天气占位：数据可在 data/weather.json 自行补充。",
+    "text": "回合开始恢复 2 点能量（占位值）。",
+    "energy_regen": 2,
     "image": ""
   }
 ]

@@ -17,8 +17,18 @@ static func exec(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	match kind:
 		"damage":
 			_damage(kernel, op, ctx)
+		"drain":
+			_drain(kernel, op, ctx)
+		"lose_hp":
+			_lose_hp(kernel, op, ctx)
 		"heal":
 			_heal(kernel, op, ctx)
+		"revive":
+			_revive(kernel, op, ctx)
+		"modify_max_hp":
+			_modify_max_hp(kernel, op, ctx)
+		"execute":
+			_execute(kernel, op, ctx)
 		"shield":
 			_shield(kernel, op, ctx)
 		"gain_energy":
@@ -67,6 +77,19 @@ static func _ids(kernel, op: Dictionary, ctx: Dictionary, fallback: String) -> A
 	var sel = op.get("target", fallback)
 	return kernel.resolve_targets(sel, ctx)
 
+# 复活等效果要能选中已死亡单位，跳过 by-alive 过滤
+static func _ids_including_dead(kernel, op: Dictionary, ctx: Dictionary, fallback: String) -> Array:
+	var sel = op.get("target", fallback)
+	if sel is String and kernel.state.players.has(str(sel)):
+		return [str(sel)]
+	if sel is Array:
+		var out: Array = []
+		for pid in sel:
+			if kernel.state.players.has(str(pid)):
+				out.append(str(pid))
+		return out
+	return _ids(kernel, op, ctx, fallback)
+
 static func _source(kernel, op: Dictionary, ctx: Dictionary) -> String:
 	var s := str(op.get("source", "source"))
 	var pid := str(ctx.get("source_id", ""))
@@ -78,14 +101,54 @@ static func _source(kernel, op: Dictionary, ctx: Dictionary) -> String:
 		return str(ctx.get("source_id", ""))
 	return pid
 
+# 效果数值：优先用卡面写死的 amount；没写就按 amount_ref 从结算上下文里取。
+# 「连击 / 吸血 / 反伤」这类词条需要引用「本次实际伤害」，就靠这个读。
+static func _number(op: Dictionary, ctx: Dictionary) -> int:
+	if op.has("amount"):
+		return int(op["amount"])
+	var ref := str(op.get("amount_ref", ""))
+	if ref == "":
+		return 0
+	var n := int(ctx.get(ref, 0))
+	if op.has("ratio"):
+		n = int(round(float(n) * float(op["ratio"])))
+	return n
+
 # ---------------------------------------------------------------- 伤害 / 治疗
 
 static func _damage(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	var src := _source(kernel, op, ctx)
+	var opts := _damage_opts(op, ctx)
+	if op.get("segments", null) is Array and not (op["segments"] as Array).is_empty():
+		_damage_segments(kernel, op, ctx, opts)
+		return
+	var amount := _number(op, ctx)
 	for tid in _ids(kernel, op, ctx, "selected"):
-		deal_damage(kernel, src, str(tid), int(op.get("amount", 0)), op)
+		if not _emit_before_attack(kernel, src, str(tid)):
+			continue
+		deal_damage(kernel, src, str(tid), amount, opts)
 		if not kernel.is_running():
 			return
+
+
+# 「一次攻击」的开头：幻影这类「免疫整次攻击（含多段）」的词条挂在这里。
+# 返回 false = 这次攻击被整段挡掉了。
+static func _emit_before_attack(kernel, src: String, tid: String) -> bool:
+	var actx := {
+		"source_id": src, "owner_id": src, "target_id": tid,
+		"card": kernel.current_card(), "active_card": kernel.current_card(),
+		"active_card_owner": src, "state": kernel.state
+	}
+	kernel.emit_event("before_attack", actx)
+	return not bool(actx.get("cancelled", false))
+
+# 相杀时双方伤害先落地、后统一判死：事务会在两个单元都结算完再 check_death
+static func _damage_opts(op: Dictionary, ctx: Dictionary) -> Dictionary:
+	if not bool(ctx.get("defer_death", false)) or bool(op.get("defer_death", false)):
+		return op
+	var out: Dictionary = op.duplicate()
+	out["defer_death"] = true
+	return out
 
 static func deal_damage(kernel, source_id: String, target_id: String, amount: int, opts: Dictionary = {}) -> int:
 	var state = kernel.state
@@ -101,31 +164,75 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 		"amount": amount,
 		"damage_type": str(opts.get("damage_type", "normal")),
 		"ignore_shield": bool(opts.get("ignore_shield", false)),
+		"pierce": maxi(0, int(opts.get("pierce", 0))),
 		"card": kernel.current_card(),
+		# 让「卡牌词条」能收到伤害事件
+		"active_card": kernel.current_card(),
+		"active_card_owner": source_id,
 		"state": state
 	}
+	# 卡牌词条的「伤害策略」：全部从数据来，内核不认词条名
+	var cur: Dictionary = kernel.current_card()
+	if not cur.is_empty():
+		var pctx := {
+			"source_id": source_id, "owner_id": source_id, "target_id": target_id,
+			"card": cur, "active_card": cur, "active_card_owner": source_id,
+			"candidate_id": target_id, "state": state
+		}
+		ectx["ignore_block"] = bool(kernel.keyword_policy(cur, pctx, "ignore_block", false))
+		ectx["crit"] = bool(kernel.keyword_policy(cur, pctx, "crit", false))
+		ectx["crit_bonus"] = int(kernel.keyword_policy(cur, pctx, "crit_bonus", 0))
+		ectx["execute"] = bool(kernel.keyword_policy(cur, pctx, "pierce_resolve", false))
+		ectx["no_trade"] = bool(kernel.keyword_policy(cur, pctx, "no_trade", false))
 	kernel.emit_event("before_damage", ectx)
 	if bool(ectx.get("cancelled", false)):
 		state.log({"type": "DAMAGE_BLOCKED", "player": source_id, "target": target_id, "reason": str(ectx.get("cancel_reason", ""))})
 		return 0
 	var amt := maxi(0, int(ectx.get("amount", amount)))
 	amt = _apply_modifiers(state, source_id, "damage_dealt", amt)
-	amt = _apply_modifiers(state, target_id, "damage_taken", amt)
+	# 贯穿：无法被抵挡 → 不经过「抵挡/取消」这类 damage_taken 修正
+	if not bool(ectx.get("ignore_block", false)):
+		amt = _apply_modifiers(state, target_id, "damage_taken", amt)
+	# 暴击：D6 出 6 视为暴击，最终伤害 +1（暴击伤害提升再加）
+	if bool(ectx.get("crit", false)):
+		if int(state.rng_range(1, 6)) == 6:
+			var bonus := 1 + int(ectx.get("crit_bonus", 0)) + _modifier_total(state, source_id, "crit_bonus")
+			amt += bonus
+			state.log({"type": "CRIT", "player": source_id, "target": target_id, "bonus": bonus})
+	amt = maxi(0, amt)
+	ectx["amount"] = amt
+	kernel.emit_event("modify_damage", ectx)
+	if bool(ectx.get("cancelled", false)):
+		return 0
 	ectx["amount"] = amt
 	kernel.emit_event("modify_damage", ectx)
 	if bool(ectx.get("cancelled", false)):
 		return 0
 	amt = maxi(0, int(ectx.get("amount", amt)))
+	# 穿透：这部分伤害不经过护盾
+	var pierce := clampi(int(ectx.get("pierce", 0)), 0, amt)
+	var shield_part := amt - pierce
 	var absorbed := 0
 	if not bool(ectx.get("ignore_shield", false)):
 		var shield := maxi(0, int(state.players[target_id].get("shield", 0)))
-		if shield > 0 and amt > 0:
-			absorbed = mini(shield, amt)
+		if shield > 0 and shield_part > 0:
+			absorbed = mini(shield, shield_part)
 			state.players[target_id]["shield"] = shield - absorbed
-			amt -= absorbed
-	var dealt := amt
+	var dealt := shield_part - absorbed + pierce
 	if dealt > 0:
 		state.players[target_id]["hp"] = int(state.players[target_id].get("hp", 0)) - dealt
+		# 命中时：卡牌/词条的 on_hit 在这里结算（抽牌、连击、附加状态等）
+		kernel.emit_event("hit", {
+			"source_id": source_id,
+			"owner_id": source_id,
+			"target_id": target_id,
+			"amount": dealt,
+			"damage_type": str(ectx.get("damage_type", "normal")),
+			"card": kernel.current_card(),
+			"active_card": ectx.get("active_card", kernel.current_card()),
+			"active_card_owner": str(ectx.get("active_card_owner", source_id)),
+			"state": state
+		})
 	ectx["dealt"] = dealt
 	ectx["absorbed"] = absorbed
 	ectx["event"] = "after_damage"
@@ -137,13 +244,121 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 		"amount": dealt,
 		"absorbed": absorbed
 	})
-	kernel.check_death(target_id, source_id)
+	if not bool(opts.get("defer_death", false)):
+		kernel.check_death(target_id, source_id, {"execute": bool(ectx.get("execute", false))})
 	return dealt
+
+
+# 多段/多次伤害：卡面写 segments:[3,1,1] 就拆成多次结算。
+# 第 2 段起标 multi=true，供「仅多段能相杀多段」这类规则识别。
+static func _damage_segments(kernel, op: Dictionary, ctx: Dictionary, opts: Dictionary) -> void:
+	var src := _source(kernel, op, ctx)
+	for tid in _ids(kernel, op, ctx, "selected"):
+		if not _emit_before_attack(kernel, src, str(tid)):
+			continue
+		for i in range(op["segments"].size()):
+			var o2: Dictionary = opts.duplicate()
+			o2["segment"] = i
+			o2["multi"] = i > 0
+			deal_damage(kernel, src, str(tid), int(op["segments"][i]), o2)
+			if not kernel.is_running():
+				return
 
 static func _heal(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	var src := _source(kernel, op, ctx)
+	var amount := _number(op, ctx)
 	for tid in _ids(kernel, op, ctx, "self"):
-		heal(kernel, src, str(tid), int(op.get("amount", 0)))
+		heal(kernel, src, str(tid), amount)
+
+# 吸血：造成伤害后按实际伤害回复自身
+static func _drain(kernel, op: Dictionary, ctx: Dictionary) -> void:
+	var src := _source(kernel, op, ctx)
+	var opts := _damage_opts(op, ctx)
+	for tid in _ids(kernel, op, ctx, "selected"):
+		var dealt := deal_damage(kernel, src, str(tid), int(op.get("amount", 0)), opts)
+		if dealt > 0:
+			heal(kernel, src, src, int(round(float(dealt) * float(op.get("ratio", 1.0)))))
+		if not kernel.is_running():
+			return
+
+# 失去生命：无视护盾与增减伤，用于代价、中毒、反噬
+static func _lose_hp(kernel, op: Dictionary, ctx: Dictionary) -> void:
+	var src := _source(kernel, op, ctx)
+	var amount := _number(op, ctx)
+	for tid in _ids(kernel, op, ctx, "self"):
+		lose_hp(kernel, src, str(tid), amount)
+
+static func lose_hp(kernel, source_id: String, target_id: String, amount: int) -> int:
+	var state = kernel.state
+	if state == null or not state.players.has(target_id) or not state.is_alive(target_id):
+		return 0
+	if amount <= 0:
+		return 0
+	var u: Dictionary = state.players[target_id]
+	var lost := mini(amount, int(u.get("hp", 0)))
+	u["hp"] = int(u.get("hp", 0)) - lost
+	state.log({"type": "HP_LOSS", "player": source_id, "target": target_id, "amount": lost})
+	kernel.emit_event("hp_lost", {
+		"source_id": source_id, "owner_id": source_id, "target_id": target_id,
+		"amount": lost, "state": state
+	})
+	kernel.check_death(target_id, source_id)
+	return lost
+
+# 复活：只在死亡后可用；target 可以直接写单位 id
+static func _revive(kernel, op: Dictionary, ctx: Dictionary) -> void:
+	for tid in _ids_including_dead(kernel, op, ctx, "self"):
+		revive(kernel, str(tid), int(op.get("hp", 1)))
+
+static func revive(kernel, pid: String, hp: int) -> bool:
+	var state = kernel.state
+	if state == null or not state.players.has(pid):
+		return false
+	var u: Dictionary = state.players[pid]
+	if bool(u.get("alive", false)):
+		return false
+	u["alive"] = true
+	u["hp"] = clampi(hp, 1, maxi(1, int(u.get("max_hp", 1))))
+	u["shield"] = 0
+	state.log({"type": "REVIVE", "player": pid, "hp": int(u["hp"])})
+	kernel.emit_event("unit_revived", {
+		"source_id": pid, "owner_id": pid, "target_id": pid, "hp": int(u["hp"]), "state": state
+	})
+	kernel.check_win()
+	return true
+
+# 生命上限：add 时同步补血，set 时压低当前生命
+static func _modify_max_hp(kernel, op: Dictionary, ctx: Dictionary) -> void:
+	var mode := str(op.get("mode", "add"))
+	var value := int(op.get("amount", op.get("value", 0)))
+	for tid in _ids(kernel, op, ctx, "self"):
+		var u: Dictionary = kernel.state.players.get(str(tid), {})
+		if u.is_empty():
+			continue
+		var old_max := int(u.get("max_hp", 1))
+		var new_max := maxi(1, old_max + value) if mode == "add" else maxi(1, value)
+		u["max_hp"] = new_max
+		u["hp"] = clampi(int(u.get("hp", 0)) + (new_max - old_max), 0, new_max)
+		kernel.state.log({"type": "MAX_HP", "player": str(tid), "from": old_max, "to": new_max})
+		kernel.emit_event("max_hp_changed", {
+			"source_id": str(ctx.get("source_id", "")), "owner_id": str(tid),
+			"target_id": str(tid), "from": old_max, "to": new_max, "state": kernel.state
+		})
+		kernel.check_death(str(tid), str(ctx.get("source_id", "")))
+
+# 处决：生命百分比低于阈值直接击杀（对首领/残血用）
+static func _execute(kernel, op: Dictionary, ctx: Dictionary) -> void:
+	var threshold := float(op.get("threshold", 0))
+	var src := _source(kernel, op, ctx)
+	for tid in _ids(kernel, op, ctx, "selected"):
+		var u: Dictionary = kernel.state.players.get(str(tid), {})
+		if u.is_empty():
+			continue
+		var pct := float(int(u.get("hp", 0))) * 100.0 / float(maxi(1, int(u.get("max_hp", 1))))
+		if pct <= threshold:
+			lose_hp(kernel, src, str(tid), int(u.get("hp", 0)))
+		if not kernel.is_running():
+			return
 
 static func heal(kernel, source_id: String, target_id: String, amount: int) -> int:
 	var state = kernel.state
@@ -184,7 +399,7 @@ static func _shield(kernel, op: Dictionary, ctx: Dictionary) -> void:
 		if not kernel.state.players.has(str(tid)):
 			continue
 		var u: Dictionary = kernel.state.players[str(tid)]
-		var amt := int(op.get("amount", 0))
+		var amt := _number(op, ctx)
 		u["shield"] = maxi(0, int(u.get("shield", 0)) + amt)
 		kernel.state.log({"type": "SHIELD", "player": src, "target": str(tid), "amount": amt})
 		kernel.emit_event("shield_gained", {"source_id": src, "owner_id": str(tid), "target_id": str(tid), "amount": amt, "state": kernel.state})
@@ -284,7 +499,7 @@ static func apply_status(kernel, pid: String, status_id: String, stacks: int, du
 			existing["stacks"] = mini(int(existing.get("stacks", 1)) + stacks, int(def.get("max_stacks", 99)))
 		elif mode == "replace":
 			existing["stacks"] = stacks
-		existing["duration"] = maxi(int(existing.get("duration", 0)), duration_turns) if mode != "replace" else duration_turns
+		existing["duration"] = (maxi(int(existing.get("duration", 0)), duration_turns) if mode != "replace" else duration_turns)
 		all[status_id] = existing
 	u["statuses"] = all
 	state.log({"type": "STATUS", "player": pid, "status": status_id, "stacks": stacks, "duration": duration_turns})
@@ -293,16 +508,26 @@ static func apply_status(kernel, pid: String, status_id: String, stacks: int, du
 
 static func _remove_status(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	var sid := str(op.get("status", ""))
+	var n := int(op.get("stacks", 0))
 	for tid in _ids(kernel, op, ctx, "self"):
-		remove_status(kernel, str(tid), sid)
+		remove_status(kernel, str(tid), sid, n)
 
-static func remove_status(kernel, pid: String, status_id: String) -> void:
+static func remove_status(kernel, pid: String, status_id: String, n: int = 0) -> void:
 	var u: Dictionary = kernel.state.players.get(pid, {})
 	if u.is_empty():
 		return
 	var all: Dictionary = u.get("statuses", {})
 	if not all.has(status_id):
 		return
+	# n > 0 时只减层，减到 0 才移除（幻影这类「每层挡一次」的用法）
+	if n > 0 and all.has(status_id):
+		var inst: Dictionary = all[status_id]
+		inst["stacks"] = int(inst.get("stacks", 1)) - n
+		if int(inst["stacks"]) > 0:
+			all[status_id] = inst
+			u["statuses"] = all
+			kernel.state.log({"type": "STATUS_TICK", "player": pid, "status": status_id, "stacks": int(inst["stacks"])})
+			return
 	all.erase(status_id)
 	u["statuses"] = all
 	kernel.state.log({"type": "STATUS_END", "player": pid, "status": status_id})
@@ -367,6 +592,10 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 		var pid := str(tid)
 		if not kernel.state.players.has(pid):
 			continue
+		# 定身 / 禁锢：不能移动
+		if bool((kernel.control_of(pid) as Dictionary).get("no_move", false)):
+			kernel.state.log({"type": "MOVE_BLOCKED", "player": pid})
+			continue
 		var u: Dictionary = kernel.state.players[pid]
 		var from_pos := int(u.get("position", 0))
 		var to_pos := from_pos
@@ -374,19 +603,23 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			to_pos = int(op["cell"])
 		else:
 			var anchor := _move_anchor(kernel, op, ctx, pid, mode)
-			if anchor != "":
-				var from_cell := kernel.state.cell_of(from_pos)
-				var to_cell := kernel.state.cell_of(anchor)
+			if anchor != "" and kernel.state.players.has(anchor):
+				var anchor_pos: int = int(kernel.state.players[anchor].get("position", from_pos))
+				var from_cell: Vector2i = kernel.state.cell_of(from_pos)
+				var to_cell: Vector2i = kernel.state.cell_of(anchor_pos)
 				var dir := Vector2i(signi(to_cell.x - from_cell.x), signi(to_cell.y - from_cell.y))
 				if dir == Vector2i.ZERO:
 					dir = Vector2i(1, 0)
+				# dash / push 远离锚点，pull / toward 靠近锚点
+				if mode == "dash" or mode == "push":
+					dir = -dir
 				var steps := 0
-				var cur := from_cell
+				var cur: Vector2i = from_cell
 				while steps < distance:
 					cur += dir
 					if not kernel.state.in_bounds(cur):
 						break
-					var cand := kernel.state.pos_of(cur)
+					var cand: int = kernel.state.pos_of(cur)
 					if kernel.state.is_cell_free(cand):
 						to_pos = cand
 						steps += 1
@@ -395,6 +628,8 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 		if to_pos == from_pos:
 			continue
 		to_pos = kernel.state.nearest_free_cell(from_pos, to_pos)
+		if to_pos == from_pos:
+			continue
 		u["position"] = to_pos
 		kernel.state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos})
 		kernel.emit_event("unit_moved", {"source_id": pid, "owner_id": pid, "target_id": pid, "from": from_pos, "to": to_pos, "state": kernel.state})
@@ -404,6 +639,16 @@ static func _move_anchor(kernel, op: Dictionary, ctx: Dictionary, pid: String, m
 	var u: Dictionary = state.players[pid]
 	if str(op.get("anchor", "")) != "":
 		return str(op["anchor"])
+	# 击飞/推动：锚点是施放者，远离他
+	if mode == "push":
+		var pusher := str(ctx.get("source_id", ""))
+		if pusher != "" and pusher != pid and state.players.has(pusher) and state.is_alive(pusher):
+			return pusher
+	# 前进 / 冲刺 / 牵引：优先朝玩家选定的目标
+	var picked := str(ctx.get("target_id", ""))
+	if picked != "" and picked != pid and state.players.has(picked) and state.is_alive(picked):
+		if mode != "pull" and mode != "teleport":
+			return picked
 	var enemies: Array = state.enemies_of(pid)
 	if mode == "pull" or mode == "toward":
 		var src := str(ctx.get("source_id", ""))
@@ -414,7 +659,7 @@ static func _move_anchor(kernel, op: Dictionary, ctx: Dictionary, pid: String, m
 	var nearest := str(enemies[0])
 	var best := 999999
 	for e in enemies:
-		var d := state.distance(int(u.get("position", 0)), int(state.players[str(e)].get("position", 0)))
+		var d: int = state.distance(int(u.get("position", 0)), int(state.players[str(e)].get("position", 0)))
 		if d < best:
 			best = d
 			nearest = str(e)
@@ -479,6 +724,17 @@ static func _run_script(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	script.call_hook(str(op.get("hook", "")), ctx)
 
 # ---------------------------------------------------------------- 数值修正
+
+# 只累加同一个 stat 的固定值（暴击伤害提升这类）
+static func _modifier_total(state, pid: String, stat: String) -> int:
+	if not state.players.has(pid):
+		return 0
+	var flat := 0
+	for mod in state.players[pid].get("modifiers", []):
+		if str(mod.get("stat", "")) == stat and str(mod.get("mode", "add")) != "mul":
+			flat += int(mod.get("value", 0))
+	return flat
+
 
 static func _apply_modifiers(state, pid: String, stat: String, value: int) -> int:
 	if not state.players.has(pid):

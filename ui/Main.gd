@@ -57,6 +57,15 @@ var _mulligan_selected: Array = []
 var _callback: Callable = Callable()
 var _logged: int = 0
 
+# ---------------- 点选交互（出牌选目标 / 主动走位） ----------------
+const PICK_NONE := 0
+const PICK_TARGET := 1
+const PICK_MOVE := 2
+var _pick_mode: int = PICK_NONE
+var _pending_card: String = ""
+var _pick_cells: Dictionary = {}     # 格索引 -> true（目标模式里值为单位 id）
+var _cell_base: Dictionary = {}      # 格索引 -> 原始 StyleBoxFlat
+
 # ================================================================ 生命周期
 
 func _ready() -> void:
@@ -68,6 +77,7 @@ func _ready() -> void:
 	var specs := _build_player_specs()
 	RuleEngine.start_game(specs)
 	_startup_procedure()      # 抽令咒 + 随机出生点
+	RuleEngine.apply_omens(Session.selected_omens)   # 令咒的全局效果挂到内核
 	_show_omens()
 	_setup_tokens()
 	_start_mulligan()         # 开局调度手牌：四名玩家依次换牌
@@ -81,10 +91,13 @@ func _build_player_specs() -> Array:
 				"id": "p%d" % (i + 1),
 				"character_id": str(s.get("character_id", "")),
 				"team": int(s.get("team", i % 2)),
-				"name": str(s.get("name", "玩家 %d" % (i + 1)))
+				"name": str(s.get("name", "玩家 %d" % (i + 1))),
+				"deck": Session.get_deck(str(s.get("character_id", "")))
 			})
 	else:
-		# 直接运行本场景时的演示数据
+		# 没走选人流程（比如直接在编辑器里运行本场景）时的兜底阵容，仅供调试。
+		# 正式流程应从 ui/SelectCharacter.tscn 进入，Session.seats 会带真实角色与卡组。
+		push_warning("Session.seats 不足 2 人：使用演示阵容直接开局，这不是正式对局")
 		specs = [
 			{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "玩家 1"},
 			{"id": "p2", "character_id": "black_witch_example", "team": 1, "name": "玩家 2"},
@@ -93,7 +106,7 @@ func _build_player_specs() -> Array:
 		]
 	return specs
 
-# 开局流程：随机抽 3 张令咒 + 随机决定初始地点
+# 开局流程：随机抽 3 张令咒；出生点由内核统一分配（保证射程内可交互）
 func _startup_procedure() -> void:
 	if RuleEngine.state == null:
 		return
@@ -104,23 +117,14 @@ func _startup_procedure() -> void:
 	for i in range(mini(3, pool.size())):
 		Session.selected_omens.append((pool[i] as Dictionary).duplicate())
 
-	# 随机出生点：从棋盘可用格子里随机分配，互不重复
-	var total: int = MAP_COLS * MAP_ROWS
-	var candidates: Array = []
-	for i in range(total):
-		candidates.append(i)
-	candidates.shuffle()
+	# 内核已经按队伍铺开出生点，这里只做记录，不再随机覆盖
 	Session.start_positions.clear()
-	var ids: Array = RuleEngine.state.player_ids()
-	for i in range(ids.size()):
-		var pid := str(ids[i])
-		var char_id := str(RuleEngine.state.players[pid].get("character_id", ""))
-		var cell_idx: int = int(candidates[i % candidates.size()])
-		Session.start_positions[char_id] = cell_idx
-		RuleEngine.state.players[pid]["position"] = cell_idx
+	for pid in RuleEngine.state.player_ids():
+		var p: Dictionary = RuleEngine.state.players[str(pid)]
+		Session.start_positions[str(p.get("character_id", ""))] = int(p.get("position", 0))
 
-	RuleEngine.state.action_log.append({
-		"type": "GAME_START", "player": "", "round": 1,
+	RuleEngine.state.log({
+		"type": "GAME_START", "player": "",
 		"omens": Session.selected_omens.map(func(o): return str((o as Dictionary).get("name", "")))
 	})
 	RuleEngine.emit_state()
@@ -260,7 +264,12 @@ func _make_cell(r: int, c: int) -> Control:
 	var shade := Color(0.16, 0.19, 0.23, 0.55)
 	if (r + c) % 2 == 0:
 		shade = Color(0.22, 0.25, 0.29, 0.55)
-	cell.add_theme_stylebox_override("panel", _sb(shade, Color(0.30, 0.34, 0.40, 0.7), 1, 0))
+	var base := _sb(shade, Color(0.30, 0.34, 0.40, 0.7), 1, 0)
+	cell.add_theme_stylebox_override("panel", base)
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+	var idx := r * MAP_COLS + c
+	_cell_base[idx] = base
+	cell.gui_input.connect(_on_cell_gui_input.bind(idx))
 	return cell
 
 func _setup_tokens() -> void:
@@ -303,6 +312,9 @@ func _refresh_tokens() -> void:
 				ch.queue_free()
 	for pid in _token_cells.keys():
 		var idx: int = int(_token_cells[pid])
+		if RuleEngine.state != null and RuleEngine.state.players.has(str(pid)):
+			idx = int(RuleEngine.state.players[str(pid)].get("position", idx))
+			_token_cells[str(pid)] = idx
 		if idx < 0 or idx >= _board_grid.get_child_count():
 			continue
 		var cell := _board_grid.get_child(idx) as Panel
@@ -312,6 +324,7 @@ func _refresh_tokens() -> void:
 		tok.text = "◆"
 		tok.set_meta("token", true)
 		tok.set_anchors_preset(15)
+		tok.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		tok.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tok.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		tok.add_theme_font_size_override("font_size", 17)
@@ -481,7 +494,11 @@ func _hand_card(card_id: String, card: Dictionary) -> Control:
 	var btn := Button.new()
 	btn.size = Vector2(128, 186)
 	btn.clip_contents = true
-	btn.add_theme_stylebox_override("normal", _sb(Color(0.10, 0.12, 0.17), C_GOLD, 2, 6))
+	var is_pending := card_id == _pending_card
+	btn.add_theme_stylebox_override("normal", _sb(
+		Color(0.16, 0.19, 0.26) if is_pending else Color(0.10, 0.12, 0.17),
+		Color(1.0, 0.90, 0.55) if is_pending else C_GOLD,
+		3 if is_pending else 2, 6))
 	btn.add_theme_stylebox_override("hover", _sb(Color(0.16, 0.19, 0.26), Color(1.0, 0.86, 0.5), 2, 6))
 	btn.add_theme_stylebox_override("pressed", _sb(Color(0.18, 0.21, 0.28), Color(1.0, 0.86, 0.5), 2, 6))
 
@@ -832,7 +849,10 @@ func _on_prompt(prompt: Dictionary, callback: Callable) -> void:
 	elif ptype == "CHOOSE_OPTION":
 		var options: Array = prompt.get("options", [])
 		for i in range(options.size()):
-			_add_btn("选项 %d" % (i + 1), {"index": i})
+			var label := "选项 %d" % (i + 1)
+			if options[i] is Dictionary and str((options[i] as Dictionary).get("label", "")) != "":
+				label = str((options[i] as Dictionary)["label"])
+			_add_btn(label, {"index": i})
 	else:
 		_add_btn("确 定", {"accepted": false})
 	_prompt_panel.visible = true
@@ -857,7 +877,11 @@ func _on_state_changed(data: Dictionary) -> void:
 	var players: Dictionary = data.get("players", {}) as Dictionary
 	_round_lbl.text = "◆ 第 %d 回合 ◆" % int(data.get("round", 1))
 	_weather_lbl.text = "天气：%s" % str(data.get("weather", "—"))
-	_phase_lbl.text = "当前行动：%s" % _owner_name()
+	# 状态已变：之前高亮的目标/落点全部作废，避免点到过期位置
+	_pick_mode = PICK_NONE
+	_pending_card = ""
+	_clear_highlights()
+	_phase_lbl.text = _idle_phase_text()
 	_piles_lbl.text = "牌堆 %d      弃牌堆 %d" % [
 		(data.get("deck", []) as Array).size(),
 		(data.get("discard", []) as Array).size()
@@ -908,30 +932,149 @@ func _refresh_log(data: Dictionary, players: Dictionary) -> void:
 func _on_play_card(card_id: String) -> void:
 	if RuleEngine.state == null:
 		return
+	# 已经在选目标时：点同一张 = 取消，点别的 = 换一张重新选
+	if _pick_mode != PICK_NONE:
+		var same := _pending_card == card_id
+		_clear_pick()
+		if same:
+			return
 	var owner := _current_owner()
 	var p: Dictionary = RuleEngine.state.players.get(owner, {})
-	var def: Dictionary = GameRegistry.get_card(card_id)
-	var cost: int = int(def.get("cost", 0))
+	var cost: int = RuleEngine.cost_of(owner, card_id)
 	if not p.has("hand") or not (p["hand"] as Array).has(card_id):
 		_toast("手牌中没有这张卡")
 		return
 	if int(p.get("energy", 0)) < cost:
 		_toast("能量不足，需要 %d 点" % cost)
 		return
-	var ok: bool = RuleEngine.play_card(owner, card_id, _auto_target(owner, def))
-	if not ok:
+	# 指向性卡：先高亮合法目标，等玩家点人；其余直接结算
+	if RuleEngine.card_needs_pick(owner, card_id):
+		_enter_target_pick(card_id)
+		return
+	if not RuleEngine.play_card(owner, card_id, ""):
 		_toast("此卡暂时无法打出")
 
-func _auto_target(owner: String, def: Dictionary) -> String:
-	if str(def.get("type", "")) != "attack":
-		return ""
+# ================================================================ 点选 / 走位
+
+func _idle_phase_text() -> String:
+	var owner := _owner_name()
+	if RuleEngine.state == null:
+		return "—"
+	if RuleEngine.move_range_of(_current_owner()) > 0:
+		return "当前行动：%s　·　点自己的棋子可走位" % owner
+	return "当前行动：%s" % owner
+
+func _enter_target_pick(card_id: String) -> void:
+	var owner := _current_owner()
+	var targets: Array = RuleEngine.legal_targets(owner, card_id)
+	if targets.is_empty():
+		_toast("这张卡现在没有合法目标")
+		return
+	_clear_highlights()
+	_pick_mode = PICK_TARGET
+	_pending_card = card_id
+	for tid in targets:
+		if RuleEngine.state == null or not RuleEngine.state.players.has(str(tid)):
+			continue
+		var pos := int(RuleEngine.state.players[str(tid)].get("position", -1))
+		if pos < 0:
+			continue
+		_pick_cells[pos] = str(tid)
+		_highlight_cell(pos, "target")
+	_phase_lbl.text = "选择目标　·　再点这张牌或空白处取消"
+	_refresh_hand()
+
+func _enter_move_pick() -> void:
+	var owner := _current_owner()
+	var cells: Array = RuleEngine.reachable_cells(owner)
+	if cells.is_empty():
+		_toast("本回合不能移动（次数已用完 / 被定身 / 四周被占）")
+		return
+	_clear_highlights()
+	_pick_mode = PICK_MOVE
+	_pending_card = ""
+	for pos in cells:
+		_pick_cells[int(pos)] = true
+		_highlight_cell(int(pos), "move")
+	_phase_lbl.text = "选择落点　·　本回合可走 %d 格" % RuleEngine.move_range_of(owner)
+
+# 退出点选，恢复棋盘与手牌外观
+func _clear_pick() -> void:
+	_pick_mode = PICK_NONE
+	_pending_card = ""
+	_clear_highlights()
+	_phase_lbl.text = _idle_phase_text()
+	_refresh_hand()
+
+func _highlight_cell(idx: int, kind: String) -> void:
+	if _board_grid == null:
+		return
+	var cell := _board_grid.get_child(idx) as Panel
+	if cell == null:
+		return
+	var fill := Color(0.90, 0.35, 0.35, 0.30)
+	var line := Color(1.00, 0.62, 0.48, 0.95)
+	if kind == "move":
+		fill = Color(0.35, 0.85, 0.55, 0.24)
+		line = Color(0.55, 1.00, 0.75, 0.85)
+	cell.add_theme_stylebox_override("panel", _sb(fill, line, 2, 0))
+
+func _clear_highlights() -> void:
+	if _board_grid != null:
+		for key in _cell_base.keys():
+			var idx := int(key)
+			if idx < 0 or idx >= _board_grid.get_child_count():
+				continue
+			var cell := _board_grid.get_child(idx) as Panel
+			if cell != null:
+				cell.add_theme_stylebox_override("panel", _cell_base[key])
+	_pick_cells.clear()
+
+func _unit_at(idx: int) -> String:
 	if RuleEngine.state == null:
 		return ""
-	var my_team: int = int(RuleEngine.state.players[owner].get("team", 0))
-	for pid in RuleEngine.state.player_ids():
-		if int(RuleEngine.state.players[pid].get("team", -1)) != my_team:
+	for pid in RuleEngine.state.order:
+		var u: Dictionary = RuleEngine.state.players.get(str(pid), {})
+		if bool(u.get("alive", false)) and int(u.get("position", -1)) == idx:
 			return str(pid)
 	return ""
+
+func _on_cell_gui_input(event: InputEvent, idx: int) -> void:
+	if event is InputEventMouseButton:
+		var mb := event as InputEventMouseButton
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			_on_cell_clicked(idx)
+
+func _on_cell_clicked(idx: int) -> void:
+	match _pick_mode:
+		PICK_TARGET:
+			# 点高亮的单位才出牌；点别处视作取消
+			if not _pick_cells.has(idx):
+				_clear_pick()
+				return
+			var owner := _current_owner()
+			var uid := str(_pick_cells[idx])
+			var card_id := _pending_card
+			_clear_pick()
+			if not RuleEngine.play_card(owner, card_id, uid):
+				_toast("此卡暂时无法打出（目标或射程已变化）")
+		PICK_MOVE:
+			if not _pick_cells.has(idx):
+				_clear_pick()
+				return
+			var mover := _current_owner()
+			_clear_pick()
+			if not RuleEngine.move_unit(mover, idx):
+				_toast("无法移动到这一格")
+		_:
+			# 空闲时点自己的棋子进入走位
+			if idx >= 0 and _unit_at(idx) == _current_owner() and _current_owner() != "":
+				_enter_move_pick()
+
+func _unhandled_input(event: InputEvent) -> void:
+	if _pick_mode != PICK_NONE and event.is_action_pressed("ui_cancel"):
+		_clear_pick()
+		get_viewport().set_input_as_handled()
 
 func _toast(msg: String) -> void:
 	_callback = Callable()
@@ -951,6 +1094,8 @@ func _on_top_button(which: String) -> void:
 	_toast(str(info.get(which, which)))
 
 func _on_end_turn() -> void:
+	if _pick_mode != PICK_NONE:
+		_clear_pick()
 	RuleEngine.end_turn(_current_owner())
 
 func _on_game_over(winner_id: String) -> void:

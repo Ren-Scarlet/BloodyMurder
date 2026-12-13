@@ -28,6 +28,10 @@ static func resolve(state, content, kernel, selector, ctx: Dictionary) -> Array:
 		"source":
 			var src := str(ctx.get("source_id", ""))
 			return [src] if state.players.has(src) and state.is_alive(src) else []
+		"caster":
+			# 响应卡里指向「被打断的那张卡的施放者」
+			var caster := str(ctx.get("caster_id", ""))
+			return [caster] if state.players.has(caster) and state.is_alive(caster) else []
 		"selected", "target":
 			var tid := str(ctx.get("target_id", ""))
 			if tid != "" and state.players.has(tid) and state.is_alive(tid):
@@ -40,14 +44,14 @@ static func resolve(state, content, kernel, selector, ctx: Dictionary) -> Array:
 		"all_allies", "allies":
 			return state.allies_of(owner_id, true)
 		"all_enemies", "enemies":
-			return _targetable(state, content, kernel, state.enemies_of(owner_id), ctx)
+			return _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id)
 		"random_enemy":
-			var enemies := _targetable(state, content, kernel, state.enemies_of(owner_id), ctx)
+			var enemies := _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id)
 			if enemies.is_empty():
 				return []
 			return [str(state.rng_pick(enemies))]
 		"nearest_enemy", "any_enemy":
-			var pool := _targetable(state, content, kernel, state.enemies_of(owner_id), ctx)
+			var pool := _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id)
 			pool = _sort_by_distance(state, pool, owner_id)
 			return [str(pool[0])] if not pool.is_empty() else []
 		"all":
@@ -55,6 +59,31 @@ static func resolve(state, content, kernel, selector, ctx: Dictionary) -> Array:
 		_:
 			if state.players.has(s) and state.is_alive(s):
 				return [s]
+			return []
+
+# 供 UI / 脚本查询「此刻这个选择器能选谁」。
+# 与 resolve 共用阵营、射程、不可选中、嘲讽的全部过滤，只把选择模式改成"全给"，
+# 因此 UI 高亮出来的目标，和内核实际能命中的目标永远一致，不会出现两边各写一套。
+static func candidates(state, content, kernel, selector, ctx: Dictionary) -> Array:
+	if state == null:
+		return []
+	if selector is Dictionary:
+		var sel: Dictionary = (selector as Dictionary).duplicate()
+		sel["select"] = "all"
+		return resolve(state, content, kernel, sel, ctx)
+	var owner_id := str(ctx.get("owner_id", ctx.get("source_id", "")))
+	match str(selector):
+		"selected", "target":
+			var pool: Array = []
+			for pid in state.alive_ids():
+				if str(pid) != owner_id:
+					pool.append(str(pid))
+			return _targetable(state, content, kernel, pool, ctx)
+		"nearest_enemy", "any_enemy", "random_enemy":
+			return _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id)
+		"other_ally":
+			return _targetable(state, content, kernel, state.allies_of(owner_id, false), ctx)
+		_:
 			return []
 
 static func _resolve_dict(state, content, kernel, sel: Dictionary, ctx: Dictionary) -> Array:
@@ -82,6 +111,15 @@ static func _resolve_dict(state, content, kernel, sel: Dictionary, ctx: Dictiona
 		if rng >= 0:
 			var owner_pos := int(state.players.get(owner_id, {}).get("position", 0))
 			pool = pool.filter(func(x): return state.distance(owner_pos, int(state.players[str(x)].get("position", 0))) <= rng)
+	# 远程攻击：必须一条直线，且路径上先撞到的敌人会被改打（瞄准则不受此限）
+	if bool(sel.get("line", false)):
+		var from_pos := int(state.players.get(owner_id, {}).get("position", 0))
+		var redirected: Array = []
+		for x in pool:
+			var hit := _first_on_line(state, owner_id, from_pos, int(state.players[str(x)].get("position", 0)))
+			if hit != "" and not redirected.has(hit):
+				redirected.append(hit)
+		pool = redirected
 	if bool(sel.get("unique", false)):
 		pool = pool.filter(func(x): return str(x) != owner_id)
 	# 过滤条件
@@ -96,6 +134,9 @@ static func _resolve_dict(state, content, kernel, sel: Dictionary, ctx: Dictiona
 		pool = kept
 	# 不可选中 / 免疫等反应
 	pool = _targetable(state, content, kernel, pool, ctx)
+	# 嘲讽：有嘲讽目标时，敌方选择器只能选它（显式指定目标不受影响）
+	if explicit == "":
+		pool = _apply_taunt(state, content, pool, owner_id)
 	# 选择模式
 	var select := str(sel.get("select", "single"))
 	match select:
@@ -113,6 +154,13 @@ static func _resolve_dict(state, content, kernel, sel: Dictionary, ctx: Dictiona
 static func _targetable(state, content, kernel, pool: Array, ctx: Dictionary) -> Array:
 	if kernel == null:
 		return pool
+	# 范围攻击与范围效果依然能选到「不可选中」的目标（词条原文）
+	var aoe := false
+	var src_card: Dictionary = ctx.get("card", {})
+	if not src_card.is_empty():
+		aoe = bool(kernel.keyword_policy(src_card, ctx, "aoe", false))
+	if aoe:
+		return pool
 	var out: Array = []
 	for pid in pool:
 		var tctx := {
@@ -128,12 +176,66 @@ static func _targetable(state, content, kernel, pool: Array, ctx: Dictionary) ->
 			out.append(str(pid))
 	return out
 
+static func _apply_taunt(state, content, pool: Array, owner_id: String) -> Array:
+	if pool.is_empty() or state == null:
+		return pool
+	var owner_team: int = state.team_of(owner_id)
+	var taunts: Array = []
+	for pid in pool:
+		var sid := str(pid)
+		if state.team_of(sid) == owner_team:
+			continue
+		if _has_taunt(state, content, sid):
+			taunts.append(sid)
+	return taunts if not taunts.is_empty() else pool
+
+static func _has_taunt(state, content, pid: String) -> bool:
+	var u: Dictionary = state.players.get(pid, {})
+	if u.is_empty():
+		return false
+	for sid in (u.get("statuses", {}) as Dictionary).keys():
+		if content == null:
+			return false
+		var def: Dictionary = content.get_status(str(sid))
+		if bool(def.get("taunt", false)):
+			return true
+	return false
+
+# 远程攻击的直线与阻挡：从起点沿格子逐步推进，第一个撞到的单位就是实际目标。
+# 不在一条直线（同行/同列/同对角）上则返回空串 = 打不到。
+static func _first_on_line(state, owner_id, from_pos: int, to_pos: int) -> String:
+	var a: Vector2i = state.cell_of(from_pos)
+	var b: Vector2i = state.cell_of(to_pos)
+	var delta: Vector2i = b - a
+	if delta == Vector2i.ZERO:
+		return ""
+	if not (delta.x == 0 or delta.y == 0 or absi(delta.x) == absi(delta.y)):
+		return ""
+	var step := Vector2i(signi(delta.x), signi(delta.y))
+	var cur: Vector2i = a
+	var guard := 0
+	while guard < 64:
+		guard += 1
+		cur += step
+		if not state.in_bounds(cur):
+			return ""
+		var cell: int = state.pos_of(cur)
+		for pid in state.alive_ids():
+			if str(pid) == str(owner_id):
+				continue
+			if int(state.players[str(pid)].get("position", -1)) == cell:
+				return str(pid)
+		if cur == b:
+			return ""
+	return ""
+
+
 static func _sort_by_distance(state, pool: Array, from_id: String) -> Array:
 	var from_pos := int(state.players.get(from_id, {}).get("position", 0))
 	var copy: Array = pool.duplicate()
 	copy.sort_custom(func(a, b):
-		var da := state.distance(from_pos, int(state.players[str(a)].get("position", 0)))
-		var db := state.distance(from_pos, int(state.players[str(b)].get("position", 0)))
+		var da: int = state.distance(from_pos, int(state.players[str(a)].get("position", 0)))
+		var db: int = state.distance(from_pos, int(state.players[str(b)].get("position", 0)))
 		if da == db:
 			return state.order.find(str(a)) < state.order.find(str(b))
 		return da < db

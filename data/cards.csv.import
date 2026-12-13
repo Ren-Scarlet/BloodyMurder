@@ -1,0 +1,19 @@
+[remap]
+
+importer="csv_translation"
+type="Translation"
+uid="uid://bmx4l1cxd8y04"
+
+[deps]
+
+files=["res://data/cards.名称.translation", "res://data/cards.费用.translation", "res://data/cards.等级.translation", "res://data/cards.类型.translation", "res://data/cards.词条.translation", "res://data/cards.标签.translation", "res://data/cards.射程.translation", "res://data/cards.目标.translation", "res://data/cards.效果.translation", "res://data/cards.描述.translation", "res://data/cards.归属.translation", "res://data/cards.卡图.translation", "res://data/cards.高级(JSON).translation"]
+
+source_file="res://data/cards.csv"
+dest_files=["res://data/cards.名称.translation", "res://data/cards.费用.translation", "res://data/cards.等级.translation", "res://data/cards.类型.translation", "res://data/cards.词条.translation", "res://data/cards.标签.translation", "res://data/cards.射程.translation", "res://data/cards.目标.translation", "res://data/cards.效果.translation", "res://data/cards.描述.translation", "res://data/cards.归属.translation", "res://data/cards.卡图.translation", "res://data/cards.高级(JSON).translation"]
+
+[params]
+
+compress=1
+delimiter=0
+unescape_keys=false
+unescape_translations=true

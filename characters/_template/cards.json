@@ -3,15 +3,211 @@
     "id": "template_strike",
     "name": "范本斩",
     "cost": 1,
-    "type": "attack",
-    "tags": ["攻击", "专属"],
-    "speed": "normal",
+    "level": 1,
     "range": 2,
-    "text": "对射程 2 内一名敌人造成 3 点伤害。",
-    "image": "",
-    "target": {"side": "enemy", "range": 2, "select": "single"},
+    "type": "attack",
+    "keywords": [],
+    "tags": [
+      "攻击",
+      "专属"
+    ],
+    "target": {
+      "side": "enemy",
+      "range": 2,
+      "select": "single"
+    },
     "ops": [
-      {"op": "damage", "amount": 3}
-    ]
+      {
+        "op": "damage",
+        "amount": 3
+      }
+    ],
+    "text": "对射程 2 内一名敌人造成 3 点伤害。",
+    "speed": "normal"
+  },
+  "flash_assault": {
+    "id": "flash_assault",
+    "name": "闪击",
+    "cost": 1,
+    "level": 1,
+    "range": 0,
+    "type": "attack",
+    "keywords": [
+      "先制"
+    ],
+    "tags": [
+      "攻击",
+      "移动",
+      "专属"
+    ],
+    "target": "self",
+    "ops": [
+      {
+        "op": "move",
+        "mode": "forward",
+        "distance": 2
+      },
+      {
+        "op": "damage",
+        "amount": 3,
+        "target": {
+          "side": "enemy",
+          "range": 1,
+          "select": "single"
+        }
+      }
+    ],
+    "text": "先制，前进2格，对0-1格内一名敌人造成3点伤害。\n派生「闪击战术」：此卡获得快速，命中时抽一张牌。\n生命值不高于6：此卡先手打出时，你不会受到相杀伤害。",
+    "derive": {
+      "name": "闪击战术",
+      "when": {
+        "type": "level",
+        "cmp": ">=",
+        "value": 2
+      },
+      "add_keywords": [
+        "快速"
+      ],
+      "on_hit": [
+        {
+          "op": "draw",
+          "count": 1
+        }
+      ]
+    },
+    "speed": "normal"
+  },
+  "flash_assault_plus": {
+    "id": "flash_assault_plus",
+    "name": "闪击+",
+    "cost": 2,
+    "level": 2,
+    "range": 0,
+    "type": "attack",
+    "keywords": [
+      "先制"
+    ],
+    "tags": [
+      "攻击",
+      "移动",
+      "专属"
+    ],
+    "target": "self",
+    "ops": [
+      {
+        "op": "move",
+        "mode": "forward",
+        "distance": 3
+      },
+      {
+        "op": "damage",
+        "amount": 4,
+        "target": {
+          "side": "enemy",
+          "range": 1,
+          "select": "single"
+        }
+      }
+    ],
+    "text": "先制，前进3格，对0-1格内一名敌人造成4点伤害。",
+    "speed": "normal"
+  },
+  "template_counter": {
+    "id": "template_counter",
+    "name": "范本见切",
+    "cost": 1,
+    "level": 1,
+    "range": 0,
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "响应",
+      "防御",
+      "专属"
+    ],
+    "target": "self",
+    "ops": [
+      {
+        "op": "cancel",
+        "reason": "counter"
+      }
+    ],
+    "text": "响应：敌方打出一张卡时，消耗 1 点能量取消它。这张卡只能用于响应。",
+    "reaction": {
+      "on": [
+        "card_played"
+      ],
+      "for": "enemy",
+      "priority": 20,
+      "cost": 1
+    },
+    "speed": "quick",
+    "unplayable": true
+  },
+  "template_riposte": {
+    "id": "template_riposte",
+    "name": "范本反击",
+    "cost": 2,
+    "level": 1,
+    "range": 0,
+    "type": "ability",
+    "keywords": [],
+    "tags": [
+      "响应",
+      "攻击",
+      "专属"
+    ],
+    "target": "self",
+    "ops": [
+      {
+        "op": "damage",
+        "amount": 2,
+        "target": "caster"
+      }
+    ],
+    "text": "响应：敌方打出一张卡时，对其造成 2 点伤害（伤害先结算）。",
+    "reaction": {
+      "on": [
+        "card_played"
+      ],
+      "for": "enemy",
+      "priority": 10,
+      "cost": 2
+    },
+    "speed": "quick",
+    "unplayable": true
+  },
+  "example_row": {
+    "id": "example_row",
+    "name": "示例卡·连斩",
+    "cost": 2,
+    "level": 1,
+    "range": 1,
+    "type": "attack",
+    "keywords": [],
+    "tags": [
+      "攻击"
+    ],
+    "target": {
+      "side": "enemy",
+      "range": 1,
+      "select": "single"
+    },
+    "ops": [
+      {
+        "op": "damage",
+        "amount": 4,
+        "target": {
+          "side": "enemy",
+          "range": 1,
+          "select": "single"
+        }
+      },
+      {
+        "op": "draw",
+        "count": 1
+      }
+    ],
+    "text": "对相邻敌人造成4点伤害，抽1张牌。"
   }
 }

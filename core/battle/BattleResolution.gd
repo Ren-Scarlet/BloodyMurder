@@ -1,0 +1,743 @@
+extends RefCounted
+class_name BattleResolution
+#
+# 一次出牌的结算事务：把「打出一张卡」展开成「对多个对手依次一对一结算」。
+# 规格见 docs/结算流程.md。这里只做流程编排，所有原子效果仍走 BattleOps。
+#
+# 阶段（对应文档 1~8）：
+#   EFFECT   1/4  前置效果：抽牌、回能、加盾、状态、派生。整张卡只执行一次。
+#   COLLECT  2    按座位顺位收集响应（只记录，不立即结算）。
+#   REACTOR  4    响应卡的非伤害效果（加盾、取消、回能）。
+#   UNIT     5~8  逐目标：MOVE（仅首单元）→ 重判距离 → DAMAGE → HIT → AFTER。
+#
+# 关键约束：
+# - 敌人伤害与命中效果每个结算单元重复一次；前置效果只一次。
+# - 每个单元开始前用当前位置重判射程，位移导致够不到就整段跳过。
+# - 相杀双方伤害都落地后再统一判定死亡（defer_death），避免「先手必赢」。
+
+const PHASE_EFFECT := "EFFECT"
+const PHASE_MOVE := "MOVE"
+const PHASE_DAMAGE := "DAMAGE"
+const PHASE_AFTER := "AFTER"
+
+var kernel = null
+var state = null
+var content = null
+var actor_id := ""
+var card: Dictionary = {}
+var ctx: Dictionary = {}
+var event := "card_played"
+var items: Array = []          # [{target_id, reactor}]
+var reactors: Array = []       # [{uid, card_id, card, cost, reaction}]
+var cancelled := false
+var cancel_reason := ""
+var _no_response := false
+
+var _prev_phase := "ACTION"
+var _finished := false
+var _triggers: Array = []       # 本次结算产生的「追打」触发标记
+var _locked: Array = []         # 被拦截锁住移动的单位（结算结束解除）
+
+
+func setup(p_kernel, p_actor: String, p_card: Dictionary, p_ctx: Dictionary) -> void:
+	kernel = p_kernel
+	state = p_kernel.state
+	content = p_kernel.content
+	actor_id = p_actor
+	card = p_card
+	ctx = p_ctx
+
+
+# ---------------------------------------------------------------- 主流程
+
+func run() -> void:
+	if state == null or kernel == null:
+		return
+	_prev_phase = state.phase
+	state.phase = "RESOLVE"
+	kernel.enter_resolution()
+	kernel.push_resolving_card(card)
+	kernel.emit_event("card_played", ctx)
+	if kernel.is_exclusive_card(actor_id, card):
+		kernel.emit_event("exclusive_card_played", ctx)
+
+	if bool(ctx.get("cancelled", false)):
+		cancelled = true
+		cancel_reason = str(ctx.get("cancel_reason", ""))
+		_finish()
+		return
+
+	# 词条策略：即时效果/激活（instant）不进响应窗口，立即结算；
+	# 不可响应/追加打出/演出卡（no_response）让响应窗口收集不到任何响应者。
+	_no_response = bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "no_response", false))
+	if bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "instant", false)):
+		state.log({"type": "INSTANT_CARD", "player": actor_id, "card": str(card.get("id", ""))})
+		_after_collect()
+		return
+
+	# 1. 响应窗口：按顺位收集。卡的主要效果要等响应结束才结算，
+	#    所以「见切」取消时，抽牌/前进都还没发生。
+	_collect(0)
+
+
+func _should_stop() -> bool:
+	return cancelled or not kernel.is_running() or state == null
+
+
+# 延迟卡等「不算一次正常打出」的结算：不进响应窗口，直接对存下来的目标结算。
+func run_immediate() -> void:
+	if state == null or kernel == null:
+		return
+	_prev_phase = state.phase
+	kernel.enter_resolution()
+	kernel.push_resolving_card(card)
+	var it := {"target_id": str(ctx.get("target_id", "")), "reactor": {}}
+	_exec_phase(card, _fork_ctx(actor_id), PHASE_EFFECT)
+	if not _should_stop():
+		_do_move(it)
+	if not _should_stop():
+		_do_damage(it)
+	if not _should_stop():
+		_do_after(it)
+	kernel.pop_resolving_card()
+	kernel.leave_resolution()
+	kernel.changed.emit()
+
+
+func _finish() -> void:
+	if _finished:
+		return
+	_finished = true
+	_clear_locks()
+	if cancelled:
+		state.log({"type": "CARD_COUNTERED", "player": actor_id, "card": str(card.get("id", "")),
+			"reason": cancel_reason})
+		kernel.emit_event("card_cancelled", ctx)
+	else:
+		if kernel.is_exhaust_card(card):
+			var pid := str(ctx.get("played_card_id", card.get("id", "")))
+			var u: Dictionary = state.players.get(actor_id, {})
+			(u.get("discard", []) as Array).erase(pid)
+			(u.get("set_aside", []) as Array).append(pid)
+		kernel.emit_event("card_resolved", ctx)
+	if state != null and state.phase == "RESOLVE":
+		state.phase = _prev_phase if _prev_phase != "RESOLVE" else "ACTION"
+	kernel.pop_resolving_card()
+	kernel.leave_resolution()
+	kernel.changed.emit()
+	kernel.settle_after(actor_id)
+	# 追打窗口：卡牌结算后，双方里先手（本卡打出者）有优先权
+	if not cancelled and not _triggers.is_empty():
+		var others: Array = []
+		for r in reactors:
+			others.append(str(r["uid"]))
+		kernel.open_follow_up(_triggers, actor_id, others)
+
+
+func _clear_locks() -> void:
+	for pid in _locked:
+		var u: Dictionary = state.players.get(str(pid), {})
+		if u.is_empty():
+			continue
+		var f: Dictionary = u.get("flags", {})
+		f.erase("move_locked")
+		u["flags"] = f
+	_locked.clear()
+
+
+# ---------------------------------------------------------------- 响应收集
+
+func _seat_order() -> Array:
+	# 从出牌者的下家开始，顺时针一圈；出牌者自己不参与
+	var out: Array = []
+	if state == null or state.order.is_empty():
+		return out
+	var n: int = state.order.size()
+	var start: int = state.order.find(actor_id)
+	if start < 0:
+		start = 0
+	for off in range(1, n + 1):
+		var uid := str(state.order[(start + off) % n])
+		if uid == actor_id:
+			continue
+		if state.is_alive(uid):
+			out.append(uid)
+	return out
+
+
+func _collect(i: int) -> void:
+	if _should_stop():
+		_after_collect()
+		return
+	var order := _seat_order()
+	if i >= order.size():
+		_after_collect()
+		return
+	var uid := str(order[i])
+	var cand := _reaction_of(uid)
+	if cand.is_empty():
+		_collect(i + 1)
+		return
+	# 词条可以在询问前直接封掉这次响应（不可响应 / 仅目标可以响应）
+	var rq := _fork_ctx(actor_id)
+	rq["player_id"] = uid
+	rq["target_id"] = str(ctx.get("target_id", ""))
+	rq["reaction_card"] = str(cand["card_id"])
+	rq["reaction_blocked"] = false
+	kernel.emit_event("before_reaction", rq)
+	if bool(rq.get("reaction_blocked", false)):
+		_collect(i + 1)
+		return
+	var prompt := {
+		"type": "CHOOSE_OPTION",
+		"kind": "REACTION",
+		"event": event,
+		"player_id": uid,
+		"text": "%s 打出「%s」，是否响应？" % [_name_of(actor_id), str(card.get("name", card.get("id", "卡牌")))],
+		"options": [
+			{"label": "不响应"},
+			{"label": "%s（%d 能量）" % [str((cand["card"] as Dictionary).get("name", cand["card_id"])), int(cand["cost"])],
+				"card_id": str(cand["card_id"])}
+		]
+	}
+	kernel.ask(prompt, func(choice: Dictionary) -> void:
+		if int(choice.get("index", 0)) == 1:
+			reactors.append(cand)
+		_collect(i + 1)
+	)
+
+
+# 找出这个单位此刻能用来响应的第一张卡（每人每次最多一张）
+func _reaction_of(uid: String) -> Dictionary:
+	var u: Dictionary = state.players.get(uid, {})
+	if u.is_empty() or not state.is_alive(uid):
+		return {}
+	# 不可响应 / 追加打出 / 演出卡：这张卡不让任何人响应
+	if _no_response:
+		return {}
+	var same_team: bool = state.team_of(uid) == state.team_of(actor_id)
+	# 响应合法性：这张卡上的词条规定「只能被带哪些词条的卡响应」
+	# 快速：只能被 快速／神速 响应；神速：只能被 神速 响应。
+	var gate := _reaction_gate()
+	for cid in (u.get("hand", []) as Array):
+		var c: Dictionary = content.get_card(str(cid))
+		if c.is_empty():
+			continue
+		var r = c.get("reaction", null)
+		if not (r is Dictionary):
+			continue
+		if not ((r as Dictionary).get("on", []) as Array).has(event):
+			continue
+		if not gate.is_empty() and not _matches_gate(c, uid, gate):
+			continue
+		if uid == actor_id and not bool((r as Dictionary).get("allow_self", false)):
+			continue
+		var scope := str((r as Dictionary).get("for", "any"))
+		if scope == "enemy" and same_team:
+			continue
+		if scope == "ally" and not same_team:
+			continue
+		# 队友可以响应，但只能打能力卡：带「攻击」「防御」标签的一律不行
+		if same_team and _is_attack_or_defense(c):
+			continue
+		var cost := int((r as Dictionary).get("cost", c.get("cost", 0)))
+		if int(u.get("energy", 0)) < cost:
+			continue
+		var rctx := _fork_ctx(uid)
+		if (r as Dictionary).has("when") and not kernel.check((r as Dictionary)["when"], rctx):
+			continue
+		return {"uid": uid, "card_id": str(cid), "card": c, "cost": cost, "reaction": r}
+	return {}
+
+
+func _is_attack_or_defense(c: Dictionary) -> bool:
+	var tags: Array = c.get("tags", [])
+	return tags.has("攻击") or tags.has("防御")
+
+
+# 这张卡（本次结算的实际词条）允许哪些词条的卡来响应。空数组 = 不限制。
+# 多张同时带限制时取交集（快速 ∩ 神速 = 神速），这是词条本身的口径。
+func _reaction_gate() -> Array:
+	var gate: Array = []
+	var seen := false
+	for kid in _keywords_of(card, actor_id):
+		var kdef: Dictionary = content.get_keyword(str(kid))
+		var g = kdef.get("reaction_gate", null)
+		if g == null:
+			var kp = kdef.get("policy", null)
+			if kp is Dictionary:
+				g = (kp as Dictionary).get("reaction_gate", null)
+		if not (g is Array):
+			continue
+		if not seen:
+			gate = (g as Array).duplicate()
+			seen = true
+		else:
+			var cur: Array = g
+			gate = gate.filter(func(x): return cur.has(x))
+	return gate
+
+
+func _keywords_of(c: Dictionary, owner: String) -> Array:
+	if kernel == null:
+		return (c.get("keywords", []) as Array)
+	var ectx := _fork_ctx(owner)
+	ectx["card"] = c
+	return kernel.effective_keywords(c, ectx)
+
+
+func _matches_gate(c: Dictionary, uid: String, gate: Array) -> bool:
+	var kws: Array = _keywords_of(c, uid)
+	for g in gate:
+		if kws.has(str(g)):
+			return true
+	state.log({"type": "REACTION_GATED", "player": uid, "card": str(c.get("id", "")), "gate": gate})
+	return false
+
+
+func _after_collect() -> void:
+	if _should_stop() or cancelled:
+		_finish()
+		return
+	# 3. 响应卡的非伤害效果：统一在配对前落地（加盾要挡得住伤害）
+	for r in reactors:
+		var uid := str(r["uid"])
+		if not state.is_alive(uid):
+			continue
+		var rctx := _fork_ctx(uid)
+		_pay_reaction(r, rctx)
+		if _should_stop():
+			_finish()
+			return
+	# 4. 配对
+	_build_items()
+	if items.is_empty():
+		# 没有目标也没有响应者：只结算卡自身效果与位移，不进入伤害
+		_exec_phase(card, _fork_ctx(actor_id), PHASE_EFFECT)
+		if _should_stop():
+			_finish()
+			return
+		_do_move({"target_id": "", "reactor": {}})
+		_finish()
+		return
+	# 5. 逐单元结算
+	_unit(0)
+
+
+func _pay_reaction(r: Dictionary, rctx: Dictionary) -> void:
+	var uid := str(r["uid"])
+	var cid := str(r["card_id"])
+	var u: Dictionary = state.players.get(uid, {})
+	if u.is_empty() or not (u.get("hand", []) as Array).has(cid):
+		return
+	var cost := int(r["cost"])
+	if int(u.get("energy", 0)) < cost:
+		return
+	u["energy"] = int(u.get("energy", 0)) - cost
+	(u["hand"] as Array).erase(cid)
+	(u["discard"] as Array).append(cid)
+	state.log({"type": "REACTION", "player": uid, "card": cid, "to": event})
+	var rcard: Dictionary = r["card"]
+	kernel.note_card_played(uid, rcard)
+	kernel.emit_event("reaction_played", {
+		"source_id": uid, "owner_id": uid, "target_id": str(ctx.get("target_id", "")),
+		"card": rcard, "reaction_to": event, "state": state
+	})
+	kernel.push_resolving_card(rcard)
+	_exec_phase(rcard, rctx, PHASE_EFFECT)
+	kernel.pop_resolving_card()
+	if bool(rcard.get("exhaust", false)) or (rcard.get("tags", []) as Array).has("消耗"):
+		(u.get("discard", []) as Array).erase(cid)
+		(u.get("set_aside", []) as Array).append(cid)
+
+
+# ---------------------------------------------------------------- 配对队列
+
+func _build_items() -> void:
+	var want: Dictionary = {}
+	for t in _strike_targets():
+		want[str(t)] = {"target_id": str(t), "reactor": {}}
+	for r in reactors:
+		# 只有「用攻击卡反击」的响应者才被卷入伤害；
+		# 打能力/防御卡的人只是自保或援助，不进结算队列。
+		if not _is_attack_reaction(r):
+			continue
+		var uid := str(r["uid"])
+		if want.has(uid):
+			want[uid]["reactor"] = r
+		else:
+			want[uid] = {"target_id": uid, "reactor": r}
+		# 分身响应：本体若在敌方攻击范围内仍要受伤（词条原文）
+		var owner := str(state.players.get(uid, {}).get("clone_owner", ""))
+		if owner != "" and state.is_alive(owner) and not want.has(owner):
+			want[owner] = {"target_id": owner, "reactor": {}}
+	# 顺位决定结算顺序，和响应顺序保持一致；
+	# 带「迅捷」的响应者插到最前面（多个迅捷之间仍按顺位）。
+	var swift: Array = []
+	var rest: Array = []
+	for uid in _seat_order():
+		if not want.has(uid):
+			continue
+		if _reactor_swift(want[uid]):
+			swift.append(want[uid])
+		else:
+			rest.append(want[uid])
+		want.erase(uid)
+	items.append_array(swift)
+	items.append_array(rest)
+	for uid in want.keys():
+		items.append(want[uid])
+
+
+func _reactor_swift(it: Dictionary) -> bool:
+	var r = it.get("reactor", {})
+	if not (r is Dictionary) or (r as Dictionary).is_empty():
+		return false
+	var uid := str(r["uid"])
+	return bool(kernel.keyword_policy(r["card"], _fork_ctx(uid), "priority_resolve", false))
+
+
+func _is_attack_reaction(r: Dictionary) -> bool:
+	var c: Dictionary = r["card"]
+	if (c.get("tags", []) as Array).has("攻击"):
+		return true
+	for op in _ops_of_phase(c, PHASE_DAMAGE):
+		var sel = op.get("target", "selected")
+		if sel is String and str(sel) in ["caster", "source", "enemy", "all_enemies"]:
+			return true
+		if sel is Dictionary and str((sel as Dictionary).get("side", "self")) != "self":
+			return true
+	return false
+
+
+# 这张卡「移动之后」能打到谁：把卡内移动力并进射程一起筛
+func _strike_targets() -> Array:
+	var ops := _ops_of_phase(card, PHASE_DAMAGE)
+	if ops.is_empty():
+		return []
+	var extra := _move_budget()
+	var tctx := _fork_ctx(actor_id)
+	var out: Array = []
+	for op in ops:
+		var sel = op.get("target", "selected")
+		if sel is Dictionary and extra > 0 and (sel as Dictionary).has("range"):
+			var wide: Dictionary = (sel as Dictionary).duplicate()
+			wide["range"] = int((sel as Dictionary).get("range", 0)) + extra
+			sel = wide
+		for t in kernel.target_candidates(sel, tctx):
+			if not out.has(str(t)):
+				out.append(str(t))
+	# 分身：先手打这个单位时，目标与分身一起结算
+	var extra_targets: Array = []
+	for tid in out:
+		for c in state.clones_of(str(tid)):
+			if not out.has(str(c)) and not extra_targets.has(str(c)):
+				extra_targets.append(str(c))
+	out.append_array(extra_targets)
+	return out
+
+
+func _move_budget() -> int:
+	var total := 0
+	for op in _ops_of_phase(card, PHASE_MOVE):
+		total += maxi(1, int(op.get("distance", 1)))
+	return total
+
+
+# ---------------------------------------------------------------- 逐单元结算
+
+func _unit(i: int) -> void:
+	if _should_stop():
+		_finish()
+		return
+	if i >= items.size():
+		_finish()
+		return
+	var it: Dictionary = items[i]
+	var tid := str(it["target_id"])
+
+	# 前置效果 + 移动只在第一个单元执行：整张卡只前进、只抽一次
+	if i == 0:
+		_exec_phase(card, _fork_ctx(actor_id), PHASE_EFFECT)
+		if _should_stop():
+			_finish()
+			return
+		_do_move(it)
+		if _should_stop():
+			_finish()
+			return
+
+	# 位移后重判：够不到就跳过这个单元（不结算伤害，也不结算回击）
+	if not _reachable(tid):
+		state.log({"type": "STRIKE_SKIPPED", "player": actor_id, "target": tid, "reason": "range"})
+		_unit(i + 1)
+		return
+	# 领域：领域外的目标无法对领域内的目标造成影响
+	if _domain_blocked(tid):
+		state.log({"type": "STRIKE_SKIPPED", "player": actor_id, "target": tid, "reason": "domain"})
+		_unit(i + 1)
+		return
+
+	var pos_before := int(state.players.get(tid, {}).get("position", -1))
+	state.log({"type": "STRIKE", "player": actor_id, "target": tid})
+	# 结算单元开始：留一个通用钩子点（先制/无视毅力这类「改结算方式」的词条挂这里）
+	var uctx := _fork_ctx(actor_id)
+	uctx["target_id"] = tid
+	kernel.emit_event("before_unit", uctx)
+	# 拦截：这个目标本结算无法执行「瞬移」以外的移动
+	_apply_intercept(tid)
+	_do_damage(it)
+
+	# 重复一次：再对目标结算一遍伤害（不消耗能量，仅目标可以响应）
+	var rep := int(kernel.keyword_policy(card, _fork_ctx(actor_id), "repeat", 0))
+	if rep > 0 and not cancelled and state.is_alive(actor_id) and state.is_alive(tid):
+		var rctx2 := _fork_ctx(actor_id)
+		rctx2["target_id"] = tid
+		rctx2["defer_death"] = true
+		rctx2["repeat"] = true
+		state.log({"type": "REPEAT", "player": actor_id, "target": tid})
+		_exec_phase(card, rctx2, PHASE_DAMAGE)
+
+	# 相杀：双方伤害都落地后再一起判定死亡
+	if not cancelled:
+		kernel.check_death(tid, actor_id, _death_opts())
+		if state.is_alive(actor_id):
+			kernel.check_death(actor_id, tid)
+	_track_triggers(tid, pos_before)
+	_do_after(it)
+	_unit(i + 1)
+
+
+# 记录「本次结算产生了什么事实」，供追打判断（受击状态 / 位移 / 命中）
+func _track_triggers(tid: String, pos_before: int) -> void:
+	if tid == "" or not state.players.has(tid):
+		return
+	var u: Dictionary = state.players[tid]
+	if int(u.get("position", -1)) != pos_before:
+		if not _triggers.has("位移"):
+			_triggers.append("位移")
+		if not _triggers.has(tid):
+			_triggers.append(tid)
+	if int(u.get("hp", 0)) < int(u.get("max_hp", 0)) and int(u.get("hp", 0)) <= 0:
+		pass
+	for sid in (u.get("statuses", {}) as Dictionary).keys():
+		var def: Dictionary = content.get_status(str(sid))
+		if bool(def.get("hit_state", false)):
+			if not _triggers.has(str(sid)):
+				_triggers.append(str(sid))
+			if not _triggers.has(str(def.get("name", sid))):
+				_triggers.append(str(def.get("name", sid)))
+			if not _triggers.has("受击状态"):
+				_triggers.append("受击状态")
+	if not _triggers.has(tid):
+		_triggers.append(tid)
+
+
+func _repeat_times() -> int:
+	return int(kernel.keyword_policy(card, _fork_ctx(actor_id), "repeat", 0))
+
+
+func _domain_blocked(tid: String) -> bool:
+	if state.domains.is_empty():
+		return false
+	var act_domains: Array = state.domains_covering(actor_id)
+	var tgt_domains: Array = state.domains_covering(tid)
+	if tgt_domains.is_empty():
+		return false
+	for d in tgt_domains:
+		var owner := str((d as Dictionary).get("owner", ""))
+		# 我在领域里（或我就是领域主）就能影响领域内目标
+		var inside := false
+		for ad in act_domains:
+			if int((ad as Dictionary).get("center", -1)) == int((d as Dictionary).get("center", -1)):
+				inside = true
+				break
+		if not inside and owner != actor_id:
+			return true
+	return false
+
+
+func _apply_intercept(tid: String) -> void:
+	if tid == "" or not state.players.has(tid):
+		return
+	if not bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "intercept", false)):
+		return
+	# 无法干预：不被拦截影响
+	if bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "no_interfere", false)):
+		return
+	var u: Dictionary = state.players[tid]
+	var f: Dictionary = u.get("flags", {})
+	f["move_locked"] = true
+	u["flags"] = f
+	if not _locked.has(tid):
+		_locked.append(tid)
+	state.log({"type": "INTERCEPT", "player": actor_id, "target": tid})
+
+
+func _do_move(it: Dictionary) -> void:
+	var mctx := _fork_ctx(actor_id)
+	mctx["target_id"] = str(it["target_id"])
+	for op in _ops_of_phase(card, PHASE_MOVE):
+		BattleOps.exec(kernel, op, mctx)
+		if not kernel.is_running():
+			return
+	var r = it.get("reactor", {})
+	if r is Dictionary and not (r as Dictionary).is_empty():
+		var uid := str(r["uid"])
+		if not state.is_alive(uid):
+			return
+		var rctx := _fork_ctx(uid)
+		rctx["target_id"] = str(it["target_id"])
+		for op in _ops_of_phase(r["card"], PHASE_MOVE):
+			BattleOps.exec(kernel, op, rctx)
+			if not kernel.is_running():
+				return
+
+
+func _reachable(tid: String) -> bool:
+	if not state.players.has(tid) or not state.is_alive(tid):
+		return false
+	if tid == actor_id:
+		return true
+	var ops := _ops_of_phase(card, PHASE_DAMAGE)
+	if ops.is_empty():
+		return false
+	var tctx := _fork_ctx(actor_id)
+	tctx["target_id"] = tid
+	for op in ops:
+		var sel = op.get("target", "selected")
+		if sel is String and str(sel) in ["self", "source", "caster"]:
+			return true
+		if kernel.target_candidates(sel, tctx).has(tid):
+			return true
+	return false
+
+
+# 这张卡自己是否声明「无视毅力」——判死时要把 execute 传下去
+func _death_opts() -> Dictionary:
+	return {"execute": bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "pierce_resolve", false))}
+
+
+func _do_damage(it: Dictionary) -> void:
+	var tid := str(it["target_id"])
+	var r = it.get("reactor", {})
+	var rcard: Dictionary = {}
+	var has_reactor := r is Dictionary and not (r as Dictionary).is_empty()
+	if has_reactor:
+		rcard = r["card"]
+	var tctx := _fork_ctx(actor_id)
+	tctx["target_id"] = tid
+	# 相杀：双方伤害都落地后才判死
+	tctx["defer_death"] = true
+	# 升龙：后手打出时，不受命中时效果影响（卡面把「命中时效果」标成 hit:true）
+	if has_reactor and bool(kernel.keyword_policy(rcard, _fork_ctx(str(r["uid"])), "no_hit_effects", false)):
+		tctx["suppress_hit_ops"] = true
+	_exec_phase(card, tctx, PHASE_DAMAGE)
+	if _should_stop() or not state.is_alive(actor_id):
+		return
+	if not has_reactor:
+		return
+	var uid := str(r["uid"])
+	if not state.is_alive(uid):
+		return
+	# 弹回：不进行相杀，由攻击方承受「被打出/响应出去的那张卡」的伤害
+	if bool(kernel.keyword_policy(rcard, _fork_ctx(uid), "reflect", false)) \
+			and not bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "no_interfere", false)):
+		_reflect(rcard, uid, actor_id)
+		return
+	var rctx := _fork_ctx(uid)
+	rctx["target_id"] = tid
+	rctx["defer_death"] = true
+	kernel.push_resolving_card(rcard)
+	_exec_phase(rcard, rctx, PHASE_DAMAGE)
+	kernel.pop_resolving_card()
+
+
+# 弹回：只保留「词条与伤害」，不触发其他效果；仅目标可以响应被弹回的卡。
+func _reflect(rcard: Dictionary, from_id: String, to_id: String) -> void:
+	state.log({"type": "REFLECT", "player": from_id, "target": to_id})
+	var rctx := _fork_ctx(from_id)
+	rctx["target_id"] = to_id
+	rctx["source_id"] = from_id
+	rctx["defer_death"] = true
+	rctx["reflect"] = true
+	var dealt := false
+	for op in _ops_of_phase(rcard, PHASE_DAMAGE):
+		if str(op.get("op", "")) != "damage":
+			continue
+		# 目标改成「打出原来那张卡的人」
+		var o2: Dictionary = (op as Dictionary).duplicate(true)
+		o2["target"] = to_id
+		BattleOps.exec(kernel, o2, rctx)
+		dealt = true
+		if not kernel.is_running():
+			return
+	if dealt:
+		kernel.check_death(to_id, from_id)
+
+
+func _do_after(it: Dictionary) -> void:
+	var tctx := _fork_ctx(actor_id)
+	tctx["target_id"] = str(it["target_id"])
+	_exec_phase(card, tctx, PHASE_AFTER)
+	var r = it.get("reactor", {})
+	if r is Dictionary and not (r as Dictionary).is_empty() and state.is_alive(str(r["uid"])):
+		var rctx := _fork_ctx(str(r["uid"]))
+		rctx["target_id"] = str(it["target_id"])
+		_exec_phase(r["card"], rctx, PHASE_AFTER)
+
+
+# ---------------------------------------------------------------- 工具
+
+func _exec_phase(card_def: Dictionary, base_ctx: Dictionary, phase: String) -> void:
+	base_ctx["state"] = state
+	base_ctx["api"] = kernel
+	for op in _ops_of_phase(card_def, phase):
+		BattleOps.exec(kernel, op, base_ctx)
+		if cancelled or not kernel.is_running():
+			return
+		if bool(base_ctx.get("cancelled", false)):
+			cancelled = true
+			cancel_reason = str(base_ctx.get("cancel_reason", ""))
+			return
+
+
+func _ops_of_phase(card_def: Dictionary, phase: String) -> Array:
+	var out: Array = []
+	for op in card_def.get("ops", []):
+		if op is Dictionary and phase_of(op) == phase:
+			out.append(op)
+	return out
+
+
+# 效果归到哪个结算阶段。卡面可以写 "phase" 覆盖默认归类。
+static func phase_of(op: Dictionary) -> String:
+	var p := str(op.get("phase", "")).to_upper()
+	if p != "":
+		return p
+	match str(op.get("op", "")):
+		"move":
+			return PHASE_MOVE
+		"damage", "drain", "execute":
+			return PHASE_DAMAGE
+		_:
+			return PHASE_EFFECT
+
+
+func _fork_ctx(owner: String) -> Dictionary:
+	var c := ctx.duplicate()
+	c["owner_id"] = owner
+	c["source_id"] = owner
+	c["caster_id"] = actor_id
+	c["card"] = card
+	c["active_card"] = card
+	c["active_card_owner"] = owner
+	c["state"] = state
+	c["api"] = kernel
+	return c
+
+
+func _name_of(pid: String) -> String:
+	if state != null and state.players.has(pid):
+		return str(state.players[pid].get("name", pid))
+	return pid

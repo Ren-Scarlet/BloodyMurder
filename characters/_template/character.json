@@ -5,8 +5,9 @@
   "max_hp": 10,
   "level": 1,
   "energy_max": 4,
+  "move": 3,
   "resources": {"标记": 0},
   "traits": ["template_spirit"],
-  "exclusive_cards": ["template_strike"],
+  "exclusive_cards": ["template_strike", "flash_assault", "flash_assault_plus", "template_counter", "template_riposte"],
   "script": "res://characters/_template/script.gd"
 }

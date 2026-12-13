@@ -43,6 +43,10 @@ static func check(cond, ctx: Dictionary, state, content = null, kernel = null) -
 			return str(ctx.get("owner_id", "")) == str(ctx.get("source_id", ""))
 		"owner_is_candidate":
 			return str(ctx.get("owner_id", "")) == str(ctx.get("candidate_id", ""))
+		"reactor_is_target":
+			# 响应窗口用：这次响应者是不是这张卡原本的目标（「仅目标可以响应」）
+			var who := str(ctx.get("player_id", ctx.get("owner_id", "")))
+			return who != "" and who == str(ctx.get("target_id", ""))
 		"hp_pct":
 			var u := _unit(ctx, str(c.get("of", "self")))
 			if u.is_empty():
@@ -79,6 +83,28 @@ static func check(cond, ctx: Dictionary, state, content = null, kernel = null) -
 		"card_tag":
 			var card: Dictionary = ctx.get("card", {})
 			return (card.get("tags", []) as Array).has(str(c.get("tag", "")))
+		"card_policy":
+			# 卡牌词条声明的策略开关（no_response / instant / ignore_block / crit ...）
+			if kernel == null:
+				return false
+			var pol := str(c.get("policy", ""))
+			if pol == "":
+				return false
+			var card_p: Dictionary = ctx.get("card", {})
+			return bool(kernel.keyword_policy(card_p, ctx, pol, false))
+		"reacting":
+			# 这张卡是不是作为响应打出的（升龙的「后手打出时生效」）
+			return bool(ctx.get("reacting", false)) != bool(c.get("negate", false))
+		"first_attack_card_this_turn":
+			# 先制的条件：这张卡是不是我本回合打出的第一张攻击卡。
+			# 计数在出牌后立刻 +1，所以第一张时正好是 1。
+			var who0 := str(ctx.get("owner_id", ctx.get("source_id", "")))
+			if state == null or not state.players.has(who0):
+				return false
+			var L0 = (state.players[who0].get("limits", {}) as Dictionary).get("turn", {})
+			if not (L0 is Dictionary):
+				return false
+			return int((L0 as Dictionary).get("attack_cards", 0)) == 1
 		"in_range":
 			var from := _unit(ctx, str(c.get("from", "source")))
 			var to := _unit(ctx, str(c.get("to", "target")))

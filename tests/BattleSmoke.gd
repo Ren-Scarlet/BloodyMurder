@@ -1,0 +1,619 @@
+extends SceneTree
+#
+# 无头冒烟测试：验证内核的最小闭环。
+# 运行：
+#   Godot_v4.x --headless --path G:/游戏制作/ACG_Client -s res://tests/BattleSmoke.gd
+#
+# 以后每次加机制/加角色，先让这个脚本全绿，再接 UI。
+
+const ContentDBScript = preload("res://core/battle/BattleContentDB.gd")
+const RulesScript = preload("res://core/battle/BattleRules.gd")
+const Ops = preload("res://core/battle/BattleOps.gd")
+
+var db
+var passed := 0
+var failed := 0
+var failures: Array = []
+
+func _initialize() -> void:
+	print("=== 战斗内核冒烟测试 ===")
+	db = ContentDBScript.new()
+	var report: Dictionary = db.load_all()
+	var errs: Array = report.get("errors", [])
+	var warns: Array = report.get("warnings", [])
+	print("内容加载：%d 张卡 / %d 个角色 / %d 个特质 / %d 个状态" % [
+		db.cards.size(), db.characters.size(), db.traits.size(), db.statuses.size()
+	])
+	if errs.is_empty():
+		_ok("内容校验无错误")
+	else:
+		_fail("内容校验有 %d 个错误" % errs.size())
+		for e in errs:
+			print("  [错误] ", e)
+	for w in warns:
+		print("  [警告] ", w)
+
+	_test_damage()
+	_test_shield()
+	_test_untargetable()
+	_test_trait_and_script()
+	_test_heal_cap()
+	_test_turn_flow()
+	_test_determinism()
+	_test_win()
+	_test_4p_team_continue()
+	_test_fuzz_4p()
+	_test_legacy_card()
+	_test_reaction_counter()
+	_test_reaction_riposte()
+	_test_control_status()
+	_test_taunt()
+	_test_damage_extensions()
+	_test_cost_and_keywords()
+	_test_dead_current_advance()
+	_test_permanent_modifier()
+	_test_fuzz_reactions()
+	_test_card_level_and_derive()
+	_test_pick_and_move()
+	_test_energy_and_charge()
+	_test_weather_per_round()
+	_test_initiative()
+
+	print("--------------------------------")
+	print("通过 %d / %d" % [passed, passed + failed])
+	if failed > 0:
+		for f in failures:
+			print("  [失败] ", f)
+	quit(1 if failed > 0 else 0)
+
+# ---------------------------------------------------------------- 测试用例
+
+func _test_damage() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1001)
+	var hp0 := int(k.state.players["p2"]["hp"])
+	var ok: bool = k.play_card("p1", "basic_attack", "p2")
+	var hp1 := int(k.state.players["p2"]["hp"])
+	_assert(ok, "出牌成功")
+	_assert(hp1 == hp0 - 3, "普通攻击造成 3 点伤害（%d → %d）" % [hp0, hp1])
+
+func _test_shield() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1002)
+	Ops.exec(k, {"op": "shield", "amount": 3, "target": "self"}, {"source_id": "p2", "owner_id": "p2", "state": k.state})
+	var hp0 := int(k.state.players["p2"]["hp"])
+	k.play_card("p1", "basic_attack", "p2")
+	var hp1 := int(k.state.players["p2"]["hp"])
+	_assert(hp1 == hp0, "护盾吸收伤害，生命不变")
+	_assert(int(k.state.players["p2"]["shield"]) == 0, "护盾被消耗为 0")
+
+func _test_untargetable() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1003)
+	Ops.apply_status(k, "p2", "untargetable", 1, 1, "p2")
+	var ok: bool = k.play_card("p1", "basic_attack", "p2")
+	_assert(not ok, "不可选中状态阻止出牌")
+	_assert(int(k.state.players["p2"]["hp"]) == int(k.state.players["p2"]["max_hp"]), "目标未受伤")
+	# 状态过期后可以重新选中
+	k.end_turn("p1")
+	k.end_turn("p2")
+	var ok2: bool = k.play_card("p1", "basic_attack", "p2")
+	_assert(ok2, "状态过期后恢复可选中")
+
+func _test_trait_and_script() -> void:
+	var k = _battle("template_character", "gojo_example", ["template_strike"], 1004)
+	var marks := int(k.state.players["p1"].get("resources", {}).get("标记", 0))
+	_assert(marks == 1, "数据特质在回合开始触发（标记=%d）" % marks)
+	var hp0 := int(k.state.players["p2"]["hp"])
+	k.play_card("p1", "template_strike", "p2")
+	var hp1 := int(k.state.players["p2"]["hp"])
+	# 范本脚本：自己受到的伤害 -1；这里是 p1 打 p2，不受 p1 脚本影响
+	_assert(hp1 == hp0 - 3, "专属卡造成 3 点伤害")
+	# 反向验证脚本：p2 打 p1 时，p1 的脚本减免 1 点
+	Ops.deal_damage(k, "p2", "p1", 3, {})
+	var hp_p1 := int(k.state.players["p1"]["hp"])
+	_assert(hp_p1 == int(k.state.players["p1"]["max_hp"]) - 2, "角色脚本把受到的 3 点伤害减为 2 点")
+
+func _test_heal_cap() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["heal"], 1005)
+	Ops.deal_damage(k, "p2", "p1", 5, {})
+	Ops.heal(k, "p1", "p1", 99)
+	_assert(int(k.state.players["p1"]["hp"]) == int(k.state.players["p1"]["max_hp"]), "治疗不超过生命上限")
+
+func _test_turn_flow() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1006)
+	_assert(k.state.current_player_id() == "p1", "开局由 p1 行动")
+	_assert(int(k.state.round) == 1, "开局回合数为 1")
+	k.end_turn("p1")
+	_assert(k.state.current_player_id() == "p2", "结束回合后轮到 p2")
+	_assert(int(k.state.round) == 1, "同一轮内回合数不变")
+	k.end_turn("p2")
+	_assert(k.state.current_player_id() == "p1", "一圈后回到 p1")
+	_assert(int(k.state.round) == 2, "一圈后回合数 +1")
+	_assert(int(k.state.players["p1"]["energy"]) == int(k.state.players["p1"]["max_energy"]), "新回合能量刷新")
+
+func _test_determinism() -> void:
+	var a = _battle("gojo_example", "black_witch_example", ["basic_attack", "charge", "guard"], 7777)
+	var b = _battle("gojo_example", "black_witch_example", ["basic_attack", "charge", "guard"], 7777)
+	a.play_card("p1", "basic_attack", "p2")
+	b.play_card("p1", "basic_attack", "p2")
+	var ja := JSON.stringify(a.state.serialize())
+	var jb := JSON.stringify(b.state.serialize())
+	_assert(ja == jb, "同种子 + 同操作序列，状态完全一致")
+	var c = _battle("gojo_example", "black_witch_example", ["basic_attack", "charge", "guard"], 7778)
+	var jc := JSON.stringify(c.state.serialize())
+	_assert(ja != jc, "不同种子产生不同牌序")
+
+func _test_win() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1008)
+	var ended_team := [-999]
+	k.battle_ended.connect(func(team): ended_team[0] = team)
+	k.state.players["p2"]["hp"] = 2
+	k.play_card("p1", "basic_attack", "p2")
+	_assert(ended_team[0] == 0, "击杀最后一名敌人后判定队伍 0 获胜")
+
+func _test_4p_team_continue() -> void:
+	var k := BattleKernel.new()
+	k.setup(db, RulesScript.new())
+	var players := [
+		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": ["basic_attack"]},
+		{"id": "p2", "character_id": "black_witch_example", "team": 1, "name": "P2", "deck": ["basic_attack"]},
+		{"id": "p3", "character_id": "gojo_example", "team": 0, "name": "P3", "deck": ["basic_attack"]},
+		{"id": "p4", "character_id": "black_witch_example", "team": 1, "name": "P4", "deck": ["basic_attack"]}
+	]
+	k.start(players, db.all_card_ids(), 2001)
+	k.state.players["p2"]["hp"] = 1
+	k.play_card("p1", "basic_attack", "p2")
+	_assert(not bool(k.state.players["p2"]["alive"]), "四人局中单个单位会死亡")
+	_assert(k.state.winner_team == -1 and k.is_running(), "四人局死一人不结束对局（同队仍有存活）")
+
+func _test_fuzz_4p() -> void:
+	var k := BattleKernel.new()
+	k.setup(db, RulesScript.new())
+	var chars := ["gojo_example", "61黑暗骑士", "template_character", "black_witch_example"]
+	var players: Array = []
+	for i in range(4):
+		players.append({
+			"id": "p%d" % (i + 1),
+			"character_id": chars[i],
+			"team": i % 2,
+			"name": "P%d" % (i + 1),
+			"deck": []
+		})
+	var ok: bool = k.start(players, db.all_card_ids(), 424242)
+	_assert(ok, "四人随机局初始化成功")
+	var actions := 0
+	while k.is_running() and actions < 160:
+		actions += 1
+		var pid: String = k.state.current_player_id()
+		var hand: Array = k.state.players.get(pid, {}).get("hand", [])
+		var played := false
+		if not hand.is_empty():
+			var cid := str(hand[k.state.rng_range(0, hand.size() - 1)])
+			played = k.play_card(pid, cid)
+		if not played:
+			k.end_turn(pid)
+	_assert(k.state.round >= 1 and not k.state.order.is_empty(), "随机对局状态完整（%d 个动作，第 %d 回合）" % [actions, k.state.round])
+	_assert(k.state.players.size() == 4, "随机对局单位数量稳定")
+
+func _test_legacy_card() -> void:
+	var k = _battle("gojo_example", "black_witch_example", [], 1009)
+	var card: Dictionary = db.get_card("spirit_bolt")
+	_assert(card.has("ops") and not card.has("effects"), "旧卡 effects 已转换为 ops")
+	_assert((card.get("ops", []) as Array).size() >= 2, "旧卡效果数量保留")
+
+# ---------------------------------------------------------------- 新机制
+
+func _reaction_battle(p2_deck: Array, seed: int):
+	var k := BattleKernel.new()
+	k.setup(db, RulesScript.new())
+	k.prompt_handler = func(p: Dictionary, cb: Callable) -> void:
+		# 自动接受响应，其它选择取第一项
+		if str(p.get("kind", "")) == "REACTION":
+			cb.call({"index": 1})
+		else:
+			cb.call({"index": 0})
+	k.start([
+		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": ["basic_attack"]},
+		{"id": "p2", "character_id": "gojo_example", "team": 1, "name": "P2", "deck": p2_deck}
+	], db.all_card_ids(), seed)
+	return k
+
+func _test_reaction_counter() -> void:
+	var k = _reaction_battle(["template_counter"], 3001)
+	var hp0 := int(k.state.players["p2"]["hp"])
+	var ok: bool = k.play_card("p1", "basic_attack", "p2")
+	_assert(ok, "响应卡不阻止原卡打出")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0, "见切取消卡牌：目标未受伤")
+	_assert(int(k.state.players["p2"]["energy"]) == int(k.state.players["p2"]["max_energy"]) - 1, "响应支付 1 点能量")
+	_assert((k.state.players["p2"]["discard"] as Array).has("template_counter"), "响应卡进入弃牌堆")
+	_assert(k.state.phase == "ACTION", "响应窗口结束后恢复行动阶段")
+
+func _test_reaction_riposte() -> void:
+	var k = _reaction_battle(["template_riposte"], 3002)
+	var hp1 := int(k.state.players["p1"]["hp"])
+	var hp2 := int(k.state.players["p2"]["hp"])
+	k.play_card("p1", "basic_attack", "p2")
+	_assert(int(k.state.players["p1"]["hp"]) == hp1 - 2, "反击先对施放者造成 2 点伤害")
+	_assert(int(k.state.players["p2"]["hp"]) == hp2 - 3, "未取消的原卡仍然结算")
+
+func _test_control_status() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 3003)
+	Ops.apply_status(k, "p2", "stun", 1, 1, "p1")
+	k.end_turn("p1")
+	_assert(k.state.current_player_id() == "p1", "眩晕跳过整个回合，直接回到对手")
+	_assert(not (k.state.players["p2"]["statuses"] as Dictionary).has("stun"), "眩晕在跳过后清除")
+
+	var k2 = _battle("gojo_example", "black_witch_example", ["basic_attack"], 3004)
+	Ops.apply_status(k2, "p1", "silence", 1, 2, "p2")
+	_assert(not k2.play_card("p1", "basic_attack", "p2"), "沉默状态不能出牌")
+	_assert(k2.end_turn("p1"), "沉默仍可以结束回合")
+
+	var k3 = _battle("gojo_example", "black_witch_example", ["dash"], 3005)
+	Ops.apply_status(k3, "p1", "root", 1, 2, "p2")
+	var pos0 := int(k3.state.players["p1"]["position"])
+	Ops.exec(k3, {"op": "move", "mode": "dash", "distance": 2, "target": "self"}, {"source_id": "p1", "owner_id": "p1", "state": k3.state})
+	_assert(int(k3.state.players["p1"]["position"]) == pos0, "定身状态不能移动")
+
+func _test_taunt() -> void:
+	var k := BattleKernel.new()
+	k.setup(db, RulesScript.new())
+	k.start([
+		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": ["basic_attack"]},
+		{"id": "p2", "character_id": "gojo_example", "team": 1, "name": "P2", "deck": ["basic_attack"]},
+		{"id": "p3", "character_id": "gojo_example", "team": 1, "name": "P3", "deck": ["basic_attack"]}
+	], db.all_card_ids(), 3006)
+	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(8, 7))
+	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(9, 7))
+	k.state.players["p3"]["position"] = k.state.pos_of(Vector2i(15, 7))
+	Ops.apply_status(k, "p3", "taunt", 1, 2, "p3")
+	var picked: Array = k.resolve_targets({"side": "enemy", "select": "nearest"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
+	_assert(picked == ["p3"], "存在嘲讽时只能选嘲讽目标（实际 %s）" % str(picked))
+	Ops.remove_status(k, "p3", "taunt")
+	var picked2: Array = k.resolve_targets({"side": "enemy", "select": "nearest"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
+	_assert(picked2 == ["p2"], "没有嘲讽时回到最近目标（实际 %s）" % str(picked2))
+
+func _test_damage_extensions() -> void:
+	var k = _battle("gojo_example", "black_witch_example", [], 3007)
+	k.state.players["p2"]["shield"] = 5
+	var hp0 := int(k.state.players["p2"]["hp"])
+	Ops.deal_damage(k, "p1", "p2", 3, {"pierce": 2})
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 2, "穿透 2 点绕过护盾，实际扣 2 血")
+	_assert(int(k.state.players["p2"]["shield"]) == 4, "护盾只吸收剩余 1 点（5 → 4）")
+
+	var hp1 := int(k.state.players["p2"]["hp"])
+	Ops.lose_hp(k, "p1", "p2", 2)
+	_assert(int(k.state.players["p2"]["hp"]) == hp1 - 2, "失去生命无视护盾")
+	_assert(int(k.state.players["p2"]["shield"]) == 4, "失去生命不消耗护盾")
+
+	var max0 := int(k.state.players["p1"]["max_hp"])
+	Ops.exec(k, {"op": "modify_max_hp", "amount": 2, "target": "self"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
+	_assert(int(k.state.players["p1"]["max_hp"]) == max0 + 2, "生命上限 +2")
+	_assert(int(k.state.players["p1"]["hp"]) == max0 + 2, "提升上限同步补血")
+
+	k.state.players["p2"]["hp"] = 1
+	Ops.exec(k, {"op": "execute", "threshold": 20, "target": "p2"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
+	_assert(not bool(k.state.players["p2"]["alive"]), "处决击杀低血目标")
+	Ops.exec(k, {"op": "revive", "hp": 4, "target": "p2"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
+	_assert(bool(k.state.players["p2"]["alive"]) and int(k.state.players["p2"]["hp"]) == 4, "复活并设置生命")
+
+func _test_cost_and_keywords() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack", "dash"], 3008)
+	Ops.add_modifier(k, "p1", "card_cost", "add", -1, 2, "p1")
+	_assert(k.cost_of("p1", "basic_attack") == 0, "费用修正让 1 费卡变 0 费")
+	_assert(int(k.state.players["p1"]["energy"]) == 0 or k.play_card("p1", "basic_attack", "p2"), "0 费可以打出")
+
+	# 每回合一次
+	db.cards["tmp_once"] = {
+		"id": "tmp_once", "name": "测试每回合一次", "cost": 0, "tags": [], "once_per_turn": true,
+		"target": "self", "ops": [{"op": "shield", "amount": 1, "target": "self"}]
+	}
+	var k2 = _battle("gojo_example", "black_witch_example", ["tmp_once", "tmp_once"], 3009)
+	_assert(k2.play_card("p1", "tmp_once"), "每回合一次的卡第一次可以打出")
+	_assert(not k2.play_card("p1", "tmp_once"), "同一回合第二次被拒绝")
+	db.cards.erase("tmp_once")
+
+	# 不可打出 / 消耗
+	var k3 = _battle("gojo_example", "black_witch_example", ["template_counter"], 3010)
+	_assert(not k3.play_card("p1", "template_counter"), "不可打出的响应卡不能主动打出")
+
+	# 手牌上限
+	var k4 = _battle("gojo_example", "black_witch_example", [], 3011)
+	k4.state.hand_limit = 2
+	k4.state.draw("p1", 5)
+	_assert((k4.state.players["p1"]["hand"] as Array).size() <= 2, "抽牌不超过手牌上限")
+
+func _test_permanent_modifier() -> void:
+	var k = _battle("gojo_example", "black_witch_example", [], 3013)
+	Ops.add_modifier(k, "p1", "damage_dealt", "add", 1, -1, "p1")
+	var base := int(k.state.players["p2"]["hp"])
+	k.play_card("p1", "basic_attack", "p2")
+	_assert(int(k.state.players["p2"]["hp"]) == base - 4, "永久修正在第一回合生效")
+	k.end_turn("p1")
+	k.end_turn("p2")
+	_assert(int(k.state.players["p2"]["hp"]) == base - 4, "换回合后永久修正仍在")
+	_assert((k.state.players["p1"]["modifiers"] as Array).size() == 1, "永久修正没有被回合结算清掉")
+
+func _test_fuzz_reactions() -> void:
+	var k := BattleKernel.new()
+	k.setup(db, RulesScript.new())
+	k.prompt_handler = func(p: Dictionary, cb: Callable) -> void:
+		if str(p.get("kind", "")) == "REACTION":
+			cb.call({"index": 1})
+		else:
+			cb.call({"index": 0})
+	var deck := ["basic_attack", "template_counter", "template_riposte", "guard", "charge"]
+	var players: Array = []
+	for i in range(4):
+		players.append({
+			"id": "p%d" % (i + 1),
+			"character_id": "template_character",
+			"team": i % 2,
+			"name": "P%d" % (i + 1),
+			"deck": deck.duplicate()
+		})
+	_assert(k.start(players, db.all_card_ids(), 5150), "响应局初始化成功")
+	var actions := 0
+	while k.is_running() and actions < 120:
+		actions += 1
+		var pid: String = k.state.current_player_id()
+		var hand: Array = k.state.players.get(pid, {}).get("hand", [])
+		var played := false
+		if not hand.is_empty():
+			var cid := str(hand[k.state.rng_range(0, hand.size() - 1)])
+			played = k.play_card(pid, cid)
+		if not played and k.is_running():
+			k.end_turn(pid)
+	_assert(not k.is_running() or k.state.phase == "ACTION", "响应局不会卡在中间阶段（%d 动作 / 第 %d 回合）" % [actions, k.state.round])
+	_assert(k.state.players.size() == 4, "响应局单位数量稳定")
+
+func _test_dead_current_advance() -> void:
+	var k := BattleKernel.new()
+	k.setup(db, RulesScript.new())
+	k.start([
+		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": ["basic_attack"]},
+		{"id": "p2", "character_id": "gojo_example", "team": 1, "name": "P2", "deck": ["basic_attack"]},
+		{"id": "p3", "character_id": "gojo_example", "team": 0, "name": "P3", "deck": ["basic_attack"]},
+		{"id": "p4", "character_id": "gojo_example", "team": 1, "name": "P4", "deck": ["basic_attack"]}
+	], db.all_card_ids(), 3012)
+	k.state.players["p1"]["hp"] = 0
+	k.check_death("p1", "p2")
+	_assert(k.is_running(), "同队仍有存活，对局继续")
+	_assert(k.end_turn("p1"), "死亡的行动者也能结束回合，不会卡死")
+	_assert(k.state.current_player_id() == "p2", "回合正常交给下一位（%s）" % k.state.current_player_id())
+
+# ---------------------------------------------------------------- 工具
+
+func _battle(p1_char: String, p2_char: String, deck: Array, seed: int) -> BattleKernel:
+	var k := BattleKernel.new()
+	k.setup(db, RulesScript.new())
+	var players := [
+		{"id": "p1", "character_id": p1_char, "team": 0, "name": "P1", "deck": deck.duplicate()},
+		{"id": "p2", "character_id": p2_char, "team": 1, "name": "P2", "deck": deck.duplicate()}
+	]
+	var pool: Array = db.all_card_ids()
+	var ok: bool = k.start(players, pool, seed)
+	_assert(ok, "对局初始化成功")
+	return k
+
+func _test_card_level_and_derive() -> void:
+	# 等级门槛：level 1 的角色打不出 level 2 的卡
+	var k = _battle("template_character", "black_witch_example", [], 2031)
+	var u: Dictionary = k.state.players["p1"]
+	k.state.players["p2"]["hand"] = []
+	u["hand"] = ["flash_assault_plus"]
+	u["energy"] = 9
+	u["level"] = 1
+	_assert(not k.play_card("p1", "flash_assault_plus"), "等级不足打不出高阶卡")
+	u["level"] = 2
+	_assert(k.play_card("p1", "flash_assault_plus"), "等级达到后可以打出高阶卡")
+
+	# 派生 + 前进 + 命中时抽牌
+	var k2 = _battle("template_character", "black_witch_example", [], 2032)
+	var p1: Dictionary = k2.state.players["p1"]
+	var p2: Dictionary = k2.state.players["p2"]
+	p2["hand"] = []
+	p1["position"] = k2.state.pos_of(Vector2i(2, 4))
+	p2["position"] = k2.state.pos_of(Vector2i(5, 4))
+	p1["hand"] = ["flash_assault"]
+	p1["energy"] = 9
+	p1["level"] = 2
+	var start_pos := int(p1["position"])
+	var hp0 := int(p2["hp"])
+	var hand0 := (p1["hand"] as Array).size()
+	var ok: bool = k2.play_card("p1", "flash_assault")
+	_assert(ok, "闪击可以打出")
+	_assert(int(p1["position"]) != start_pos, "闪击向前移动了")
+	_assert(int(p2["hp"]) == hp0 - 3, "闪击命中造成 3 点伤害")
+	_assert((p1["hand"] as Array).size() == hand0, "派生「闪击战术」命中时抽 1 张")
+	_assert(str(db.get_keyword("先制").get("impl", "")) == "done", "先制词条已接通（本回合第一张攻击卡获得快速）")
+
+func _test_pick_and_move() -> void:
+	# ---------------- 目标点选：是否需要手选 + 候选是否按射程过滤
+	var k = _battle("template_character", "black_witch_example", [], 2041)
+	var p1: Dictionary = k.state.players["p1"]
+	var p2: Dictionary = k.state.players["p2"]
+	p1["position"] = k.state.pos_of(Vector2i(2, 4))
+	p2["position"] = k.state.pos_of(Vector2i(5, 4))
+	var base_ctx := {"source_id": "p1", "owner_id": "p1", "target_id": "", "state": k.state}
+
+	var sword: Dictionary = k.preview_card("p1", "sword")
+	_assert(k.needs_pick(sword), "指向性攻击卡需要玩家手动点目标")
+	_assert(not k.needs_pick(db.get_card("guard")), "自身增益卡不需要点目标")
+	var aoe: Dictionary = (db.get_card("basic_attack") as Dictionary).duplicate(true)
+	aoe["target"] = "all_enemies"
+	_assert(not k.needs_pick(aoe), "群体卡不需要点目标")
+
+	var far_ctx := base_ctx.duplicate()
+	far_ctx["card"] = sword
+	var far: Array = k.target_candidates(sword["target"], far_ctx)
+	_assert(far.is_empty(), "距离 3 超出剑的射程 2，候选为空（实际 %s）" % str(far))
+
+	p2["position"] = k.state.pos_of(Vector2i(4, 4))
+	var near: Array = k.target_candidates(sword["target"], base_ctx.duplicate().merged({"card": sword}))
+	_assert(near == ["p2"], "进入射程后该敌人成为唯一候选（实际 %s）" % str(near))
+
+	Ops.apply_status(k, "p2", "untargetable", 1, 1, "p1")
+	var hidden: Array = k.target_candidates(sword["target"], base_ctx.duplicate().merged({"card": sword}))
+	_assert(hidden.is_empty(), "不可选中状态会被候选列表排除（UI 不会高亮）")
+	Ops.remove_status(k, "p2", "untargetable")
+
+	# ---------------- 主动走位
+	_assert(k.move_range_of("p1") == 3, "模板角色移动力为 3")
+	var dest: int = k.state.pos_of(Vector2i(3, 4))
+	_assert(k.can_move_to("p1", dest), "移动力内的空格可达")
+	_assert(not k.can_move_to("p1", k.state.pos_of(Vector2i(2, 0))), "超出移动力的格子不可达")
+	_assert(not k.can_move_to("p1", int(p2["position"])), "有人的格子不可达")
+
+	_assert(k.move_unit("p1", dest), "主动走位成功")
+	_assert(int(p1["position"]) == dest, "走位后位置已更新")
+	_assert(k.move_range_of("p1") == 0, "每回合一次：走完移动力即为 0")
+	_assert(not k.move_unit("p1", k.state.pos_of(Vector2i(4, 3))), "同回合第二次走位被拒绝")
+
+	var after: Array = k.target_candidates(sword["target"], base_ctx.duplicate().merged({"card": sword}))
+	_assert(after == ["p2"], "走位后射程按新位置重新判定")
+
+	# 回合轮转后恢复移动次数
+	k.end_turn("p1")
+	k.end_turn("p2")
+	_assert(k.move_range_of("p1") == 3, "新回合恢复移动次数")
+
+	# 定身状态不能主动移动
+	Ops.apply_status(k, "p1", "root", 1, 1, "p2")
+	_assert(k.move_range_of("p1") == 0, "定身时不能主动移动")
+	Ops.remove_status(k, "p1", "root")
+
+# ---------------------------------------------------------------- 能量 / 集气 / 天气 / 先制
+
+func _test_energy_and_charge() -> void:
+	# 回能：固定值 + 天气覆盖，不再回满上限
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 4001)
+	k.state.weather = "晴天"
+	_assert(k.energy_regen_for("p1") == 3, "晴天回能读天气数据（%d）" % k.energy_regen_for("p1"))
+	k.state.players["p1"]["energy"] = 0
+	k.end_turn("p1")
+	k.state.weather_deck = ["台风"]
+	k.end_turn("p2")
+	_assert(int(k.state.players["p1"]["energy"]) == 2, "台风回合开始只回 2 点（实际 %d，不回满）" % int(k.state.players["p1"]["energy"]))
+
+	# 回能受上限约束
+	var k2 = _battle("gojo_example", "black_witch_example", ["basic_attack"], 4002)
+	k2.state.weather = "晴天"
+	k2.state.players["p1"]["energy"] = 3
+	k2.end_turn("p1")
+	k2.state.weather_deck = ["晴天"]
+	k2.end_turn("p2")
+	_assert(int(k2.state.players["p1"]["energy"]) == 4, "回能不超过 max_energy（实际 %d）" % int(k2.state.players["p1"]["energy"]))
+
+	# 集气：+3、不溢出、禁移动、可出牌、每回合一次
+	var k3 = _battle("gojo_example", "black_witch_example", ["basic_attack"], 4003)
+	k3.state.players["p1"]["energy"] = 0
+	_assert(k3.can_charge("p1"), "行动阶段可以集气")
+	_assert(k3.charge("p1"), "集气成功")
+	_assert(int(k3.state.players["p1"]["energy"]) == 3, "集气 +3（实际 %d）" % int(k3.state.players["p1"]["energy"]))
+	_assert(k3.move_range_of("p1") == 0, "集气后不能用移动力")
+	_assert(not k3.can_move_to("p1", k3.state.pos_of(Vector2i(5, 4))), "集气后格子也不可达")
+	_assert(k3.play_card("p1", "basic_attack", "p2"), "集气后仍可出牌")
+	_assert(not k3.can_charge("p1"), "集气每回合只有一次")
+
+	var k4 = _battle("gojo_example", "black_witch_example", [], 4004)
+	k4.state.players["p1"]["energy"] = 3
+	k4.charge("p1")
+	_assert(int(k4.state.players["p1"]["energy"]) == 4, "集气不超过上限（3 → %d）" % int(k4.state.players["p1"]["energy"]))
+
+	# 换回合后集气与移动限制都清掉
+	k4.end_turn("p1")
+	k4.end_turn("p2")
+	_assert(k4.can_charge("p1"), "新回合恢复集气")
+	_assert(k4.move_range_of("p1") > 0, "新回合恢复移动力")
+
+	# 天气一栏不能是空的：任意天气都该给出 ≥0 的回能
+	var k5 = _battle("gojo_example", "black_witch_example", [], 4005)
+	k5.state.weather = ""
+	_assert(k5.energy_regen_for("p1") == k5.rules.energy_regen, "没有天气时退回规则默认值")
+	_assert(k5.rules.energy_regen > 0, "默认回能大于 0")
+
+
+func _test_weather_per_round() -> void:
+	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 4101)
+	k.state.weather = "晴天"
+	var w0: String = k.state.weather
+	k.end_turn("p1")
+	_assert(k.state.round == 1, "同一轮内回合数不变")
+	_assert(k.state.weather == w0, "同一轮内天气不变")
+	k.state.weather_deck = ["雾雨"]
+	k.end_turn("p2")
+	_assert(k.state.round == 2, "一圈结束后进入第二轮")
+	_assert(k.state.weather == "雾雨", "每轮开始换天气（实际 %s）" % k.state.weather)
+
+
+func _test_initiative() -> void:
+	db.cards["t_init_strike"] = {
+		"id": "t_init_strike", "name": "测试先制斩", "cost": 1, "level": 1,
+		"tags": ["攻击"], "keywords": ["先制"],
+		"target": {"side": "enemy", "range": 1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 3, "target": {"side": "enemy", "range": 1, "select": "single"}}]
+	}
+	db.cards["t_slow_strike"] = {
+		"id": "t_slow_strike", "name": "测试普通斩", "cost": 1, "level": 1,
+		"tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": 1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 3, "target": {"side": "enemy", "range": 1, "select": "single"}}]
+	}
+
+	# 对照组：没有先制 → 双方伤害都落地，同归于尽
+	var k0 = _init_duel("t_slow_strike", 4201)
+	_assert(k0.play_card("p1", "t_slow_strike", "p2"), "普通斩打出成功")
+	_assert(not bool(k0.state.players["p2"]["alive"]), "普通斩打死了对手")
+	_assert(not bool(k0.state.players["p1"]["alive"]), "无先制时反击也落地，双方同归于尽")
+
+	# 先制：本回合第一张攻击卡 → 获得快速 → 范本反击（无快速）无法响应
+	# 注意：先制只是「获得快速」，不改相杀的判死顺序；这里 p1 存活是因为对手被禁止响应。
+	var k1 = _init_duel("t_init_strike", 4202)
+	_assert(k1.play_card("p1", "t_init_strike", "p2"), "先制斩打出成功")
+	_assert(not bool(k1.state.players["p2"]["alive"]), "先制斩打死了对手")
+	_assert(bool(k1.state.players["p1"]["alive"]), "对手的普通反击卡被快速拦下，没有回击")
+	_assert(int(k1.state.players["p1"]["hp"]) == 2, "先制方没有吃到 2 点反击（实际 %d）" % int(k1.state.players["p1"]["hp"]))
+	var grants: Array = db.get_keyword("先制").get("grants", [])
+	var grants_quick := false
+	for g in grants:
+		if g is Dictionary and str((g as Dictionary).get("keyword", "")) == "快速":
+			grants_quick = true
+	_assert(grants_quick, "先制是「赋予快速」，靠数据 grants 生效，内核不认词条名")
+
+	db.cards.erase("t_init_strike")
+	db.cards.erase("t_slow_strike")
+
+
+# 双方各 2 血、贴身站位、对手手里一张 2 点反击——专门用来观察相杀顺序
+func _init_duel(strike_id: String, seed: int):
+	var k := BattleKernel.new()
+	k.setup(db, RulesScript.new())
+	k.rules.enable_reactions = true
+	k.prompt_handler = func(p: Dictionary, cb: Callable) -> void:
+		if str(p.get("kind", "")) == "REACTION":
+			cb.call({"index": 1})
+		else:
+			cb.call({"index": 0})
+	k.start([
+		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": [strike_id]},
+		{"id": "p2", "character_id": "gojo_example", "team": 1, "name": "P2", "deck": ["template_riposte"]}
+	], db.all_card_ids(), seed)
+	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(3, 3))
+	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(4, 3))
+	k.state.players["p1"]["hp"] = 2
+	k.state.players["p2"]["hp"] = 2
+	return k
+
+
+func _assert(cond: bool, label: String) -> void:
+	if cond:
+		passed += 1
+		print("  [通过] ", label)
+	else:
+		failed += 1
+		failures.append(label)
+		print("  [失败] ", label)
+
+func _ok(label: String) -> void:
+	_assert(true, label)
+
+func _fail(label: String) -> void:
+	_assert(false, label)

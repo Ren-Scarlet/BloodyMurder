@@ -12,7 +12,6 @@ window/stretch/aspect="expand"
 [autoload]
 Session="*res://autoload/Session.gd"
 GameRegistry="*res://autoload/GameRegistry.gd"
-EffectRegistry="*res://core/EffectRegistry.gd"
 RuleEngine="*res://core/RuleEngine.gd"
 NetworkManager="*res://autoload/NetworkManager.gd"
 
