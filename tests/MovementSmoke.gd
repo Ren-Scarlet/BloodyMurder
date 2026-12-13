@@ -67,7 +67,6 @@ func _test_move_boundaries() -> void:
 		_ok(int(kernel.state.players["p1"].position) == destination, "移动后角色位置正确更新")
 		_ok(not kernel.move_unit("p1", destination), "不能重复移动到当前格")
 		_ok(not kernel.move_unit("p2", from_pos), "非当前行动者不能主动移动")
-	kernel.free()
 
 func _ok(condition: bool, message: String) -> void:
 	if condition:
