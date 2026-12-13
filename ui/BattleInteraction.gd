@@ -30,7 +30,7 @@ func on_play_card(main, card_id: String) -> void:
 
 
 func enter_target_pick(main, card_id: String) -> void:
-	var owner := main._current_owner()
+	var owner: String = main._current_owner()
 	var targets: Array = RuleEngine.legal_targets(owner, card_id)
 	if targets.is_empty():
 		main._toast("这张卡现在没有合法目标")
@@ -51,7 +51,7 @@ func enter_target_pick(main, card_id: String) -> void:
 
 
 func enter_move_pick(main) -> void:
-	var owner := main._current_owner()
+	var owner: String = main._current_owner()
 	var cells: Array = RuleEngine.reachable_cells(owner)
 	if cells.is_empty():
 		main._toast("本回合不能移动（移动点不足 / 被定身 / 四周被占）")
@@ -79,7 +79,7 @@ func on_cell_clicked(main, idx: int) -> void:
 			if not main._pick_cells.has(idx):
 				clear_pick(main)
 				return
-			var owner := main._current_owner()
+			var owner: String = main._current_owner()
 			var target_id := str(main._pick_cells[idx])
 			var card_id: String = main._pending_card
 			clear_pick(main)
