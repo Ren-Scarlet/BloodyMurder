@@ -94,7 +94,15 @@ func on_cell_clicked(main, idx: int) -> void:
 			if not RuleEngine.move_unit(mover, idx):
 				main._toast("无法移动到这一格")
 		_:
-			if idx >= 0 and main._unit_at(idx) == main._current_owner() and main._current_owner() != "":
+			var owner: String = main._current_owner()
+			if owner == "":
+				return
+			# 普通状态下直接点击合法落点即可移动；点击自己的棋子仍可进入高亮选点模式。
+			if RuleEngine.reachable_cells(owner).has(idx):
+				if not RuleEngine.move_unit(owner, idx):
+					main._toast("无法移动到这一格")
+				return
+			if idx >= 0 and main._unit_at(idx) == owner:
 				enter_move_pick(main)
 
 
