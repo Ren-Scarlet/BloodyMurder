@@ -304,13 +304,11 @@ func _load_seat_deck() -> void:
 		_deck[str(card_id)] = int(_deck.get(str(card_id), 0)) + 1
 
 func _save_seat_deck() -> void:
-	var seat: Dictionary = Session.seats[_cur_seat] as Dictionary
-	var cid := str(seat.get("character_id", ""))
 	var arr: Array = []
 	for card_id in _deck.keys():
 		for _i in range(int(_deck[card_id])):
 			arr.append(str(card_id))
-	Session.set_deck(cid, arr)
+	Session.set_deck(_cur_seat, arr)
 
 func _refresh_header() -> void:
 	var seat: Dictionary = Session.seats[_cur_seat] as Dictionary
