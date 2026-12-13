@@ -51,6 +51,7 @@ func _initialize() -> void:
 	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
+	_test_multihit_segments()
 	_test_cost_and_keywords()
 	_test_dead_current_advance()
 	_test_permanent_modifier()
@@ -319,6 +320,25 @@ func _test_damage_extensions() -> void:
 	_assert(not bool(k.state.players["p2"]["alive"]), "处决击杀低血目标")
 	Ops.exec(k, {"op": "revive", "hp": 4, "target": "p2"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
 	_assert(bool(k.state.players["p2"]["alive"]) and int(k.state.players["p2"]["hp"]) == 4, "复活并设置生命")
+
+func _test_multihit_segments() -> void:
+	db.cards["test_multi_segment"] = {
+		"id": "test_multi_segment",
+		"name": "测试多段伤害",
+		"cost": 0,
+		"tags": ["攻击"],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "segments": [3, 1, 1], "target": "selected"}]
+	}
+	var k = _battle("gojo_example", "black_witch_example", [], 3008)
+	k.state.players["p1"]["hand"] = ["test_multi_segment"]
+	k.state.players["p1"]["energy"] = 4
+	Ops.add_modifier(k, "p1", "damage_dealt", "add", 1, -1, "p1")
+	var hp0 := int(k.state.players["p2"]["hp"])
+	_assert(k.play_card("p1", "test_multi_segment", "p2"), "多段攻击卡可以打出")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 6, "3+1+1 仅第一段获得 +1 基础伤害（总伤害 6）")
+	db.cards.erase("test_multi_segment")
+
 
 func _test_cost_and_keywords() -> void:
 	var k = _battle("gojo_example", "black_witch_example", ["basic_attack", "dash"], 3008)
