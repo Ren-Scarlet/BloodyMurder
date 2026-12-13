@@ -1,11 +1,8 @@
-name: Deploy playable web prototype to GitHub Pages
+name: Build and deploy Bloody Murder web client
 
 on:
   push:
     branches: ["main"]
-    paths:
-      - "index.html"
-      - ".github/workflows/deploy-pages.yml"
   workflow_dispatch:
 
 permissions:
@@ -14,11 +11,11 @@ permissions:
   id-token: write
 
 concurrency:
-  group: "github-pages"
+  group: github-pages
   cancel-in-progress: true
 
 jobs:
-  deploy:
+  build-and-deploy:
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -26,12 +23,21 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - name: Install dependencies
+        run: npm install
+      - name: Build client
+        run: npm run build --workspace @bloody-murder/client
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          path: "."
+          path: apps/client/dist
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
