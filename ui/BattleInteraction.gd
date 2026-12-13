@@ -9,11 +9,11 @@ func on_play_card(main, card_id: String) -> void:
 	if RuleEngine.state == null:
 		return
 	if main._pick_mode != main.PICK_NONE:
-		var same := main._pending_card == card_id
+		var same: bool = main._pending_card == card_id
 		clear_pick(main)
 		if same:
 			return
-	var owner := main._current_owner()
+	var owner: String = main._current_owner()
 	var player: Dictionary = RuleEngine.state.players.get(owner, {})
 	var cost: int = RuleEngine.cost_of(owner, card_id)
 	if not player.has("hand") or not (player["hand"] as Array).has(card_id):
@@ -81,7 +81,7 @@ func on_cell_clicked(main, idx: int) -> void:
 				return
 			var owner := main._current_owner()
 			var target_id := str(main._pick_cells[idx])
-			var card_id := main._pending_card
+			var card_id: String = main._pending_card
 			clear_pick(main)
 			if not RuleEngine.play_card(owner, card_id, target_id):
 				main._toast("此卡暂时无法打出（目标或射程已变化）")
@@ -89,7 +89,7 @@ func on_cell_clicked(main, idx: int) -> void:
 			if not main._pick_cells.has(idx):
 				clear_pick(main)
 				return
-			var mover := main._current_owner()
+			var mover: String = main._current_owner()
 			clear_pick(main)
 			if not RuleEngine.move_unit(mover, idx):
 				main._toast("无法移动到这一格")
