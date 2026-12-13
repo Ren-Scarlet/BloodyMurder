@@ -124,6 +124,16 @@ func card_needs_pick(player_id: String, card_id: String) -> bool:
 		return false
 	return kernel.needs_pick(card)
 
+
+# 返回 UI 应高亮的手动目标选择器，目标规则仍由 BattleKernel / BattleTarget 统一提供。
+func card_pick_selector(player_id: String, card_id: String):
+	if kernel == null:
+		return null
+	var card: Dictionary = card_info(player_id, card_id)
+	if card.is_empty():
+		return null
+	return kernel.pick_selector(card)
+
 # 这张卡此刻能选哪些单位（已完成阵营/射程/不可选中/嘲讽过滤）
 func legal_targets(player_id: String, card_id: String) -> Array:
 	if kernel == null or state == null:
@@ -138,7 +148,10 @@ func legal_targets(player_id: String, card_id: String) -> Array:
 		"card": card,
 		"state": state
 	}
-	return kernel.target_candidates(card.get("target", "self"), ctx)
+	var selector = kernel.pick_selector(card)
+	if selector == null:
+		return []
+	return kernel.target_candidates(selector, ctx)
 
 # 本回合还能走几格（0 = 不能走）
 func move_range_of(player_id: String) -> int:

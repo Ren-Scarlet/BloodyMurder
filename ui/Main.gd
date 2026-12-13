@@ -41,9 +41,9 @@ var _weather_lbl: Label
 var _piles_lbl: Label
 var _log: RichTextLabel
 var _hand_root: Control
-var _board_grid: GridContainer
+var _board_view: BoardView
+var _interaction: BattleInteraction
 var _player_boxes: Dictionary = {}
-var _token_cells: Dictionary = {}
 var _prompt_panel: Panel
 var _prompt_lbl: Label
 var _prompt_opts: HBoxContainer
@@ -64,11 +64,11 @@ const PICK_MOVE := 2
 var _pick_mode: int = PICK_NONE
 var _pending_card: String = ""
 var _pick_cells: Dictionary = {}     # 格索引 -> true（目标模式里值为单位 id）
-var _cell_base: Dictionary = {}      # 格索引 -> 原始 StyleBoxFlat
 
 # ================================================================ 生命周期
 
 func _ready() -> void:
+	_interaction = BattleInteraction.new()
 	_build_ui()
 	RuleEngine.state_changed.connect(_on_state_changed)
 	RuleEngine.prompt_requested.connect(_on_prompt)
@@ -227,61 +227,18 @@ func _build_top_bar() -> void:
 # ---------------------------------------------------------------- 中央棋盘
 
 func _build_board() -> void:
-	# 17列×24 + 16间距×2 = 440 宽；15行×24 + 14间距×2 = 388 高
-	var board_w: float = MAP_COLS * CELL_W + (MAP_COLS - 1) * 2
-	var board_h: float = MAP_ROWS * CELL_H + (MAP_ROWS - 1) * 2
-	var gx: float = 640.0 - board_w / 2.0   # 水平居中于 x=640
-	var gy: float = 92.0
-
-	var frame := Panel.new()
-	frame.position = Vector2(gx - 12, gy - 12)
-	frame.size = Vector2(board_w + 24, board_h + 24)
-	frame.add_theme_stylebox_override("panel", _sb(Color(0.06, 0.08, 0.11, 0.88), C_GOLD_DIM, 2, 6))
-	add_child(frame)
-
-	var board_img := _img(P_BOARD, "棋盘底图\nassets/board.png", gx - 6, gy - 6, board_w + 12, board_h + 12, Color(0.13, 0.16, 0.20))
-	add_child(board_img)
-
-	_board_grid = GridContainer.new()
-	_board_grid.columns = MAP_COLS
-	_board_grid.position = Vector2(gx, gy)
-	_board_grid.add_theme_constant_override("h_separation", 2)
-	_board_grid.add_theme_constant_override("v_separation", 2)
-	add_child(_board_grid)
-	for r in range(MAP_ROWS):
-		for c in range(MAP_COLS):
-			_board_grid.add_child(_make_cell(r, c))
-
-	# 中央法阵：叠在棋盘正中，不拦截鼠标
-	var rune := _img(P_RUNE, "中央法阵\nassets/rune.png",
-		640 - 90, gy + board_h / 2.0 - 72, 180, 144, Color(0, 0, 0, 0))
-	rune.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(rune)
+	_board_view = BoardView.new()
+	_board_view.name = "BoardView"
+	add_child(_board_view)
+	_board_view.build(self)
 
 func _make_cell(r: int, c: int) -> Control:
-	var cell := Panel.new()
-	cell.custom_minimum_size = Vector2(CELL_W, CELL_H)
-	var shade := Color(0.16, 0.19, 0.23, 0.55)
-	if (r + c) % 2 == 0:
-		shade = Color(0.22, 0.25, 0.29, 0.55)
-	var base := _sb(shade, Color(0.30, 0.34, 0.40, 0.7), 1, 0)
-	cell.add_theme_stylebox_override("panel", base)
-	cell.mouse_filter = Control.MOUSE_FILTER_STOP
-	var idx := r * MAP_COLS + c
-	_cell_base[idx] = base
-	cell.gui_input.connect(_on_cell_gui_input.bind(idx))
-	return cell
+	return _board_view.make_cell(self, r, c)
 
 func _setup_tokens() -> void:
-	var ids: Array = RuleEngine.state.player_ids() if RuleEngine.state != null else []
-	for pid in ids:
-		var idx: int = 0
-		if RuleEngine.state != null and RuleEngine.state.players.has(str(pid)):
-			idx = int(RuleEngine.state.players[str(pid)].get("position", 0))
-		_token_cells[str(pid)] = idx
-	_refresh_tokens()
+	if _board_view != null:
+		_board_view.setup_tokens(self)
 
-# 顶部显示随机抽到的 3 张令咒
 func _show_omens() -> void:
 	var host := HBoxContainer.new()
 	host.position = Vector2(240, 55)
@@ -303,38 +260,8 @@ func _show_omens() -> void:
 		host.add_child(chip)
 
 func _refresh_tokens() -> void:
-	for i in range(_board_grid.get_child_count()):
-		var cell := _board_grid.get_child(i) as Panel
-		if cell == null:
-			continue
-		for ch in cell.get_children():
-			if ch.has_meta("token"):
-				ch.queue_free()
-	for pid in _token_cells.keys():
-		var idx: int = int(_token_cells[pid])
-		if RuleEngine.state != null and RuleEngine.state.players.has(str(pid)):
-			idx = int(RuleEngine.state.players[str(pid)].get("position", idx))
-			_token_cells[str(pid)] = idx
-		if idx < 0 or idx >= _board_grid.get_child_count():
-			continue
-		var cell := _board_grid.get_child(idx) as Panel
-		if cell == null:
-			continue
-		var tok := Label.new()
-		tok.text = "◆"
-		tok.set_meta("token", true)
-		tok.set_anchors_preset(15)
-		tok.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		tok.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		tok.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		tok.add_theme_font_size_override("font_size", 17)
-		var team := 0
-		if RuleEngine.state != null and RuleEngine.state.players.has(pid):
-			team = int(RuleEngine.state.players[pid].get("team", 0))
-		tok.add_theme_color_override("font_color", C_TEAM_A if team == 0 else C_TEAM_B)
-		cell.add_child(tok)
-
-# ---------------------------------------------------------------- 左右玩家面板
+	if _board_view != null:
+		_board_view.refresh_tokens(self)
 
 func _build_side_players() -> void:
 	var spots: Array = [
@@ -930,31 +857,7 @@ func _refresh_log(data: Dictionary, players: Dictionary) -> void:
 # ================================================================ 操作
 
 func _on_play_card(card_id: String) -> void:
-	if RuleEngine.state == null:
-		return
-	# 已经在选目标时：点同一张 = 取消，点别的 = 换一张重新选
-	if _pick_mode != PICK_NONE:
-		var same := _pending_card == card_id
-		_clear_pick()
-		if same:
-			return
-	var owner := _current_owner()
-	var p: Dictionary = RuleEngine.state.players.get(owner, {})
-	var cost: int = RuleEngine.cost_of(owner, card_id)
-	if not p.has("hand") or not (p["hand"] as Array).has(card_id):
-		_toast("手牌中没有这张卡")
-		return
-	if int(p.get("energy", 0)) < cost:
-		_toast("能量不足，需要 %d 点" % cost)
-		return
-	# 指向性卡：先高亮合法目标，等玩家点人；其余直接结算
-	if RuleEngine.card_needs_pick(owner, card_id):
-		_enter_target_pick(card_id)
-		return
-	if not RuleEngine.play_card(owner, card_id, ""):
-		_toast("此卡暂时无法打出")
-
-# ================================================================ 点选 / 走位
+	_interaction.on_play_card(self, card_id)
 
 func _idle_phase_text() -> String:
 	var owner := _owner_name()
@@ -965,79 +868,25 @@ func _idle_phase_text() -> String:
 	return "当前行动：%s" % owner
 
 func _enter_target_pick(card_id: String) -> void:
-	var owner := _current_owner()
-	var targets: Array = RuleEngine.legal_targets(owner, card_id)
-	if targets.is_empty():
-		_toast("这张卡现在没有合法目标")
-		return
-	_clear_highlights()
-	_pick_mode = PICK_TARGET
-	_pending_card = card_id
-	for tid in targets:
-		if RuleEngine.state == null or not RuleEngine.state.players.has(str(tid)):
-			continue
-		var pos := int(RuleEngine.state.players[str(tid)].get("position", -1))
-		if pos < 0:
-			continue
-		_pick_cells[pos] = str(tid)
-		_highlight_cell(pos, "target")
-	_phase_lbl.text = "选择目标　·　再点这张牌或空白处取消"
-	_refresh_hand()
+	_interaction.enter_target_pick(self, card_id)
 
 func _enter_move_pick() -> void:
-	var owner := _current_owner()
-	var cells: Array = RuleEngine.reachable_cells(owner)
-	if cells.is_empty():
-		_toast("本回合不能移动（次数已用完 / 被定身 / 四周被占）")
-		return
-	_clear_highlights()
-	_pick_mode = PICK_MOVE
-	_pending_card = ""
-	for pos in cells:
-		_pick_cells[int(pos)] = true
-		_highlight_cell(int(pos), "move")
-	_phase_lbl.text = "选择落点　·　本回合可走 %d 格" % RuleEngine.move_range_of(owner)
+	_interaction.enter_move_pick(self)
 
-# 退出点选，恢复棋盘与手牌外观
 func _clear_pick() -> void:
-	_pick_mode = PICK_NONE
-	_pending_card = ""
-	_clear_highlights()
-	_phase_lbl.text = _idle_phase_text()
-	_refresh_hand()
+	_interaction.clear_pick(self)
 
 func _highlight_cell(idx: int, kind: String) -> void:
-	if _board_grid == null:
-		return
-	var cell := _board_grid.get_child(idx) as Panel
-	if cell == null:
-		return
-	var fill := Color(0.90, 0.35, 0.35, 0.30)
-	var line := Color(1.00, 0.62, 0.48, 0.95)
-	if kind == "move":
-		fill = Color(0.35, 0.85, 0.55, 0.24)
-		line = Color(0.55, 1.00, 0.75, 0.85)
-	cell.add_theme_stylebox_override("panel", _sb(fill, line, 2, 0))
+	if _board_view != null:
+		_board_view.highlight_cell(self, idx, kind)
 
 func _clear_highlights() -> void:
-	if _board_grid != null:
-		for key in _cell_base.keys():
-			var idx := int(key)
-			if idx < 0 or idx >= _board_grid.get_child_count():
-				continue
-			var cell := _board_grid.get_child(idx) as Panel
-			if cell != null:
-				cell.add_theme_stylebox_override("panel", _cell_base[key])
+	if _board_view != null:
+		_board_view.clear_highlights()
 	_pick_cells.clear()
 
 func _unit_at(idx: int) -> String:
-	if RuleEngine.state == null:
-		return ""
-	for pid in RuleEngine.state.order:
-		var u: Dictionary = RuleEngine.state.players.get(str(pid), {})
-		if bool(u.get("alive", false)) and int(u.get("position", -1)) == idx:
-			return str(pid)
-	return ""
+	return _board_view.unit_at(idx) if _board_view != null else ""
 
 func _on_cell_gui_input(event: InputEvent, idx: int) -> void:
 	if event is InputEventMouseButton:
@@ -1046,35 +895,10 @@ func _on_cell_gui_input(event: InputEvent, idx: int) -> void:
 			_on_cell_clicked(idx)
 
 func _on_cell_clicked(idx: int) -> void:
-	match _pick_mode:
-		PICK_TARGET:
-			# 点高亮的单位才出牌；点别处视作取消
-			if not _pick_cells.has(idx):
-				_clear_pick()
-				return
-			var owner := _current_owner()
-			var uid := str(_pick_cells[idx])
-			var card_id := _pending_card
-			_clear_pick()
-			if not RuleEngine.play_card(owner, card_id, uid):
-				_toast("此卡暂时无法打出（目标或射程已变化）")
-		PICK_MOVE:
-			if not _pick_cells.has(idx):
-				_clear_pick()
-				return
-			var mover := _current_owner()
-			_clear_pick()
-			if not RuleEngine.move_unit(mover, idx):
-				_toast("无法移动到这一格")
-		_:
-			# 空闲时点自己的棋子进入走位
-			if idx >= 0 and _unit_at(idx) == _current_owner() and _current_owner() != "":
-				_enter_move_pick()
+	_interaction.on_cell_clicked(self, idx)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if _pick_mode != PICK_NONE and event.is_action_pressed("ui_cancel"):
-		_clear_pick()
-		get_viewport().set_input_as_handled()
+	_interaction.unhandled_input(self, event)
 
 func _toast(msg: String) -> void:
 	_callback = Callable()

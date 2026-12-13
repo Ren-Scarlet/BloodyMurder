@@ -137,3 +137,36 @@ func _run(main) -> void:
 	engine.end_turn("p1")
 	_check(main._pick_mode == main.PICK_NONE, "回合切换后旧的目标高亮被清空")
 	_check(main._pick_cells.is_empty(), "回合切换后高亮集合为空")
+
+	# ---- 子效果目标：先向目标前进，再由玩家选择敌人
+	var nested_id := "ui_nested_target_test"
+	engine.kernel.content.cards[nested_id] = {
+		"id": nested_id,
+		"name": "前进斩测试",
+		"cost": 0,
+		"target": "self",
+		"ops": [
+			{"op": "move", "mode": "forward", "distance": 1},
+			{"op": "damage", "amount": 2, "target": {
+				"side": "enemy", "range": 1, "select": "single"
+			}}
+		]
+	}
+	st.turn_index = st.order.find("p1")
+	st.phase = "ACTION"
+	p1["position"] = st.pos_of(Vector2i(2, 4))
+	p2["position"] = st.pos_of(Vector2i(4, 4))
+	p1["hand"] = [nested_id]
+	p1["energy"] = 9
+	p1["limits"]["turn"] = {}
+	engine.emit_state()
+	_check(engine.card_needs_pick("p1", nested_id), "卡面目标为 self、子效果指定单体敌人时仍要求点选")
+	_check(engine.legal_targets("p1", nested_id).has("p2"), "前进后的预估射程包含可选敌人")
+	main._on_play_card(nested_id)
+	_check(main._pick_mode == main.PICK_TARGET, "子效果目标卡进入选目标态")
+	var nested_hp := int(p2["hp"])
+	var before_pos := int(p1["position"])
+	main._on_cell_clicked(int(p2["position"]))
+	_check(main._pick_mode == main.PICK_NONE, "子效果目标确认后退出点选态")
+	_check(int(st.players["p2"]["hp"]) == nested_hp - 2, "先前进再命中玩家选择的目标")
+	_check(int(st.players["p1"]["position"]) != before_pos, "前进位移在子效果伤害前正常结算")

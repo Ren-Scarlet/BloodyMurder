@@ -328,12 +328,54 @@ func target_candidates(selector, ctx: Dictionary) -> Array:
 # 这张卡是否需要玩家手动点一个目标。
 # 群体、自动选最近、随机目标都不需要点选；自己/友方增益也不需要。
 func needs_pick(card: Dictionary) -> bool:
-	var sel = card.get("target", "self")
-	if sel is Dictionary:
-		if str(sel.get("side", "enemy")) == "self":
-			return false
-		return str(sel.get("select", "single")) == "single"
-	return str(sel) in ["selected", "target"]
+	return pick_selector(card) != null
+
+
+# 返回这张卡第一个需要玩家手动指定的目标选择器。
+# 卡面目标优先；若卡面目标为 self，则按效果执行顺序检查子效果。
+# forward / toward 会先朝选定目标移动，因此预览范围可加上此前的移动距离；
+# 实际结算仍由 BattleTarget 按移动后的真实位置重新校验。
+func pick_selector(card: Dictionary):
+	var card_selector = card.get("target", "self")
+	if _selector_needs_pick(card_selector):
+		return card_selector
+	return _find_pick_selector(card.get("ops", []), 0)
+
+
+func _selector_needs_pick(selector) -> bool:
+	if selector is Dictionary:
+		return str(selector.get("side", "enemy")) != "self" and str(selector.get("select", "single")) == "single"
+	return str(selector) in ["selected", "target"]
+
+
+func _find_pick_selector(ops: Array, forward_distance: int):
+	var moved := forward_distance
+	for entry in ops:
+		if not (entry is Dictionary):
+			continue
+		var op: Dictionary = entry
+		var selector = op.get("target", null)
+		if selector != null and _selector_needs_pick(selector):
+			if selector is Dictionary and moved > 0 and selector.has("range"):
+				var adjusted: Dictionary = selector.duplicate(true)
+				var original_range := int(adjusted.get("range", -1))
+				if original_range >= 0:
+					adjusted["range"] = original_range + moved
+				return adjusted
+			return selector
+		if str(op.get("op", "")) == "move":
+			var mode := str(op.get("mode", "dash"))
+			if mode in ["forward", "toward"]:
+				moved += maxi(0, int(op.get("distance", 1)))
+		if str(op.get("op", "")) == "sequence":
+			var nested = _find_pick_selector(op.get("steps", []), moved)
+			if nested != null:
+				return nested
+		if str(op.get("op", "")) == "ask":
+			var nested_ask = _find_pick_selector(op.get("do", []), moved)
+			if nested_ask != null:
+				return nested_ask
+	return null
 
 func _next_alive(pid: String) -> Dictionary:
 	var idx := state.order.find(pid)
