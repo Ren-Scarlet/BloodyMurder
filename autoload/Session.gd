@@ -69,5 +69,16 @@ func all_ready() -> bool:
 		var team := int(seat.get("team", -1))
 		if cid == "" or not decks.has(i) or team not in [0, 1]:
 			return false
+		var deck: Array = decks[i]
+		if deck.size() < MIN_DECK or deck.size() > MAX_DECK:
+			return false
+		var copies: Dictionary = {}
+		for card_id in deck:
+			var id := str(card_id)
+			if id == "":
+				return false
+			copies[id] = int(copies.get(id, 0)) + 1
+			if int(copies[id]) > MAX_COPIES:
+				return false
 		team_counts[team] += 1
 	return team_counts[0] == 2 and team_counts[1] == 2
