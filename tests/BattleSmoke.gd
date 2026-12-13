@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_test_reaction_riposte()
 	_test_control_status()
 	_test_super_armor()
+	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
 	_test_cost_and_keywords()
@@ -263,6 +264,19 @@ func _test_super_armor() -> void:
 	Ops.remove_status(k, "p2", "super_armor")
 	_assert(Ops.apply_status(k, "p2", "knockback", 1, 1, "p1"), "失去霸体后可正常受到击退")
 
+
+func _test_resolve_status() -> void:
+	var k = _battle("gojo_example", "black_witch_example", [], 3006)
+	Ops.apply_status(k, "p2", "resolve", 2, -1, "p2")
+	k.state.players["p2"]["hp"] = 0
+	k.check_death("p2", "p1")
+	_assert(bool(k.state.players["p2"]["alive"]), "毅力第一层阻止击败")
+	_assert(int(k.state.players["p2"]["statuses"]["resolve"]["stacks"]) == 1, "毅力触发后消耗一层")
+	k.check_death("p2", "p1")
+	_assert(bool(k.state.players["p2"]["alive"]), "毅力第二层阻止击败")
+	_assert(not k.state.players["p2"]["statuses"].has("resolve"), "毅力层数耗尽后移除状态")
+	k.check_death("p2", "p1")
+	_assert(not bool(k.state.players["p2"]["alive"]), "毅力耗尽后再次归零才会被击败")
 
 func _test_taunt() -> void:
 	var k := BattleKernel.new()
