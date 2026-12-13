@@ -207,7 +207,7 @@ func _load_character_root(root: String) -> void:
 	dir.list_dir_begin()
 	var entry := dir.get_next()
 	while entry != "":
-		if dir.current_is_dir() and not entry.begins_with("."):
+		if dir.current_is_dir() and not entry.begins_with(".") and entry != "_template":
 			_load_character_dir(root.path_join(entry))
 		entry = dir.get_next()
 	dir.list_dir_end()
@@ -551,10 +551,13 @@ func _validate_op(owner: String, op) -> void:
 		var sid := str(op.get("status", ""))
 		if sid != "" and not statuses.has(sid):
 			errors.append("卡牌 %s 施加了未定义状态 %s" % [owner, sid])
-	for sub in op.get("options", []):
-		_validate_op(owner, sub)
-	for sub in op.get("do", []):
-		_validate_op(owner, sub)
+	for child_key in ["options", "do", "steps"]:
+		var children: Variant = op.get(child_key, [])
+		if children is Array:
+			for sub in children:
+				_validate_op(owner, sub)
+		elif op.has(child_key):
+			errors.append("卡牌 %s 的效果 %s 必须是数组" % [owner, child_key])
 
 # ---------------------------------------------------------------- 工具
 
