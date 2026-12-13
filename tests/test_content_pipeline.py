@@ -48,6 +48,19 @@ class ContentPipelineTests(unittest.TestCase):
         errors = pipeline.validate_package(package)
         self.assertTrue(any("未知效果 op" in error for error in errors))
 
+    def test_new_keyword_can_be_used_in_same_package(self):
+        package = {
+            "version": 1,
+            "cards": {"keyword_card": {"id": "keyword_card", "name": "词条卡",
+                "cost": 1, "level": 1, "type": "attack", "keywords": ["新词条"],
+                "ops": [{"op": "damage", "amount": 1}]}},
+            "traits": {},
+            "keywords": {"新词条": {"name": "新词条", "desc": "测试词条",
+                "impl": "data", "hooks": []}},
+            "characters": []
+        }
+        self.assertEqual([], pipeline.validate_package(package))
+
     def test_missing_trait_reference_is_rejected(self):
         package = {"version": 1, "cards": {}, "traits": {}, "characters": [{
             "character": {"id": "unit_test", "name": "测试", "traits": ["missing_trait"],
