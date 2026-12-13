@@ -476,6 +476,10 @@ static func apply_status(kernel, pid: String, status_id: String, stacks: int, du
 	if def.is_empty():
 		kernel.warn("未定义状态: " + status_id)
 		return false
+	# 霸体 / 不动类状态免疫所有标记为 hit_state 的受击状态。
+	if bool(def.get("hit_state", false)) and kernel.status_flag(pid, "ignore_hit_state"):
+		state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_hit_state"})
+		return false
 	var ectx := {
 		"source_id": source_id,
 		"owner_id": pid,
