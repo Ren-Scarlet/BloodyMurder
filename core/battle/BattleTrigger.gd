@@ -13,7 +13,7 @@ func emit_event(event: String, ctx: Dictionary) -> void:
 	if kernel.state == null:
 		return
 	ctx["event"] = event
-	ctx["kernel.state"] = kernel.state
+	ctx["state"] = kernel.state
 	ctx["api"] = kernel
 	if not ctx.has("owner_id"):
 		ctx["owner_id"] = str(ctx.get("source_id", ""))
