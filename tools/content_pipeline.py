@@ -201,6 +201,7 @@ def validate_package(package: Any) -> list[str]:
     if not isinstance(global_cards, dict) or not isinstance(global_traits, dict) or not isinstance(new_keywords, dict) or not isinstance(characters, list):
         return errors + ["cards、traits、keywords 必须是对象，characters 必须是数组"]
     existing_keywords = read_json(DATA_DIR / "keywords.json", {})
+    keywords.update(new_keywords)
     for kid, keyword in new_keywords.items():
         if not safe_id(str(kid)):
             errors.append(f"词条编号无效：{kid}")
