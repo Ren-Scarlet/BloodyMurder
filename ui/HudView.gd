@@ -38,7 +38,7 @@ func build_hand(main) -> void:
 func refresh_hand(main) -> void:
 	for c in main._hand_root.get_children():
 		c.queue_free()
-	var owner := main._current_owner()
+	var owner: String = main._current_owner()
 	if owner == "" or RuleEngine.state == null or not RuleEngine.state.players.has(owner):
 		return
 	var ids: Array = RuleEngine.state.players[owner].get("hand", [])
