@@ -257,18 +257,20 @@ def import_package(path: Path, overwrite: bool = False) -> None:
     if errors:
         raise ValueError("导入校验失败：\n- " + "\n- ".join(errors))
     targets: dict[Path, Any] = {}
+    current_cards = read_json(DATA_DIR / "cards.json", {})
+    current_traits = read_json(DATA_DIR / "traits.json", {})
     for cid, card in package.get("cards", {}).items():
-        current = read_json(DATA_DIR / "cards.json", {})
-        if cid in current and not overwrite:
+        if cid in current_cards and not overwrite:
             raise FileExistsError(f"全局卡牌已存在：{cid}（如确需替换，添加 --overwrite）")
-        current[cid] = card
-        targets[DATA_DIR / "cards.json"] = current
+        current_cards[cid] = card
+    if package.get("cards"):
+        targets[DATA_DIR / "cards.json"] = current_cards
     for tid, trait in package.get("traits", {}).items():
-        current = read_json(DATA_DIR / "traits.json", {})
-        if tid in current and not overwrite:
+        if tid in current_traits and not overwrite:
             raise FileExistsError(f"全局特质已存在：{tid}（如确需替换，添加 --overwrite）")
-        current[tid] = trait
-        targets[DATA_DIR / "traits.json"] = current
+        current_traits[tid] = trait
+    if package.get("traits"):
+        targets[DATA_DIR / "traits.json"] = current_traits
     index = read_json(DATA_DIR / "characters_index.json", [])
     known_index = {str(x.get("id")) for x in index if isinstance(x, dict)}
     for entry in package.get("characters", []):
@@ -277,15 +279,21 @@ def import_package(path: Path, overwrite: bool = False) -> None:
         folder = CHAR_DIR / cid
         if folder.exists() and not overwrite:
             raise FileExistsError(f"角色目录已存在：{cid}（如确需替换，添加 --overwrite）")
-        for key in ("cards", "traits"):
-            for item_id, item in entry.get(key, {}).items():
-                if not overwrite and (folder / ("cards.json" if key == "cards" else "traits.json")).exists():
-                    old = read_json(folder / ("cards.json" if key == "cards" else "traits.json"), {})
-                    if item_id in old:
-                        raise FileExistsError(f"角色「{cid}」的 {key} 已存在：{item_id}")
+        old_cards = read_json(folder / "cards.json", {}) if folder.exists() else {}
+        old_traits = read_json(folder / "traits.json", {}) if folder.exists() else {}
+        new_cards = copy.deepcopy(old_cards)
+        new_traits = copy.deepcopy(old_traits)
+        for card_id, card in entry.get("cards", {}).items():
+            if card_id in old_cards and not overwrite:
+                raise FileExistsError(f"角色「{cid}」的专属卡已存在：{card_id}")
+            new_cards[card_id] = card
+        for trait_id, trait in entry.get("traits", {}).items():
+            if trait_id in old_traits and not overwrite:
+                raise FileExistsError(f"角色「{cid}」的特质已存在：{trait_id}")
+            new_traits[trait_id] = trait
         targets[folder / "character.json"] = ch
-        targets[folder / "cards.json"] = entry.get("cards", {})
-        targets[folder / "traits.json"] = entry.get("traits", {})
+        targets[folder / "cards.json"] = new_cards
+        targets[folder / "traits.json"] = new_traits
         if cid not in known_index:
             index.append({
                 "id": cid, "num": int(ch.get("num", 0)), "name": str(ch.get("name", cid)),
