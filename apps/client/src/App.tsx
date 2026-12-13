@@ -1,16 +1,19 @@
 import { useEffect, useMemo, useState } from "react";
 import { io, type Socket } from "socket.io-client";
-import {
-  BOARD_HEIGHT,
-  BOARD_WIDTH,
-  type GameState,
-  type RoomSnapshot,
-} from "../../../shared/game";
+import { BOARD_HEIGHT, BOARD_WIDTH, type GameState, type RoomSnapshot } from "../../../shared/game";
 
 const SERVER_URL = import.meta.env.VITE_SERVER_URL || "http://localhost:3001";
 const socket: Socket = io(SERVER_URL, { autoConnect: true });
-
 type AckResult<T> = { ok: true; data: T } | { ok: false; error: string };
+
+const seatNames = ["青鸾", "月下清风", "赤焰", "星河"];
+const seatColors = ["blue", "blue", "red", "red"];
+
+function PlayerPortrait({ seat, active, mine }: { seat: number; active: boolean; mine: boolean }) {
+  return <div className={`portrait portrait-${seat} ${active ? "portrait-active" : ""} ${mine ? "portrait-mine" : ""}`}>
+    <span>{["鸾", "月", "焰", "星"][seat]}</span>
+  </div>;
+}
 
 export default function App() {
   const [connected, setConnected] = useState(socket.connected);
@@ -40,163 +43,114 @@ export default function App() {
   function createRoom() {
     socket.emit("room:create", { displayName }, (result: AckResult<RoomSnapshot>) => {
       if (!result.ok) return setMessage(result.error);
-      setSnapshot(result.data);
-      setGameState(result.data.state);
-      setMessage("房间创建成功，把房间码发给另外三名玩家吧。");
+      setSnapshot(result.data); setGameState(result.data.state); setMessage("房间创建成功，把房间码分享给另外三名玩家吧。");
     });
   }
-
   function joinRoom() {
     socket.emit("room:join", { displayName, roomCode: roomCodeInput }, (result: AckResult<RoomSnapshot>) => {
       if (!result.ok) return setMessage(result.error);
-      setSnapshot(result.data);
-      setGameState(result.data.state);
-      setMessage("加入房间成功。");
+      setSnapshot(result.data); setGameState(result.data.state); setMessage("加入房间成功。");
     });
   }
-
   function startGame() {
     socket.emit("game:start", {}, (result: AckResult<GameState>) => {
       if (!result.ok) return setMessage(result.error);
-      setGameState(result.data);
-      setMessage("对局开始！");
+      setGameState(result.data); setMessage("对局开始！");
     });
   }
-
   function endTurn() {
     socket.emit("turn:end", {}, (result: AckResult<GameState>) => {
       if (!result.ok) return setMessage(result.error);
-      setGameState(result.data);
-      setMessage("回合已结束。");
+      setGameState(result.data); setMessage("回合已结束。");
     });
   }
 
-  const activePlayer = useMemo(
-    () => gameState?.players.find((player) => player.id === gameState.activePlayerId) ?? null,
-    [gameState],
-  );
-  const myPlayer = gameState?.players.find((player) => player.id === snapshot?.myPlayerId) ?? null;
+  const activePlayer = useMemo(() => gameState?.players.find(p => p.id === gameState.activePlayerId) ?? null, [gameState]);
+  const myPlayer = gameState?.players.find(p => p.id === snapshot?.myPlayerId) ?? null;
   const isMyTurn = Boolean(myPlayer && gameState?.activePlayerId === myPlayer.id);
-  const cells = useMemo(
-    () => Array.from({ length: BOARD_WIDTH * BOARD_HEIGHT }, (_, index) => ({
-      x: index % BOARD_WIDTH,
-      y: Math.floor(index / BOARD_WIDTH),
-    })),
-    [],
-  );
+  const cells = useMemo(() => Array.from({ length: BOARD_WIDTH * BOARD_HEIGHT }, (_, index) => ({ x: index % BOARD_WIDTH, y: Math.floor(index / BOARD_WIDTH) })), []);
 
-  return (
-    <main className="app-shell">
-      <header className="topbar">
-        <div>
-          <div className="eyebrow">2 VS 2 CARD BATTLE</div>
-          <h1>Bloody Murder</h1>
-        </div>
-        <div className={`connection ${connected ? "online" : "offline"}`}>
-          <span />{connected ? "服务器已连接" : "正在连接服务器"}
-        </div>
-      </header>
+  if (!snapshot || !gameState) return <main className="entry-screen">
+    <div className="entry-top"><span className="sigil">✦</span><span>BLOODY MURDER</span><span className={connected ? "status-on" : "status-off"}>● {connected ? "服务器已连接" : "正在连接服务器"}</span></div>
+    <section className="entry-card">
+      <div className="entry-emblem">BM</div><div className="eyebrow">FOUR SOULS · ONE BATTLEFIELD</div>
+      <h1>血色决斗</h1><p>四人集结，决战棋盘。创建一场对局，或加入已有战局。</p>
+      <label>你的名字</label><input value={displayName} maxLength={16} onChange={e => setDisplayName(e.target.value)} placeholder="输入玩家昵称" />
+      <button className="gold-button" disabled={!connected || !displayName.trim()} onClick={createRoom}>创建房间</button>
+      <div className="entry-separator"><span>或者加入战局</span></div>
+      <input value={roomCodeInput} maxLength={5} onChange={e => setRoomCodeInput(e.target.value.toUpperCase())} placeholder="输入五位房间码" />
+      <button className="dark-button" disabled={!connected || !displayName.trim() || roomCodeInput.trim().length !== 5} onClick={joinRoom}>加入房间</button>
+      <div className="entry-message" role="status">{message}</div>
+    </section>
+    <div className="entry-foot">TACTICAL CARD BATTLE · 2 VS 2</div>
+  </main>;
 
-      {!snapshot || !gameState ? (
-        <section className="join-panel">
-          <div className="panel-copy">
-            <div className="eyebrow">NEW MATCH</div>
-            <h2>进入战场</h2>
-            <p>创建一个房间，或输入朋友分享的房间码加入。</p>
+  const playerAtSeat = (seat: number) => gameState.players.find(p => p.seat === seat);
+  const playerPanel = (seat: number) => {
+    const player = playerAtSeat(seat);
+    const active = player?.id === gameState.activePlayerId;
+    const mine = player?.id === snapshot.myPlayerId;
+    return <section key={seat} className={`fighter-card ${seatColors[seat]} ${active ? "fighter-active" : ""} ${mine ? "fighter-mine" : ""}`}>
+      <PlayerPortrait seat={seat} active={Boolean(active)} mine={Boolean(mine)} />
+      <div className="fighter-info">
+        <div className="fighter-name"><span className="team-ribbon">{seat < 2 ? "队伍 A" : "队伍 B"}</span><strong>{player?.displayName || "等待加入"}</strong></div>
+        <div className="fighter-stats">
+          <span title="能量">✧ <b>{player?.energy ?? "—"}</b></span>
+          <span title="移动力">♟ <b>{player?.movement ?? "—"}</b></span>
+          <span title="手牌">▤ <b>{player?.handCount ?? "—"}</b></span>
+        </div>
+        <div className="fighter-foot"><span>{player ? (player.isConnected ? "● 在线" : "○ 断线") : "等待玩家"}</span>{mine && <b>你</b>}{active && <em>行动中</em>}</div>
+      </div>
+      <div className="level-medallion">{player?.level ?? "—"}</div>
+    </section>;
+  };
+
+  return <main className="battle-screen">
+    <header className="battle-topbar">
+      <div className="brand-mark"><span>✦</span><b>血色决斗</b></div>
+      <div className="connection-pill"><i className={connected ? "online-dot" : "offline-dot"} />{connected ? "连接稳定" : "连接中断"}</div>
+      <div className="round-display"><small>THE BATTLE BEGINS</small><strong>第 {gameState.roundNumber} 大回合</strong><span>{activePlayer ? `当前：${activePlayer.displayName}` : "等待行动顺序"}</span></div>
+      <div className="top-actions"><span>📜 任务</span><span>☁ 天气 · 待定</span><span>✧ 令咒</span><b>房间 {gameState.roomCode}</b></div>
+    </header>
+
+    <div className="arena-layout">
+      <aside className="fighter-rail left-rail">{playerPanel(0)}{playerPanel(1)}</aside>
+      <section className="battlefield-wrap">
+        <div className="board-caption"><span>✦ 战 场 ✦</span><small>15 × 17 · 八方向棋盘</small></div>
+        <div className="battlefield-frame">
+          <div className="board" style={{ gridTemplateColumns: `repeat(${BOARD_WIDTH}, minmax(0, 1fr))` }}>
+            {cells.map(cell => {
+              const occupants = gameState.players.filter(p => p.position.x === cell.x && p.position.y === cell.y && gameState.status === "playing");
+              return <div className={`cell ${(cell.x + cell.y) % 2 ? "cell-dark" : "cell-light"} ${occupants.length ? "cell-occupied" : ""}`} key={`${cell.x}-${cell.y}`} title={`(${cell.x + 1}, ${cell.y + 1})`}>
+                {occupants.map(p => <span key={p.id} className={`player-token team-${p.seat < 2 ? "a" : "b"} ${p.id === gameState.activePlayerId ? "active-token" : ""} ${p.id === snapshot.myPlayerId ? "my-token" : ""}`}>{p.seat + 1}</span>)}
+              </div>;
+            })}
+            <div className="board-watermark">✧</div>
           </div>
-          <label className="field-label">玩家昵称</label>
-          <input value={displayName} maxLength={16} onChange={(event) => setDisplayName(event.target.value)} placeholder="输入昵称" />
-          <div className="join-actions">
-            <button className="primary-button" disabled={!connected} onClick={createRoom}>创建房间</button>
-            <div className="join-divider">或</div>
-            <input className="room-input" value={roomCodeInput} maxLength={5} onChange={(event) => setRoomCodeInput(event.target.value.toUpperCase())} placeholder="五位房间码" />
-            <button className="secondary-button" disabled={!connected || roomCodeInput.trim().length !== 5} onClick={joinRoom}>加入房间</button>
-          </div>
-          <p className="message" role="status">{message}</p>
-        </section>
-      ) : (
-        <div className="game-layout">
-          <section className="board-panel">
-            <div className="section-heading">
-              <div>
-                <div className="eyebrow">BATTLEFIELD · 15 × 17</div>
-                <h2>{gameState.status === "lobby" ? "等待玩家加入" : `第 ${gameState.roundNumber} 大回合`}</h2>
-              </div>
-              <div className="room-code"><span>房间码</span><strong>{gameState.roomCode}</strong></div>
-            </div>
-            <div className="board" style={{ gridTemplateColumns: `repeat(${BOARD_WIDTH}, minmax(0, 1fr))` }}>
-              {cells.map((cell) => {
-                const occupants = gameState.players.filter((player) => player.position.x === cell.x && player.position.y === cell.y && gameState.status === "playing");
-                return (
-                  <div className={`cell ${occupants.length ? "occupied" : ""}`} key={`${cell.x}-${cell.y}`} title={`(${cell.x + 1}, ${cell.y + 1})`}>
-                    {occupants.map((player) => (
-                      <span className={`player-token ${player.id === gameState.activePlayerId ? "active-token" : ""} ${player.id === snapshot.myPlayerId ? "my-token" : ""}`} key={player.id}>
-                        {player.seat + 1}
-                      </span>
-                    ))}
-                  </div>
-                );
-              })}
-            </div>
-            <div className="board-legend">
-              <span><i className="legend-dot mine" />你</span>
-              <span><i className="legend-dot active" />当前行动玩家</span>
-              <span>玩家可以处于同一格</span>
-            </div>
-          </section>
-
-          <aside className="side-panel">
-            <section className="info-card">
-              <div className="eyebrow">PLAYERS · {gameState.players.length}/4</div>
-              <h3>玩家席位</h3>
-              <div className="player-list">
-                {[0, 1, 2, 3].map((seat) => {
-                  const player = gameState.players.find((item) => item.seat === seat);
-                  return (
-                    <div className={`player-row ${player?.id === gameState.activePlayerId ? "turn-row" : ""}`} key={seat}>
-                      <div className="seat-number">{seat + 1}</div>
-                      <div className="player-meta">
-                        <strong>{player?.displayName ?? "等待加入"}</strong>
-                        <span>{player ? (player.isConnected ? "在线" : "已断线") : "空席位"}</span>
-                      </div>
-                      {player?.id === snapshot.myPlayerId && <span className="you-tag">你</span>}
-                      {player?.id === gameState.activePlayerId && <span className="turn-tag">行动中</span>}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {gameState.status === "lobby" ? (
-              <section className="info-card action-card">
-                <h3>准备开始</h3>
-                <p>四名玩家加入后，房主即可开始。出生点与起始行动顺序会随机分配。</p>
-                {snapshot.isHost ? (
-                  <button className="primary-button full-width" disabled={gameState.players.length !== 4} onClick={startGame}>开始对局</button>
-                ) : <div className="waiting-note">等待房主开始对局…</div>}
-              </section>
-            ) : (
-              <section className="info-card action-card">
-                <div className="eyebrow">CURRENT TURN</div>
-                <h3>{activePlayer ? `${activePlayer.displayName} 的回合` : "等待行动"}</h3>
-                {myPlayer && (
-                  <div className="resource-grid">
-                    <div><span>等级</span><strong>{myPlayer.level}</strong></div>
-                    <div><span>经验</span><strong>{myPlayer.experience}</strong></div>
-                    <div><span>能量</span><strong>{myPlayer.energy}</strong></div>
-                    <div><span>移动力</span><strong>{myPlayer.movement}</strong></div>
-                    <div><span>手牌</span><strong>{myPlayer.handCount}</strong></div>
-                  </div>
-                )}
-                <button className="primary-button full-width" disabled={!isMyTurn} onClick={endTurn}>结束我的回合</button>
-                {!isMyTurn && <div className="waiting-note">等待当前玩家行动…</div>}
-              </section>
-            )}
-            <p className="message" role="status">{message}</p>
-          </aside>
         </div>
-      )}
-      <footer>原型开发中 · 当前仅包含房间、棋盘与基础回合轮转</footer>
-    </main>
-  );
+        <div className="board-legend"><span><i className="legend-a" />队伍 A</span><span><i className="legend-b" />队伍 B</span><span>金色边框：当前行动玩家</span></div>
+      </section>
+      <aside className="fighter-rail right-rail">{playerPanel(2)}{playerPanel(3)}
+        <section className="deck-counter"><span>▤</span><div><b>牌堆</b><strong>—</strong></div><span className="counter-divider" /><span>▧</span><div><b>弃牌堆</b><strong>—</strong></div></section>
+      </aside>
+    </div>
+
+    <section className="bottom-console">
+      <div className="self-panel">
+        <div className="self-portrait"><span>{myPlayer ? ["鸾","月","焰","星"][myPlayer.seat] : "?"}</span></div>
+        <div className="self-details"><small>YOUR CHARACTER</small><strong>{myPlayer?.displayName ?? "等待玩家"}</strong><span>等级 {myPlayer?.level ?? "—"}　经验 {myPlayer?.experience ?? "—"}</span>
+          <div className="self-resources"><b>✧ {myPlayer?.energy ?? "—"}</b><b>♟ {myPlayer?.movement ?? "—"}</b><b>▤ {myPlayer?.handCount ?? "—"}</b></div>
+        </div>
+      </div>
+      <div className="hand-zone">
+        <div className="hand-heading"><span>手 牌</span><small>{myPlayer ? `${myPlayer.handCount} 张` : "等待加入"}</small></div>
+        <div className="hand-placeholder">{Array.from({length: Math.min(myPlayer?.handCount ?? 0, 8)}, (_, i) => <div className={`card-back card-back-${i % 4}`} key={i}><span>✦</span><small>待接入卡牌数据</small></div>)}{(!myPlayer || myPlayer.handCount === 0) && <span className="empty-hand">当前没有手牌</span>}</div>
+      </div>
+      <div className="turn-console">
+        {gameState.status === "lobby" ? <><div className="turn-hint">等待四名玩家集结</div>{snapshot.isHost ? <button className="end-turn-button" disabled={gameState.players.length !== 4} onClick={startGame}>开始对局</button> : <div className="waiting-host">等待房主开始</div>}</> :
+          <><div className="turn-hint">{isMyTurn ? "轮到你行动" : `等待 ${activePlayer?.displayName ?? "玩家"} 行动`}</div><button className="end-turn-button" disabled={!isMyTurn} onClick={endTurn}>结束<br/>回合</button></>}
+      </div>
+    </section>
+    <div className="battle-message" role="status">{message}</div>
+  </main>;
 }
