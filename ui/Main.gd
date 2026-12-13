@@ -83,7 +83,10 @@ func _ready() -> void:
 	RuleEngine.apply_omens(Session.selected_omens)   # 令咒的全局效果挂到内核
 	_show_omens()
 	_setup_tokens()
-	_start_mulligan()         # 开局调度手牌：四名玩家依次换牌
+	if Session.quick_test:
+		_toast("固定四人测试模式：已自动载入测试卡组，跳过逐人调度")
+	else:
+		_start_mulligan()         # 正式对局保留四名玩家依次调度
 
 func _build_player_specs() -> Array:
 	var specs: Array = []
