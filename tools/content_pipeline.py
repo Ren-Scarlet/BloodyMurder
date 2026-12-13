@@ -154,6 +154,34 @@ def validate_trait(trait_id: str, trait: Any, statuses: dict, errors: list[str],
         validate_ops(trait_id, actions, statuses, errors, where)
 
 
+def validate_keyword(keyword_id: str, keyword: Any, statuses: dict, errors: list[str], where: str) -> None:
+    prefix = f"{where} 词条「{keyword_id}」"
+    if not isinstance(keyword, dict):
+        errors.append(f"{prefix} 必须是对象")
+        return
+    if not str(keyword.get("name", "")).strip():
+        errors.append(f"{prefix} 缺少名称")
+    impl = str(keyword.get("impl", ""))
+    if impl not in VALID_IMPL:
+        errors.append(f"{prefix} impl 状态无效：{impl or '（空）'}")
+    hooks = keyword.get("hooks", [])
+    if not isinstance(hooks, list):
+        errors.append(f"{prefix} hooks 必须是数组")
+        return
+    for index, hook in enumerate(hooks):
+        if not isinstance(hook, dict):
+            errors.append(f"{prefix} hooks#{index + 1} 必须是对象")
+            continue
+        event = str(hook.get("on", ""))
+        if event not in KNOWN_EVENTS:
+            errors.append(f"{prefix} 挂载了未知事件：{event or '（空）'}")
+        actions = hook.get("do", [])
+        if not isinstance(actions, list):
+            errors.append(f"{prefix} hooks#{index + 1} 的 do 必须是数组")
+            continue
+        validate_ops(keyword_id, actions, statuses, errors, where)
+
+
 def validate_package(package: Any) -> list[str]:
     errors: list[str] = []
     if not isinstance(package, dict):
@@ -168,9 +196,20 @@ def validate_package(package: Any) -> list[str]:
         statuses = {}
     global_cards = package.get("cards", {})
     global_traits = package.get("traits", {})
+    new_keywords = package.get("keywords", {})
     characters = package.get("characters", [])
-    if not isinstance(global_cards, dict) or not isinstance(global_traits, dict) or not isinstance(characters, list):
-        return errors + ["cards、traits 必须是对象，characters 必须是数组"]
+    if not isinstance(global_cards, dict) or not isinstance(global_traits, dict) or not isinstance(new_keywords, dict) or not isinstance(characters, list):
+        return errors + ["cards、traits、keywords 必须是对象，characters 必须是数组"]
+    existing_keywords = read_json(DATA_DIR / "keywords.json", {})
+    for kid, keyword in new_keywords.items():
+        if not safe_id(str(kid)):
+            errors.append(f"词条编号无效：{kid}")
+        validate_keyword(str(kid), keyword, statuses, errors, "导入包")
+    all_keyword_ids = set(existing_keywords) | set(new_keywords)
+    for kid, keyword in new_keywords.items():
+        for grant in keyword.get("grants", []) if isinstance(keyword, dict) else []:
+            if isinstance(grant, dict) and str(grant.get("keyword", "")) not in all_keyword_ids:
+                errors.append(f"词条「{kid}」赋予了未定义词条「{grant.get('keyword')}」")
     seen_chars: set[str] = set()
     seen_cards: set[str] = set()
     for cid, ch in global_cards.items():
@@ -314,6 +353,7 @@ def import_package(path: Path, overwrite: bool = False) -> None:
     targets: dict[Path, Any] = {}
     current_cards = read_json(DATA_DIR / "cards.json", {})
     current_traits = read_json(DATA_DIR / "traits.json", {})
+    current_keywords = read_json(DATA_DIR / "keywords.json", {})
     local_card_owner: dict[str, str] = {}
     local_trait_owner: dict[str, str] = {}
     for existing_dir in CHAR_DIR.iterdir():
@@ -339,6 +379,12 @@ def import_package(path: Path, overwrite: bool = False) -> None:
         current_traits[tid] = trait
     if package.get("traits"):
         targets[DATA_DIR / "traits.json"] = current_traits
+    for kid, keyword in package.get("keywords", {}).items():
+        if kid in current_keywords and not overwrite:
+            raise FileExistsError(f"词条已存在：{kid}（如确需替换，添加 --overwrite）")
+        current_keywords[kid] = keyword
+    if package.get("keywords"):
+        targets[DATA_DIR / "keywords.json"] = current_keywords
     index = read_json(DATA_DIR / "characters_index.json", [])
     known_index = {str(x.get("id")) for x in index if isinstance(x, dict)}
     for entry in package.get("characters", []):
@@ -387,7 +433,8 @@ def import_package(path: Path, overwrite: bool = False) -> None:
         write_json(target, data)
     print(f"导入完成：{len(package.get('characters', []))} 个角色，"
           f"{sum(len(x.get('cards', {})) for x in package.get('characters', [])) + len(package.get('cards', {}))} 张卡，"
-          f"{sum(len(x.get('traits', {})) for x in package.get('characters', [])) + len(package.get('traits', {}))} 个特质")
+          f"{sum(len(x.get('traits', {})) for x in package.get('characters', [])) + len(package.get('traits', {}))} 个特质，"
+          f"{len(package.get('keywords', {}))} 个词条")
 
 
 def main() -> int:
