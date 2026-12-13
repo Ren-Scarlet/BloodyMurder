@@ -35,6 +35,17 @@ KNOWN_OPS = {
 }
 VALID_TYPES = {"attack", "ability", "spell", "passive"}
 VALID_IMPL = {"done", "data", "pipe", "mech", "ask", "tag"}
+KNOWN_EVENTS = {
+    "battle_start", "round_start", "round_end", "turn_start", "turn_end",
+    "card_played", "card_resolved", "card_cancelled", "exclusive_card_played",
+    "reaction_played", "before_reaction", "before_unit", "before_target",
+    "before_attack", "before_death", "before_damage", "modify_damage",
+    "after_damage", "hit", "hp_lost", "before_heal", "modify_heal",
+    "after_heal", "shield_gained", "modifier_added", "resource_changed",
+    "max_hp_changed", "charge_action", "before_status", "status_applied",
+    "status_removed", "status_expired", "cards_discarded", "unit_moved",
+    "unit_killed", "unit_revived", "omen_applied", "global_effect"
+}
 
 
 def read_json(path: Path, default: Any = None) -> Any:
@@ -117,6 +128,32 @@ def validate_ops(owner: str, ops: list, statuses: dict, errors: list[str], where
                 errors.append(f"{loc} 的 {child_key} 必须是数组")
 
 
+
+def validate_trait(trait_id: str, trait: Any, statuses: dict, errors: list[str], where: str) -> None:
+    prefix = f"{where} 特质「{trait_id}」"
+    if not isinstance(trait, dict):
+        errors.append(f"{prefix} 必须是对象")
+        return
+    if not str(trait.get("name", "")).strip():
+        errors.append(f"{prefix} 缺少名称")
+    hooks = trait.get("hooks", [])
+    if not isinstance(hooks, list):
+        errors.append(f"{prefix} hooks 必须是数组")
+        return
+    for index, hook in enumerate(hooks):
+        if not isinstance(hook, dict):
+            errors.append(f"{prefix} hooks#{index + 1} 必须是对象")
+            continue
+        event = str(hook.get("on", ""))
+        if event not in KNOWN_EVENTS:
+            errors.append(f"{prefix} 挂载了未知事件：{event or '（空）'}")
+        actions = hook.get("do", [])
+        if not isinstance(actions, list):
+            errors.append(f"{prefix} hooks#{index + 1} 的 do 必须是数组")
+            continue
+        validate_ops(trait_id, actions, statuses, errors, where)
+
+
 def validate_package(package: Any) -> list[str]:
     errors: list[str] = []
     if not isinstance(package, dict):
@@ -144,8 +181,9 @@ def validate_package(package: Any) -> list[str]:
         seen_cards.add(str(cid))
         validate_card(str(cid), ch, keywords, statuses, errors, "全局")
     for tid, trait in global_traits.items():
-        if not safe_id(str(tid)) or not isinstance(trait, dict):
-            errors.append(f"全局特质「{tid}」编号或结构无效")
+        if not safe_id(str(tid)):
+            errors.append(f"全局特质编号无效：{tid}")
+        validate_trait(str(tid), trait, statuses, errors, "全局")
     for index, entry in enumerate(characters):
         where = f"角色包#{index + 1}"
         if not isinstance(entry, dict) or not isinstance(entry.get("character"), dict):
@@ -179,8 +217,9 @@ def validate_package(package: Any) -> list[str]:
             seen_cards.add(str(card_id))
             validate_card(str(card_id), card, keywords, statuses, errors, cid)
         for trait_id, trait in traits.items():
-            if not safe_id(str(trait_id)) or not isinstance(trait, dict):
-                errors.append(f"角色「{cid}」特质「{trait_id}」编号或结构无效")
+            if not safe_id(str(trait_id)):
+                errors.append(f"角色「{cid}」特质编号无效：{trait_id}")
+            validate_trait(str(trait_id), trait, statuses, errors, cid)
         trait_ids = set(read_json(DATA_DIR / "traits.json", {}).keys()) | set(global_traits)
         trait_ids.update(str(x) for x in traits)
         for trait_id in ch.get("traits", []):
@@ -203,6 +242,8 @@ def validate_project() -> list[str]:
     chars_index = read_json(DATA_DIR / "characters_index.json", [])
     for cid, card in global_cards.items():
         validate_card(str(cid), card, keywords, statuses, errors, "全局")
+    for tid, trait in global_traits.items():
+        validate_trait(str(tid), trait, statuses, errors, "全局")
     for folder in CHAR_DIR.iterdir():
         if not folder.is_dir() or folder.name.startswith("."):
             continue
@@ -218,6 +259,8 @@ def validate_project() -> list[str]:
         traits = read_json(folder / "traits.json", {})
         for card_id, card in cards.items():
             validate_card(str(card_id), card, keywords, statuses, errors, folder.name)
+        for trait_id, trait in traits.items():
+            validate_trait(str(trait_id), trait, statuses, errors, folder.name)
         available_traits = set(global_traits) | set(traits)
         for tid in ch.get("traits", ch.get("passives", [])):
             if str(tid) not in available_traits:
