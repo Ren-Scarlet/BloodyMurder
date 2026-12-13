@@ -39,6 +39,7 @@ func start(players: Array, deck_pool: Array = [], p_seed: int = 0) -> bool:
 	_ended = false
 	_warnings.clear()
 	_reaction_depth = 0
+	_follow_up_depth = 0
 	_resolving = 0
 	state.hand_limit = rules.hand_limit
 
@@ -166,6 +167,7 @@ func begin_turn(uid: String, do_draw: bool = true) -> void:
 	if regen > 0:
 		BattleOps.grant_energy(self, uid, regen)
 	u["limits"]["turn"] = {}
+	u["move_remaining"] = maxi(0, int(u.get("move_points", 3)))
 	if do_draw and rules.draw_per_turn > 0:
 		state.draw(uid, rules.draw_per_turn)
 	state.log({"type": "TURN_START", "player": uid})
@@ -261,17 +263,12 @@ func move_range_of(pid: String) -> int:
 	if state == null or not state.is_alive(pid) or rules.moves_per_turn <= 0:
 		return 0
 	var u: Dictionary = state.players.get(pid, {})
-	if u.is_empty():
+	if u.is_empty() or bool(control_of(pid).get("no_move", false)):
 		return 0
-	if bool(control_of(pid).get("no_move", false)):
-		return 0
-	# 集气占用了本回合的机动：只有主动走位被禁，卡牌的位移仍然生效
+	# 集气占用了本回合的机动：只有主动走位被禁，卡牌里的位移仍然生效。
 	if rules.charge_blocks_move and int((u.get("limits", {}).get("turn", {}) as Dictionary).get("charged", 0)) > 0:
 		return 0
-	var used := int((u.get("limits", {}).get("turn", {}) as Dictionary).get("move", 0))
-	if used >= rules.moves_per_turn:
-		return 0
-	return maxi(0, int(u.get("move_points", 3)))
+	return maxi(0, int(u.get("move_remaining", u.get("move_points", 3))))
 
 func can_move_to(pid: String, to_pos: int) -> bool:
 	var reach := move_range_of(pid)
@@ -292,12 +289,15 @@ func move_unit(pid: String, to_pos: int) -> bool:
 	if not can_move_to(pid, to_pos):
 		state.log({"type": "MOVE_REJECTED", "player": pid, "to": to_pos})
 		return false
-	if not _consume_limit(pid, "move", {"per_turn": maxi(1, rules.moves_per_turn)}):
-		return false
 	var u: Dictionary = state.players[pid]
 	var from_pos := int(u.get("position", -1))
+	var cost := state.distance(from_pos, to_pos)
+	var remaining := int(u.get("move_remaining", u.get("move_points", 3)))
+	if cost <= 0 or cost > remaining:
+		return false
+	u["move_remaining"] = remaining - cost
 	u["position"] = to_pos
-	state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos})
+	state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos, "cost": cost, "remaining": int(u["move_remaining"])})
 	emit_event("unit_moved", {
 		"source_id": pid, "owner_id": pid, "target_id": pid,
 		"from": from_pos, "to": to_pos
@@ -509,6 +509,8 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 		})
 		state.log({"type": "CARD_DELAYED", "player": pid, "card": card_id})
 		changed.emit()
+		if bool(play_ctx.get("follow_up", false)):
+			end_follow_up()
 		return true
 
 	# 上一个「延迟」的卡在这个打牌时点先结算（与这张卡同时）
@@ -1324,26 +1326,50 @@ func open_follow_up(triggers: Array, actor_id: String, others: Array = []) -> bo
 	for o in others:
 		if str(o) != actor_id and not order.has(str(o)):
 			order.append(str(o))
-	for uid0 in order:
-		var uid := str(uid0)
-		if not state.is_alive(uid):
-			continue
-		var pick := _follow_up_candidate(uid, triggers)
-		if pick == "":
-			continue
-		# 有利：下一张卡可以忽视顺位优先进行追打
-		var prefer := _status_flag(uid, "follow_up_priority")
-		var ask_first := prefer or uid == actor_id
-		var chosen := _ask_follow_up(uid, pick, triggers)
-		if chosen != "":
-			_follow_up_depth += 1
-			state.log({"type": "FOLLOW_UP", "player": uid, "card": chosen})
-			play_card(uid, chosen, _follow_up_target(uid, triggers), {"follow_up": true, "force": true})
-			_follow_up_depth -= 1
-			return true
-		if ask_first and prefer:
-			continue
-	return false
+	var prioritized: Array = []
+	for uid in order:
+		if _status_flag(str(uid), "follow_up_priority"):
+			prioritized.append(str(uid))
+	for uid in order:
+		if not prioritized.has(str(uid)):
+			prioritized.append(str(uid))
+	_follow_up_depth = 1
+	_ask_follow_up_at(prioritized, 0, triggers.duplicate(), actor_id)
+	return true
+
+
+func _ask_follow_up_at(order: Array, index: int, triggers: Array, actor_id: String) -> void:
+	if state == null or _ended or index >= order.size():
+		_follow_up_depth = 0
+		return
+	var uid := str(order[index])
+	if not state.is_alive(uid):
+		_ask_follow_up_at(order, index + 1, triggers, actor_id)
+		return
+	var card_id := _follow_up_candidate(uid, triggers)
+	if card_id == "":
+		_ask_follow_up_at(order, index + 1, triggers, actor_id)
+		return
+	var prompt := {
+		"type": "CHOOSE_OPTION",
+		"kind": "FOLLOW_UP",
+		"player_id": uid,
+		"text": "可以追打，是否立即打出「%s」？" % str(content.get_card(card_id).get("name", card_id)),
+		"triggers": triggers,
+		"options": [
+			{"label": "不追打"},
+			{"label": "追打", "card_id": card_id}
+		]
+	}
+	ask(prompt, func(choice: Dictionary) -> void:
+		if int(choice.get("index", 0)) == 1:
+			state.log({"type": "FOLLOW_UP", "player": uid, "card": card_id})
+			var played := play_card(uid, card_id, _follow_up_target(uid, triggers), {"follow_up": true, "force": true})
+			if played:
+				return
+		_ask_follow_up_at(order, index + 1, triggers, actor_id)
+	)
+
 
 func _follow_up_candidate(uid: String, triggers: Array) -> String:
 	if not state.players.has(uid):
@@ -1356,11 +1382,11 @@ func _follow_up_candidate(uid: String, triggers: Array) -> String:
 		var need: Array = c.get("follow_up", [])
 		if need.is_empty():
 			continue
-		# 有利：派生也能追打（卡面带 follow_up_from_derive 的派生形态才会进来）
 		for t in need:
 			if triggers.has(str(t)):
 				return str(cid)
 	return ""
+
 
 func _follow_up_target(uid: String, triggers: Array) -> String:
 	for t in triggers:
@@ -1368,24 +1394,10 @@ func _follow_up_target(uid: String, triggers: Array) -> String:
 			return str(t)
 	return ""
 
-func _ask_follow_up(uid: String, card_id: String, triggers: Array) -> String:
-	var prompt := {
-		"type": "CHOOSE_OPTION",
-		"kind": "FOLLOW_UP",
-		"player_id": uid,
-		"text": "可以追打，是否立即打出「%s」？" % str(content.get_card(card_id).get("name", card_id)),
-		"triggers": triggers,
-		"options": [
-			{"label": "不追打"},
-			{"label": "追打", "card_id": card_id}
-		]
-	}
-	var out := ""
-	ask(prompt, func(choice: Dictionary) -> void:
-		if int(choice.get("index", 0)) == 1:
-			out = card_id
-	)
-	return out
+
+func end_follow_up() -> void:
+	_follow_up_depth = 0
+
 
 func check_win() -> void:
 	_check_win()
@@ -1517,6 +1529,7 @@ func load_state(data: Dictionary) -> void:
 	_scripts.clear()
 	_card_stack.clear()
 	_reaction_depth = 0
+	_follow_up_depth = 0
 	_resolving = 0
 	if state.hand_limit <= 0:
 		state.hand_limit = rules.hand_limit

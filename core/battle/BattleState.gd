@@ -54,6 +54,7 @@ func add_player(id: String, character_id: String, team: int, name: String, chara
 		"energy": base_energy,
 		"max_energy": base_energy,
 		"move_points": int(character.get("move", 3)),
+		"move_remaining": int(character.get("move", 3)),
 		"level": level,
 		"exp": 0,
 		"wins": 0,

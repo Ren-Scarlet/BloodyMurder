@@ -189,21 +189,20 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 		state.log({"type": "DAMAGE_BLOCKED", "player": source_id, "target": target_id, "reason": str(ectx.get("cancel_reason", ""))})
 		return 0
 	var amt := maxi(0, int(ectx.get("amount", amount)))
-	amt = _apply_modifiers(state, source_id, "damage_dealt", amt)
+	var is_following_segment := bool(opts.get("multi", false))
+	# 多段伤害的基础/最终伤害加成与暴击只作用于第一段。
+	if not is_following_segment:
+		amt = _apply_modifiers(state, source_id, "damage_dealt", amt)
 	# 贯穿：无法被抵挡 → 不经过「抵挡/取消」这类 damage_taken 修正
 	if not bool(ectx.get("ignore_block", false)):
 		amt = _apply_modifiers(state, target_id, "damage_taken", amt)
 	# 暴击：D6 出 6 视为暴击，最终伤害 +1（暴击伤害提升再加）
-	if bool(ectx.get("crit", false)):
+	if bool(ectx.get("crit", false)) and not is_following_segment:
 		if int(state.rng_range(1, 6)) == 6:
 			var bonus := 1 + int(ectx.get("crit_bonus", 0)) + _modifier_total(state, source_id, "crit_bonus")
 			amt += bonus
 			state.log({"type": "CRIT", "player": source_id, "target": target_id, "bonus": bonus})
 	amt = maxi(0, amt)
-	ectx["amount"] = amt
-	kernel.emit_event("modify_damage", ectx)
-	if bool(ectx.get("cancelled", false)):
-		return 0
 	ectx["amount"] = amt
 	kernel.emit_event("modify_damage", ectx)
 	if bool(ectx.get("cancelled", false)):
@@ -475,6 +474,10 @@ static func apply_status(kernel, pid: String, status_id: String, stacks: int, du
 	var def: Dictionary = kernel.content.get_status(status_id)
 	if def.is_empty():
 		kernel.warn("未定义状态: " + status_id)
+		return false
+	# 霸体 / 不动类状态免疫所有标记为 hit_state 的受击状态。
+	if bool(def.get("hit_state", false)) and kernel.status_flag(pid, "ignore_hit_state"):
+		state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_hit_state"})
 		return false
 	var ectx := {
 		"source_id": source_id,

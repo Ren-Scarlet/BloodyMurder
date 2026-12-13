@@ -49,6 +49,7 @@ func _build_ui() -> void:
 	var bg := ColorRect.new()
 	bg.set_anchors_preset(15)
 	bg.color = Color(0.04, 0.055, 0.08)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
 	var title := Label.new()
@@ -190,6 +191,7 @@ func _pool_row(card: Dictionary) -> Control:
 	cost.position = Vector2(12, 12)
 	cost.add_theme_font_size_override("font_size", 20)
 	cost.add_theme_color_override("font_color", C_GOLD)
+	cost.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(cost)
 
 	var name := Label.new()
@@ -197,6 +199,7 @@ func _pool_row(card: Dictionary) -> Control:
 	name.position = Vector2(50, 8)
 	name.add_theme_font_size_override("font_size", 15)
 	name.add_theme_color_override("font_color", C_TEXT)
+	name.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(name)
 
 	var meta := Label.new()
@@ -205,6 +208,7 @@ func _pool_row(card: Dictionary) -> Control:
 	meta.position = Vector2(50, 30)
 	meta.add_theme_font_size_override("font_size", 11)
 	meta.add_theme_color_override("font_color", C_SUB)
+	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(meta)
 
 	row.pressed.connect(_add_card.bind(cid))

@@ -47,8 +47,11 @@ func _initialize() -> void:
 	_test_reaction_counter()
 	_test_reaction_riposte()
 	_test_control_status()
+	_test_super_armor()
+	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
+	_test_multihit_segments()
 	_test_cost_and_keywords()
 	_test_dead_current_advance()
 	_test_permanent_modifier()
@@ -252,6 +255,30 @@ func _test_control_status() -> void:
 	Ops.exec(k3, {"op": "move", "mode": "dash", "distance": 2, "target": "self"}, {"source_id": "p1", "owner_id": "p1", "state": k3.state})
 	_assert(int(k3.state.players["p1"]["position"]) == pos0, "定身状态不能移动")
 
+func _test_super_armor() -> void:
+	var k = _battle("gojo_example", "black_witch_example", [], 3005)
+	_assert(Ops.apply_status(k, "p2", "super_armor", 1, 2, "p2"), "霸体状态可以施加")
+	_assert(not Ops.apply_status(k, "p2", "knockback", 1, 1, "p1"), "霸体免疫击退等受击状态")
+	_assert(Ops.apply_status(k, "p2", "stun", 1, 1, "p1"), "霸体目标仍可被记录眩晕状态")
+	_assert(not bool(k.control_of("p2").get("skip", false)), "霸体免疫眩晕的跳回合效果")
+	_assert(k.status_flag("p2", "ignore_intercept"), "霸体提供忽视拦截标志")
+	Ops.remove_status(k, "p2", "super_armor")
+	_assert(Ops.apply_status(k, "p2", "knockback", 1, 1, "p1"), "失去霸体后可正常受到击退")
+
+
+func _test_resolve_status() -> void:
+	var k = _battle("gojo_example", "black_witch_example", [], 3006)
+	Ops.apply_status(k, "p2", "resolve", 2, -1, "p2")
+	k.state.players["p2"]["hp"] = 0
+	k.check_death("p2", "p1")
+	_assert(bool(k.state.players["p2"]["alive"]), "毅力第一层阻止击败")
+	_assert(int(k.state.players["p2"]["statuses"]["resolve"]["stacks"]) == 1, "毅力触发后消耗一层")
+	k.check_death("p2", "p1")
+	_assert(bool(k.state.players["p2"]["alive"]), "毅力第二层阻止击败")
+	_assert(not k.state.players["p2"]["statuses"].has("resolve"), "毅力层数耗尽后移除状态")
+	k.check_death("p2", "p1")
+	_assert(not bool(k.state.players["p2"]["alive"]), "毅力耗尽后再次归零才会被击败")
+
 func _test_taunt() -> void:
 	var k := BattleKernel.new()
 	k.setup(db, RulesScript.new())
@@ -293,6 +320,25 @@ func _test_damage_extensions() -> void:
 	_assert(not bool(k.state.players["p2"]["alive"]), "处决击杀低血目标")
 	Ops.exec(k, {"op": "revive", "hp": 4, "target": "p2"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
 	_assert(bool(k.state.players["p2"]["alive"]) and int(k.state.players["p2"]["hp"]) == 4, "复活并设置生命")
+
+func _test_multihit_segments() -> void:
+	db.cards["test_multi_segment"] = {
+		"id": "test_multi_segment",
+		"name": "测试多段伤害",
+		"cost": 0,
+		"tags": ["攻击"],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "segments": [3, 1, 1], "target": "selected"}]
+	}
+	var k = _battle("gojo_example", "black_witch_example", [], 3008)
+	k.state.players["p1"]["hand"] = ["test_multi_segment"]
+	k.state.players["p1"]["energy"] = 4
+	Ops.add_modifier(k, "p1", "damage_dealt", "add", 1, -1, "p1")
+	var hp0 := int(k.state.players["p2"]["hp"])
+	_assert(k.play_card("p1", "test_multi_segment", "p2"), "多段攻击卡可以打出")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 6, "3+1+1 仅第一段获得 +1 基础伤害（总伤害 6）")
+	db.cards.erase("test_multi_segment")
+
 
 func _test_cost_and_keywords() -> void:
 	var k = _battle("gojo_example", "black_witch_example", ["basic_attack", "dash"], 3008)
@@ -462,10 +508,13 @@ func _test_pick_and_move() -> void:
 	_assert(not k.can_move_to("p1", k.state.pos_of(Vector2i(2, 0))), "超出移动力的格子不可达")
 	_assert(not k.can_move_to("p1", int(p2["position"])), "有人的格子不可达")
 
-	_assert(k.move_unit("p1", dest), "主动走位成功")
+	_assert(k.move_unit("p1", dest), "第一次主动走位成功")
 	_assert(int(p1["position"]) == dest, "走位后位置已更新")
-	_assert(k.move_range_of("p1") == 0, "每回合一次：走完移动力即为 0")
-	_assert(not k.move_unit("p1", k.state.pos_of(Vector2i(4, 3))), "同回合第二次走位被拒绝")
+	_assert(k.move_range_of("p1") == 2, "移动 1 格后剩余 2 点移动力")
+	var second_dest: int = k.state.pos_of(Vector2i(3, 3))
+	_assert(k.move_unit("p1", second_dest), "同回合可以再次走位")
+	_assert(k.move_range_of("p1") == 1, "第二次走位后剩余 1 点移动力")
+	_assert(not k.move_unit("p1", k.state.pos_of(Vector2i(5, 3))), "超过剩余移动点的走位被拒绝")
 
 	var after: Array = k.target_candidates(sword["target"], base_ctx.duplicate().merged({"card": sword}))
 	_assert(after == ["p2"], "走位后射程按新位置重新判定")
