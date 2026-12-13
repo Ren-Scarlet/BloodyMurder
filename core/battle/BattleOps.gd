@@ -189,12 +189,15 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 		state.log({"type": "DAMAGE_BLOCKED", "player": source_id, "target": target_id, "reason": str(ectx.get("cancel_reason", ""))})
 		return 0
 	var amt := maxi(0, int(ectx.get("amount", amount)))
-	amt = _apply_modifiers(state, source_id, "damage_dealt", amt)
+	var is_following_segment := bool(opts.get("multi", false))
+	# 多段伤害的基础/最终伤害加成与暴击只作用于第一段。
+	if not is_following_segment:
+		amt = _apply_modifiers(state, source_id, "damage_dealt", amt)
 	# 贯穿：无法被抵挡 → 不经过「抵挡/取消」这类 damage_taken 修正
 	if not bool(ectx.get("ignore_block", false)):
 		amt = _apply_modifiers(state, target_id, "damage_taken", amt)
 	# 暴击：D6 出 6 视为暴击，最终伤害 +1（暴击伤害提升再加）
-	if bool(ectx.get("crit", false)):
+	if bool(ectx.get("crit", false)) and not is_following_segment:
 		if int(state.rng_range(1, 6)) == 6:
 			var bonus := 1 + int(ectx.get("crit_bonus", 0)) + _modifier_total(state, source_id, "crit_bonus")
 			amt += bonus
