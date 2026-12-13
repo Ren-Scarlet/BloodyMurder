@@ -136,6 +136,14 @@ func _build_ui() -> void:
 	back.pressed.connect(_on_back)
 	add_child(back)
 
+	var quick_test := Button.new()
+	quick_test.text = "快速测试（固定四人）"
+	quick_test.position = Vector2(760, 636)
+	quick_test.size = Vector2(250, 44)
+	quick_test.add_theme_color_override("font_color", C_TEAM_A)
+	quick_test.pressed.connect(_on_quick_test)
+	add_child(quick_test)
+
 	_confirm_btn = Button.new()
 	_confirm_btn.text = "确认选择 →"
 	_confirm_btn.position = Vector2(1040, 636)
@@ -319,6 +327,10 @@ func _on_confirm() -> void:
 		var cid := str(order[i])
 		Session.add_seat(cid, SEAT_TEAM[i], SEAT_NAMES[i])
 	get_tree().change_scene_to_file("res://ui/DeckBuilder.tscn")
+
+func _on_quick_test() -> void:
+	Session.start_test_match()
+	get_tree().change_scene_to_file("res://ui/Main.tscn")
 
 func _on_back() -> void:
 	get_tree().change_scene_to_file("res://ui/Main.tscn")
