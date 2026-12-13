@@ -61,7 +61,7 @@ func hand_card(main, card_id: String, card: Dictionary) -> Control:
 	var btn := Button.new()
 	btn.size = Vector2(128, 186)
 	btn.clip_contents = true
-	var is_pending := card_id == main._pending_card
+	var is_pending: bool = card_id == main._pending_card
 	btn.add_theme_stylebox_override("normal", main._sb(
 		Color(0.16, 0.19, 0.26) if is_pending else Color(0.10, 0.12, 0.17),
 		Color(1.0, 0.90, 0.55) if is_pending else main.C_GOLD,
@@ -85,7 +85,7 @@ func hand_card(main, card_id: String, card: Dictionary) -> Control:
 	ct.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost.add_child(ct)
 
-	var art := main._card_art(card_id, 8, 24, 112, 78)
+	var art: Control = main._card_art(card_id, 8, 24, 112, 78)
 	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(art)
 
@@ -121,7 +121,7 @@ func hand_card(main, card_id: String, card: Dictionary) -> Control:
 # ---------------------------------------------------------------- 结束回合
 
 func build_end_button(main) -> void:
-	var holder := main._img(main.P_END, "结束回合按钮图\nassets/end_turn.png", 1090, 548, 156, 156, Color(0.10, 0.09, 0.07))
+	var holder: Control = main._img(main.P_END, "结束回合按钮图\nassets/end_turn.png", 1090, 548, 156, 156, Color(0.10, 0.09, 0.07))
 	main.add_child(holder)
 	var btn := Button.new()
 	btn.position = Vector2(1090, 548)
