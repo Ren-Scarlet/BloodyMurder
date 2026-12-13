@@ -384,7 +384,7 @@ func _refresh_hand() -> void:
 	_hud.refresh_hand(self)
 
 func _hand_card(card_id: String, card: Dictionary) -> Control:
-	_hud.hand_card(self, card_id, card)	return _hud.hand_card(self, card_id, card)
+	return _hud.hand_card(self, card_id, card)
 
 func _build_end_button() -> void:
 	_hud.build_end_button(self)
