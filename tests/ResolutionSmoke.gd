@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_ally_strike_blocked()
 	_test_counter_cancels_before_effects()
 	_test_mutual_kill()
+	_test_follow_up_async()
 	print("--------------------------------")
 	print("通过 %d / %d" % [passed, passed + failed])
 	quit(0 if failed == 0 else 1)
@@ -213,6 +214,37 @@ func _test_mutual_kill() -> void:
 	_ok_if(ok, "终结卡打出成功")
 	_ok_if(not bool(k.state.players["p2"]["alive"]), "相杀：目标 3 点伤害落地后被击败")
 	_ok_if(not bool(k.state.players["p1"]["alive"]), "相杀：反击 2 点也落地，双方同时被击败（不因先结算而占便宜）")
+
+
+# ---------------------------------------------------------------- 7. 追打必须等待异步 UI 回调
+
+func _test_follow_up_async() -> void:
+	_card("t_follow_up", {
+		"name": "测试追打", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": [],
+		"target": "self", "follow_up": ["命中"], "ops": []
+	})
+	var k = _battle({}, 5107)
+	k.state.players["p1"]["hand"] = ["t_follow_up"]
+	var callbacks: Array = []
+	k.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		if str(prompt.get("kind", "")) == "FOLLOW_UP":
+			callbacks.append(callback)
+		else:
+			callback.call({"index": 0})
+	var opened: bool = k.open_follow_up(["命中"], "p1", ["p2"])
+	_ok_if(opened and callbacks.size() == 1, "追打窗口等待 UI 回调，不会同步提前结束")
+	if callbacks.is_empty():
+		db.cards.erase("t_follow_up")
+		return
+	callbacks[0].call({"index": 1})
+	_ok_if(not (k.state.players["p1"]["hand"] as Array).has("t_follow_up"), "确认追打后立即打出追打卡")
+	var count := 0
+	for entry in k.state.action_log:
+		if str((entry as Dictionary).get("type", "")) == "FOLLOW_UP":
+			count += 1
+	_ok_if(count == 1, "追打日志只记录一次")
+	db.cards.erase("t_follow_up")
 
 
 # ---------------------------------------------------------------- 断言

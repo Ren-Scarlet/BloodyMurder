@@ -207,10 +207,6 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 	kernel.emit_event("modify_damage", ectx)
 	if bool(ectx.get("cancelled", false)):
 		return 0
-	ectx["amount"] = amt
-	kernel.emit_event("modify_damage", ectx)
-	if bool(ectx.get("cancelled", false)):
-		return 0
 	amt = maxi(0, int(ectx.get("amount", amt)))
 	# 穿透：这部分伤害不经过护盾
 	var pierce := clampi(int(ectx.get("pierce", 0)), 0, amt)

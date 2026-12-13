@@ -16,6 +16,7 @@ from __future__ import annotations
 import argparse
 import copy
 import json
+import os
 import re
 import shutil
 import sys
@@ -69,6 +70,48 @@ def write_json(path: Path, data: Any) -> None:
     temp.replace(path)
 
 
+def write_json_transaction(targets: dict[Path, Any]) -> None:
+    """Stage every JSON file first; restore originals if any replacement fails."""
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+    staged: dict[Path, Path] = {}
+    backups: dict[Path, Path] = {}
+    replaced: list[Path] = []
+    try:
+        for target, data in targets.items():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            temp = target.with_name(target.name + f".{stamp}.tmp")
+            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            staged[target] = temp
+
+        existing = [target for target in targets if target.exists()]
+        if existing:
+            BACKUP_DIR.mkdir(parents=True, exist_ok=True)
+            for target in existing:
+                try:
+                    relative = target.relative_to(ROOT).as_posix().replace("/", "__")
+                except ValueError:
+                    relative = target.name
+                backup = BACKUP_DIR / f"{stamp}_{relative}"
+                shutil.copy2(target, backup)
+                backups[target] = backup
+
+        for target, temp in staged.items():
+            os.replace(temp, target)
+            replaced.append(target)
+    except Exception:
+        for target in reversed(replaced):
+            backup = backups.get(target)
+            if backup is not None and backup.exists():
+                shutil.copy2(backup, target)
+            elif target.exists():
+                target.unlink()
+        raise
+    finally:
+        for temp in staged.values():
+            if temp.exists():
+                temp.unlink()
+
+
 def safe_id(value: str) -> bool:
     return bool(value) and value not in {".", ".."} and not re.search(r'[\\\\/:*?"<>|\x00-\x1f]', value)
 
@@ -120,7 +163,7 @@ def validate_ops(owner: str, ops: list, statuses: dict, errors: list[str], where
             errors.append(f"{loc} 使用未知效果 op：{kind}")
         if kind == "apply_status" and str(op.get("status", "")) not in statuses:
             errors.append(f"{loc} 施加了未定义状态：{op.get('status')}")
-        for child_key in ("do", "options"):
+        for child_key in ("do", "options", "steps"):
             children = op.get(child_key, [])
             if isinstance(children, list):
                 validate_ops(owner, children, statuses, errors, where)
@@ -335,15 +378,30 @@ def make_template(cid: str, name: str, out: Path) -> None:
         raise ValueError("角色 id 不能为空，且不能包含路径字符")
     if out.exists() and any(out.iterdir()):
         raise FileExistsError(f"目标目录非空，拒绝覆盖：{out}")
-    out.mkdir(parents=True, exist_ok=True)
     character = {
         "id": cid, "name": name, "portrait": "", "max_hp": 10, "level": 1,
         "energy_max": 4, "move": 3, "resources": {}, "traits": [],
         "exclusive_cards": [], "script": ""
     }
-    write_json(out / "character.json", character)
-    write_json(out / "cards.json", {})
-    write_json(out / "traits.json", {})
+    targets: dict[Path, Any] = {
+        out / "character.json": character,
+        out / "cards.json": {},
+        out / "traits.json": {},
+    }
+    if out.parent.resolve() == CHAR_DIR.resolve():
+        index_path = DATA_DIR / "characters_index.json"
+        index = read_json(index_path, [])
+        if not isinstance(index, list):
+            raise ValueError("characters_index.json 根节点必须是数组")
+        if not any(isinstance(item, dict) and str(item.get("id", "")) == cid for item in index):
+            nums = [int(item.get("num", 0)) for item in index if isinstance(item, dict)]
+            next_num = max(nums, default=0) + 1
+            index.append({
+                "id": cid, "num": next_num, "name": name,
+                "ip": "其他/未分类", "has_avatar": False
+            })
+        targets[index_path] = index
+    write_json_transaction(targets)
 
 
 def import_package(path: Path, overwrite: bool = False) -> None:
@@ -429,9 +487,8 @@ def import_package(path: Path, overwrite: bool = False) -> None:
             known_index.add(cid)
     if package.get("characters"):
         targets[DATA_DIR / "characters_index.json"] = index
-    # 所有目标在上面完成检查后才开始写入。
-    for target, data in targets.items():
-        write_json(target, data)
+    # 所有目标先暂存并备份，再统一替换；任一替换失败则回滚已替换文件。
+    write_json_transaction(targets)
     print(f"导入完成：{len(package.get('characters', []))} 个角色，"
           f"{sum(len(x.get('cards', {})) for x in package.get('characters', [])) + len(package.get('cards', {}))} 张卡，"
           f"{sum(len(x.get('traits', {})) for x in package.get('characters', [])) + len(package.get('traits', {}))} 个特质，"

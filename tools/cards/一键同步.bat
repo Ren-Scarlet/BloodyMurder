@@ -33,8 +33,9 @@ if not exist "%GODOT%" (
   echo WARNING: Godot executable was not found:
   echo %GODOT%
   echo Python checks passed. Godot smoke tests were skipped.
+  echo RESULT: PARTIAL (exit code 2), not a full test pass.
   pause
-  exit /b 0
+  exit /b 2
 )
 
 echo.
