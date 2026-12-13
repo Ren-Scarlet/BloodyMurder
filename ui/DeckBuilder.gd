@@ -300,7 +300,7 @@ func _toast(msg: String) -> void:
 
 func _load_seat_deck() -> void:
 	_deck.clear()
-	for card_id in Session.get_deck(cid):
+	for card_id in Session.get_deck(_cur_seat):
 		_deck[str(card_id)] = int(_deck.get(str(card_id), 0)) + 1
 
 func _save_seat_deck() -> void:
