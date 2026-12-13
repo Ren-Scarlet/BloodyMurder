@@ -1,0 +1,46 @@
+{
+  "gojo_curse_energy": {
+    "id": "gojo_curse_energy",
+    "name": "六眼",
+    "trigger": "ON_EXCLUSIVE_CARD_PLAYED",
+    "conditions": [],
+    "effects": [
+      {"type": "ADD_RESOURCE", "resource": "咒力", "amount": 1, "condition": {"type": "CARD_HAS_TAG", "tag": "专属"}}
+    ],
+    "limits": {"per_round": 0}
+  },
+  "gojo_modern_strongest": {
+    "id": "gojo_modern_strongest",
+    "name": "现代最强",
+    "trigger": "ON_INTERVENE",
+    "conditions": [],
+    "effects": [
+      {"type": "GAIN_ENERGY", "amount": 2},
+      {"type": "DRAW_CARDS", "amount": 1}
+    ],
+    "limits": {"per_round": 1}
+  },
+  "black_witch_sin_hunter": {
+    "id": "black_witch_sin_hunter",
+    "name": "罪宝猎人",
+    "trigger": "ON_ROUND_END",
+    "conditions": [],
+    "effects": [
+      {"type": "SET_ASIDE_EXCLUSIVE_CARD", "max": 1}
+    ],
+    "limits": {"per_round": 1}
+  },
+  "black_witch_dark_witch": {
+    "id": "black_witch_dark_witch",
+    "name": "黑魔女",
+    "trigger": "ON_DISCARD_THREE",
+    "conditions": [],
+    "effects": [
+      {"type": "CHOOSE_EFFECT", "options": [
+        {"type": "DRAW_CARDS", "amount": 1, "target": "OTHER_ALLY"},
+        {"type": "GAIN_ENERGY", "amount": 2, "target": "SELF"}
+      ]}
+    ],
+    "limits": {"per_round": 1}
+  }
+}

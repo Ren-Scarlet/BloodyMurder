@@ -1,0 +1,10 @@
+res://autoload/GameRegistry.gd
+res://autoload/NetworkManager.gd
+res://core/EffectRegistry.gd
+res://core/GameState.gd
+res://core/RuleEngine.gd
+res://server/Server.gd
+res://ui/Main.gd
+res://autoload/Session.gd
+res://ui/SelectCharacter.gd
+res://ui/DeckBuilder.gd

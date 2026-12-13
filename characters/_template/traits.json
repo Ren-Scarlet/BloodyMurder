@@ -1,0 +1,15 @@
+{
+  "template_spirit": {
+    "id": "template_spirit",
+    "name": "范本之魂",
+    "desc": "你的回合开始时，获得 1 点「标记」。",
+    "hooks": [
+      {
+        "on": "turn_start",
+        "when": {"type": "owner_is_source"},
+        "do": [{"op": "gain_resource", "resource": "标记", "amount": 1, "target": "self"}],
+        "limits": {"per_turn": 1}
+      }
+    ]
+  }
+}

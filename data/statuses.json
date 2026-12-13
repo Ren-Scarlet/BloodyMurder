@@ -1,0 +1,77 @@
+{
+  "untargetable": {
+    "id": "untargetable",
+    "name": "不可选中",
+    "desc": "不能被选为敌方效果的目标。",
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": [
+      {
+        "on": "before_target",
+        "priority": 100,
+        "when": {"type": "owner_is_candidate"},
+        "do": [{"op": "cancel", "reason": "untargetable"}]
+      }
+    ]
+  },
+  "damage_immune": {
+    "id": "damage_immune",
+    "name": "伤害免疫",
+    "desc": "不会受到伤害。",
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": [
+      {
+        "on": "before_damage",
+        "priority": 100,
+        "when": {"type": "owner_is_target"},
+        "do": [{"op": "cancel", "reason": "damage_immune"}]
+      }
+    ]
+  },
+  "vulnerable": {
+    "id": "vulnerable",
+    "name": "易伤",
+    "desc": "每层使受到的伤害 +1。",
+    "stack_mode": "add",
+    "max_stacks": 5,
+    "hooks": [
+      {
+        "on": "modify_damage",
+        "priority": 50,
+        "when": {"type": "owner_is_target"},
+        "do": [{"op": "modify", "path": "amount", "mode": "add", "value": 1}]
+      }
+    ]
+  },
+  "weakened": {
+    "id": "weakened",
+    "name": "虚弱",
+    "desc": "每层使造成的伤害 -1。",
+    "stack_mode": "add",
+    "max_stacks": 5,
+    "hooks": [
+      {
+        "on": "modify_damage",
+        "priority": 50,
+        "when": {"type": "owner_is_source"},
+        "do": [{"op": "modify", "path": "amount", "mode": "add", "value": -1}]
+      }
+    ]
+  },
+  "regen": {
+    "id": "regen",
+    "name": "再生",
+    "desc": "回合开始时恢复 1 点生命。",
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": [
+      {
+        "on": "turn_start",
+        "priority": 50,
+        "when": {"type": "owner_is_source"},
+        "do": [{"op": "heal", "amount": 1, "target": "self"}]
+      }
+    ]
+  }
+}

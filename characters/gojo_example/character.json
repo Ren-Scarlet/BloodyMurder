@@ -1,0 +1,11 @@
+{
+  "id": "gojo_example",
+  "name": "五条悟（示例）",
+  "portrait": "res://characters/gojo_example/portrait.png",
+  "max_hp": 12,
+  "level": 1,
+  "resources": {"咒力": 0},
+  "passives": ["gojo_curse_energy", "gojo_modern_strongest"],
+  "exclusive_cards": ["curse_technique"],
+  "script": ""
+}

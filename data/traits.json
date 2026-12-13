@@ -1,0 +1,26 @@
+{
+  "vanguard": {
+    "id": "vanguard",
+    "name": "先阵",
+    "desc": "战斗开始时获得 2 点护盾。",
+    "hooks": [
+      {
+        "on": "battle_start",
+        "do": [{"op": "shield", "amount": 2, "target": "self"}]
+      }
+    ]
+  },
+  "bloodlust": {
+    "id": "bloodlust",
+    "name": "嗜血",
+    "desc": "你击杀单位后，恢复 1 点能量。",
+    "hooks": [
+      {
+        "on": "unit_killed",
+        "when": {"type": "owner_is_source"},
+        "do": [{"op": "gain_energy", "amount": 1, "target": "self"}],
+        "limits": {"per_turn": 2}
+      }
+    ]
+  }
+}

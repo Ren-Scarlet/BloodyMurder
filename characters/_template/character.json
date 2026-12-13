@@ -1,0 +1,12 @@
+{
+  "id": "template_character",
+  "name": "范本角色",
+  "portrait": "",
+  "max_hp": 10,
+  "level": 1,
+  "energy_max": 4,
+  "resources": {"标记": 0},
+  "traits": ["template_spirit"],
+  "exclusive_cards": ["template_strike"],
+  "script": "res://characters/_template/script.gd"
+}

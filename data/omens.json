@@ -1,0 +1,122 @@
+[
+  {
+    "id": "丰收",
+    "name": "丰收",
+    "image": "res://assets/omens/丰收.jpg",
+    "text": "满载而归，收益倍增。"
+  },
+  {
+    "id": "先制",
+    "name": "先制",
+    "image": "res://assets/omens/先制.jpg",
+    "text": "快速行动，先手制敌。"
+  },
+  {
+    "id": "冥想",
+    "name": "冥想",
+    "image": "res://assets/omens/冥想.jpg",
+    "text": "静心凝神，恢复状态。"
+  },
+  {
+    "id": "同调",
+    "name": "同调",
+    "image": "res://assets/omens/同调.jpg",
+    "text": "与同伴共鸣，协同作战。"
+  },
+  {
+    "id": "天启",
+    "name": "天启",
+    "image": "res://assets/omens/天启.jpg",
+    "text": "获得启示，扭转局势。"
+  },
+  {
+    "id": "慈爱",
+    "name": "慈爱",
+    "image": "res://assets/omens/慈爱.jpg",
+    "text": "抚平伤痛，守护同伴。"
+  },
+  {
+    "id": "技巧",
+    "name": "技巧",
+    "image": "res://assets/omens/技巧.jpg",
+    "text": "精妙操作，化险为夷。"
+  },
+  {
+    "id": "斗争",
+    "name": "斗争",
+    "image": "res://assets/omens/斗争.jpg",
+    "text": "激发斗志，强力一击。"
+  },
+  {
+    "id": "断绝",
+    "name": "断绝",
+    "image": "res://assets/omens/断绝.jpg",
+    "text": "切断联系，阻断响应。"
+  },
+  {
+    "id": "欺瞒",
+    "name": "欺瞒",
+    "image": "res://assets/omens/欺瞒.jpg",
+    "text": "虚虚实实，迷惑对手。"
+  },
+  {
+    "id": "破坏",
+    "name": "破坏",
+    "image": "res://assets/omens/破坏.jpg",
+    "text": "强力破坏，摧毁目标。"
+  },
+  {
+    "id": "繁荣",
+    "name": "繁荣",
+    "image": "res://assets/omens/繁荣.jpg",
+    "text": "资源丰富，蓬勃发展。"
+  },
+  {
+    "id": "背面",
+    "name": "背面",
+    "image": "res://assets/omens/背面.jpg",
+    "text": "隐于幕后，伺机而动。"
+  },
+  {
+    "id": "良机",
+    "name": "良机",
+    "image": "res://assets/omens/良机.jpg",
+    "text": "把握时机，事半功倍。"
+  },
+  {
+    "id": "觉醒",
+    "name": "觉醒",
+    "image": "res://assets/omens/觉醒.jpg",
+    "text": "唤醒潜能，突破极限。"
+  },
+  {
+    "id": "连锁",
+    "name": "连锁",
+    "image": "res://assets/omens/连锁.jpg",
+    "text": "连环效果，接连不断。"
+  },
+  {
+    "id": "闪光",
+    "name": "闪光",
+    "image": "res://assets/omens/闪光.jpg",
+    "text": "瞬息之间，闪耀登场。"
+  },
+  {
+    "id": "集中",
+    "name": "集中",
+    "image": "res://assets/omens/集中.jpg",
+    "text": "凝聚力量，精准打击。"
+  },
+  {
+    "id": "顽强",
+    "name": "顽强",
+    "image": "res://assets/omens/顽强.jpg",
+    "text": "坚韧不拔，绝境求生。"
+  },
+  {
+    "id": "饥饿",
+    "name": "饥饿",
+    "image": "res://assets/omens/饥饿.jpg",
+    "text": "贪婪渴望，掠夺资源。"
+  }
+]

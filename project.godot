@@ -1,0 +1,28 @@
+[application]
+config/name="ACG Battle Client"
+run/main_scene="res://ui/SelectCharacter.tscn"
+config/features=PackedStringArray("4.0", "GL Compatibility")
+
+[display]
+window/size/viewport_width=1280
+window/size/viewport_height=720
+window/stretch/mode="canvas_items"
+window/stretch/aspect="expand"
+
+[autoload]
+Session="*res://autoload/Session.gd"
+GameRegistry="*res://autoload/GameRegistry.gd"
+EffectRegistry="*res://core/EffectRegistry.gd"
+RuleEngine="*res://core/RuleEngine.gd"
+NetworkManager="*res://autoload/NetworkManager.gd"
+
+[rendering]
+renderer/rendering_method="gl_compatibility"
+
+[debug]
+gdscript/warnings/enable=true
+gdscript/warnings/inferred_declaration=0
+gdscript/warnings/unsafe_method_access=0
+gdscript/warnings/unsafe_property_access=0
+gdscript/warnings/unsafe_cast=0
+gdscript/warnings/unsafe_call_argument=0

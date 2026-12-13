@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ACG_Client · 角色管理后台</title>
+<style>
+  :root{
+    --bg:#0b0e14; --panel:#111722; --panel2:#161e2c; --line:#2a3242;
+    --gold:#dcb561; --gold-dim:#7a6638; --text:#eef1f6; --sub:#8d99ab;
+    --ok:#5ec98a; --bad:#e2696e; --blue:#5cb4dc;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font-family:"Microsoft YaHei","PingFang SC",system-ui,sans-serif;font-size:14px}
+  button,input,select{font-family:inherit;font-size:14px}
+  button{cursor:pointer;border:1px solid var(--line);background:var(--panel2);color:var(--text);border-radius:6px;padding:7px 14px;transition:.15s}
+  button:hover{border-color:var(--gold);color:var(--gold)}
+  button:disabled{opacity:.45;cursor:not-allowed}
+  .gold{background:linear-gradient(180deg,#3a2f16,#241d0e);border-color:var(--gold);color:var(--gold);font-weight:bold}
+  .gold:hover{background:#4a3a18;color:#ffe3a0}
+  .danger:hover{border-color:var(--bad);color:var(--bad)}
+  input,select{background:#0c1118;border:1px solid var(--line);color:var(--text);border-radius:6px;padding:8px 10px;outline:none}
+  input:focus,select:focus{border-color:var(--gold)}
+
+  header{padding:18px 28px 14px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#141b27,#0d1119)}
+  h1{margin:0;font-size:22px;color:var(--gold);letter-spacing:1px}
+  .subtitle{color:var(--sub);margin-top:6px;font-size:12px}
+  .stats{display:flex;gap:10px;margin-top:14px;flex-wrap:wrap}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:8px 16px;min-width:120px}
+  .stat b{color:var(--gold);font-size:20px;margin-right:6px}
+  .stat span{color:var(--sub);font-size:12px}
+
+  .wrap{padding:20px 28px 60px;max-width:1600px;margin:0 auto}
+  .toolbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:16px}
+  .toolbar input[type=text]{width:260px}
+  .toolbar .spacer{flex:1}
+  .tabs{display:flex;gap:6px;margin-bottom:16px;border-bottom:1px solid var(--line)}
+  .tab{padding:9px 18px;border:none;border-bottom:2px solid transparent;background:none;color:var(--sub);border-radius:0}
+  .tab.active{color:var(--gold);border-bottom-color:var(--gold)}
+
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:14px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;overflow:hidden;position:relative;transition:.15s}
+  .card:hover{border-color:var(--gold-dim)}
+  .card .pic{width:100%;height:150px;background:var(--panel2);object-fit:cover;display:block;border-bottom:1px solid var(--line)}
+  .ph{width:100%;height:150px;display:flex;align-items:center;justify-content:center;color:var(--sub);background:repeating-linear-gradient(45deg,#131a24,#131a24 10px,#161e2a 10px,#161e2a 20px);border-bottom:1px solid var(--line);text-align:center;padding:8px}
+  .card .body{padding:9px 10px}
+  .card .nm{font-weight:bold;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card .id{color:var(--sub);font-size:11px;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .card .ip{display:inline-block;color:var(--blue);font-size:11px;margin-top:6px;background:#14212c;padding:2px 7px;border-radius:10px}
+  .card .noimg{position:absolute;top:8px;right:8px;background:#3a2c12;color:var(--gold);font-size:11px;padding:2px 7px;border-radius:9px}
+  .card .actions{display:flex;gap:5px;padding:0 10px 10px}
+  .card .actions button{flex:1;padding:5px 0;font-size:12px}
+
+  /* 选人界面预览：模仿游戏内 8 列布局 */
+  .preview{background:#0a0d12;border:1px solid var(--line);border-radius:10px;padding:20px;overflow:auto}
+  .preview-title{color:var(--gold);font-size:24px;margin-bottom:4px}
+  .preview-sub{color:var(--sub);margin-bottom:18px}
+  .pgrid{display:grid;grid-template-columns:repeat(8,140px);gap:12px}
+  .ptile{width:140px;height:180px;background:#141a22;border:1px solid var(--gold-dim);border-radius:6px;overflow:hidden}
+  .ptile img{width:128px;height:116px;margin:6px;object-fit:cover;border-radius:4px;display:block}
+  .ptile .pph{width:128px;height:116px;margin:6px;background:#1c2430;border:1px solid var(--gold-dim);border-radius:4px;display:flex;align-items:center;justify-content:center;color:var(--sub);font-size:12px;text-align:center;padding:6px}
+  .ptile .pn{text-align:center;font-size:14px;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ptile .pi{text-align:center;font-size:10px;color:var(--sub)}
+
+  /* 弹窗 */
+  .mask{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;align-items:center;justify-content:center;z-index:50}
+  .mask.show{display:flex}
+  .modal{background:var(--panel);border:1px solid var(--gold-dim);border-radius:12px;width:480px;max-width:94vw;max-height:92vh;overflow:auto;padding:22px}
+  .modal h2{margin:0 0 18px;color:var(--gold);font-size:19px}
+  .field{margin-bottom:14px}
+  .field label{display:block;color:var(--sub);font-size:12px;margin-bottom:6px}
+  .field input,.field select{width:100%}
+  .row{display:flex;gap:12px}
+  .row>.field{flex:1}
+  .drop{border:2px dashed var(--line);border-radius:10px;padding:22px;text-align:center;color:var(--sub);cursor:pointer;transition:.15s}
+  .drop:hover{border-color:var(--gold);color:var(--gold)}
+  .drop img{max-width:100%;max-height:220px;border-radius:8px;display:none;margin:0 auto 10px}
+  .modal .foot{display:flex;justify-content:flex-end;gap:10px;margin-top:20px}
+  .hint{color:var(--sub);font-size:12px;line-height:1.7;margin-top:10px}
+
+  #toast{position:fixed;top:18px;left:50%;transform:translateX(-50%);background:#1a2230;border:1px solid var(--gold);color:var(--gold);padding:10px 22px;border-radius:8px;z-index:99;display:none;box-shadow:0 8px 30px rgba(0,0,0,.5)}
+  #toast.bad{border-color:var(--bad);color:var(--bad)}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>ACG_Client · 角色管理后台</h1>
+  <div class="subtitle">作者本地工具：新增角色 / 修改资料 / 上传立绘，数据直接写入游戏工程，选人界面即时读取</div>
+  <div class="stats">
+    <div class="stat"><b id="s-count">0</b><span>角色总数</span></div>
+    <div class="stat"><b id="s-avatar">0</b><span>已有立绘</span></div>
+    <div class="stat"><b id="s-backup">0</b><span>数据备份</span></div>
+    <div class="stat" style="flex:1;min-width:260px"><span id="s-path" style="color:var(--sub);font-size:11px;word-break:break-all"></span></div>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="toolbar">
+    <input type="text" id="search" placeholder="搜索角色名 / ID…">
+    <select id="ipfilter"><option value="">全部作品</option></select>
+    <div class="spacer"></div>
+    <button onclick="downloadJson()">导出角色 JSON</button>
+    <button onclick="loadState()">刷新</button>
+    <button class="gold" onclick="openEditor()">+ 新增角色</button>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" id="tab-list" onclick="switchTab('list')">角色管理</button>
+    <button class="tab" id="tab-preview" onclick="switchTab('preview')">选人界面预览</button>
+  </div>
+
+  <div id="view-list">
+    <div class="grid" id="cards"></div>
+  </div>
+  <div id="view-preview" style="display:none">
+    <div class="preview">
+      <div class="preview-title">选择你的角色</div>
+      <div class="preview-sub">按作品分类，选择角色后进入卡组构筑　·　下面是选人界面的实际效果预览</div>
+      <div class="pgrid" id="pgrid"></div>
+    </div>
+  </div>
+</div>
+
+<!-- 新增/编辑角色 -->
+<div class="mask" id="edit-mask">
+  <div class="modal">
+    <h2 id="edit-title">新增角色</h2>
+    <div class="row">
+      <div class="field"><label>编号（数字）</label><input id="f-num" type="number" min="0" value="199"></div>
+      <div class="field"><label>角色名</label><input id="f-name" placeholder="例如：断魂小丑"></div>
+    </div>
+    <div class="field"><label>作品 / IP</label><input id="f-ip" list="ip-list" placeholder="例如：DC"><datalist id="ip-list"></datalist></div>
+    <div class="hint" id="id-preview">生成 ID：—</div>
+    <div class="foot">
+      <button onclick="closeMask('edit-mask')">取消</button>
+      <button class="gold" onclick="saveCharacter()">保存角色</button>
+    </div>
+  </div>
+</div>
+
+<!-- 上传立绘 -->
+<div class="mask" id="upload-mask">
+  <div class="modal">
+    <h2 id="upload-title">上传立绘</h2>
+    <div class="drop" id="drop">
+      <img id="drop-img" alt="预览">
+      <div id="drop-text">点击选择图片，或把图片拖到这里<br><span style="font-size:11px">支持 PNG / JPG / WEBP / BMP，最大 20MB</span></div>
+    </div>
+    <input type="file" id="file" accept=".png,.jpg,.jpeg,.webp,.bmp" style="display:none">
+    <div class="hint">上传后会直接替换 assets/avatars 里该角色的图片，选人界面刷新即可看到。旧图会自动移入备份目录。</div>
+    <div class="foot">
+      <button onclick="closeMask('upload-mask')">取消</button>
+      <button class="gold" id="upload-btn" onclick="uploadAvatar()" disabled>保存立绘</button>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script>
+let state = {characters:[], ips:[], backups:0, project:"", avatar_dir:""};
+let editingId = "";
+let uploadId = "";
+let uploadFile = null;
+let currentTab = "list";
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const enc = (s) => encodeURIComponent(s);
+
+function toast(msg, bad=false){
+  const t = $("toast");
+  t.textContent = msg;
+  t.className = bad ? "bad" : "";
+  t.style.display = "block";
+  clearTimeout(toast._t);
+  toast._t = setTimeout(()=> t.style.display="none", 2600);
+}
+
+async function api(path, opts={}){
+  const r = await fetch(path, opts);
+  let j;
+  try{ j = await r.json(); }catch(e){ throw new Error("后台返回了非 JSON 内容"); }
+  if(!r.ok || j.ok === false) throw new Error(j.msg || ("请求失败 " + r.status));
+  return j;
+}
+
+async function loadState(){
+  try{
+    const j = await api("/api/state");
+    state = j;
+    render();
+  }catch(e){ toast(e.message, true); }
+}
+
+function avatarUrl(id){ return "/api/avatar/" + enc(id) + "?t=" + Date.now(); }
+
+function filtered(){
+  const q = $("search").value.trim().toLowerCase();
+  const ip = $("ipfilter").value;
+  return state.characters.filter(c =>
+    (!ip || c.ip === ip) &&
+    (!q || c.name.toLowerCase().includes(q) || c.id.toLowerCase().includes(q))
+  );
+}
+
+function render(){
+  $("s-count").textContent = state.count;
+  $("s-avatar").textContent = state.avatar_count;
+  $("s-backup").textContent = state.backups;
+  $("s-path").textContent = "工程：" + state.project + "　立绘：" + state.avatar_dir;
+
+  const ip = $("ipfilter").value;
+  $("ipfilter").innerHTML = '<option value="">全部作品</option>' +
+    state.ips.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join("");
+  $("ipfilter").value = ip;
+  $("ip-list").innerHTML = state.ips.map(x => `<option value="${esc(x)}"></option>`).join("");
+
+  const list = filtered();
+  $("cards").innerHTML = list.map(c => {
+    const pic = c.has_avatar
+      ? `<img class="pic" src="${avatarUrl(c.id)}" alt="${esc(c.name)}" onerror="this.parentElement.innerHTML='<div class=ph>立绘读取失败</div>'">`
+      : `<div class="ph">暂无立绘</div>`;
+    return `<div class="card">
+      ${pic}
+      ${c.has_avatar ? "" : '<div class="noimg">无图</div>'}
+      <div class="body">
+        <div class="nm" title="${esc(c.name)}">${esc(c.name)}</div>
+        <div class="id" title="${esc(c.id)}">${esc(c.id)}</div>
+        <span class="ip">${esc(c.ip)}</span>
+      </div>
+      <div class="actions">
+        <button onclick="openUpload('${esc(c.id)}')">换立绘</button>
+        <button onclick="openEditor('${esc(c.id)}')">编辑</button>
+        <button class="danger" onclick="removeChar('${esc(c.id)}')">删除</button>
+      </div>
+    </div>`;
+  }).join("") || '<div style="color:var(--sub);padding:30px">没有匹配的角色</div>';
+
+  $("pgrid").innerHTML = state.characters.map(c => {
+    const pic = c.has_avatar
+      ? `<img src="${avatarUrl(c.id)}" alt="" onerror="this.outerHTML='<div class=pph>暂无立绘</div>'">`
+      : `<div class="pph">${esc(c.name)}</div>`;
+    return `<div class="ptile">${pic}<div class="pn">${esc(c.name)}</div><div class="pi">${esc(c.ip)}</div></div>`;
+  }).join("");
+}
+
+function switchTab(tab){
+  currentTab = tab;
+  $("tab-list").classList.toggle("active", tab === "list");
+  $("tab-preview").classList.toggle("active", tab === "preview");
+  $("view-list").style.display = tab === "list" ? "" : "none";
+  $("view-preview").style.display = tab === "preview" ? "" : "none";
+}
+
+function closeMask(id){ $(id).classList.remove("show"); }
+
+async function uploadAvatar(){
+  if(!uploadFile) return;
+  $("upload-btn").disabled = true;
+  try{
+    const j = await api("/api/character/" + enc(uploadId) + "/avatar", {
+      method:"POST",
+      headers:{"Content-Type":"application/octet-stream", "X-File-Name":uploadFile.name},
+      body:await uploadFile.arrayBuffer()
+    });
+    state = j.state;
+    closeMask("upload-mask");
+    render();
+    toast("立绘已上传");
+  }catch(e){ toast(e.message, true); }
+  finally{ $("upload-btn").disabled = false; }
+}
+
+function updateIdPreview(){
+  $("id-preview").textContent = "生成 ID：" + ($("f-num").value || "0") + ($("f-name").value.trim() || "…");
+}
+
+function openEditor(id=""){
+  editingId = id;
+  const c = state.characters.find(x => x.id === id);
+  $("edit-title").textContent = c ? "编辑角色" : "新增角色";
+  $("f-num").value = c ? c.num : 199;
+  $("f-name").value = c ? c.name : "";
+  $("f-ip").value = c ? c.ip : "其他/未分类";
+  updateIdPreview();
+  closeMask("edit-mask");
+  $("edit-mask").classList.add("show");
+}
+
+async function saveCharacter(){
+  const body = {num:$("f-num").value, name:$("f-name").value.trim(), ip:$("f-ip").value.trim()};
+  if(!body.name){ toast("请填写角色名", true); return; }
+  try{
+    const j = editingId
+      ? await api("/api/character/" + enc(editingId), {method:"PUT", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)})
+      : await api("/api/characters", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)});
+    state = j.state;
+    closeMask("edit-mask");
+    render();
+    toast(j.msg);
+  }catch(e){ toast(e.message, true); }
+}
+
+function openUpload(id){
+  uploadId = id;
+  uploadFile = null;
+  const c = state.characters.find(x => x.id === id);
+  $("upload-title").textContent = "上传立绘 · " + (c ? c.name : id);
+  $("drop-img").style.display = "none";
+  $("drop-text").style.display = "";
+  $("upload-btn").disabled = true;
+  $("file").value = "";
+  $("upload-mask").classList.add("show");
+}
+
+function pickFile(){
+  const f = $("file").files[0];
+  if(!f) return;
+  if(f.size > 20*1024*1024){ toast("图片超过 20MB", true); return; }
+  uploadFile = f;
+  const img = $("drop-img");
+  img.src = URL.createObjectURL(f);
+  img.style.display = "block";
+  $("drop-text").style.display = "none";
+  $("upload-btn").disabled = false;
+}
+
+async function removeChar(id){
+  const c = state.characters.find(x => x.id === id);
+  if(!confirm(`确定删除「${c ? c.name : id}」吗？\n角色数据会备份，立绘会移入备份目录。`)) return;
+  try{
+    const j = await api("/api/character/" + enc(id), {method:"DELETE"});
+    state = j.state;
+    render();
+    toast(j.msg);
+  }catch(e){ toast(e.message, true); }
+}
+
+function downloadJson(){
+  const blob = new Blob([JSON.stringify(state.characters, null, 2)], {type:"application/json"});
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "characters_index.json";
+  a.click();
+  URL.revokeObjectURL(a.href);
+}
+
+// 事件绑定
+$("drop").addEventListener("click", ()=> $("file").click());
+$("file").addEventListener("change", pickFile);
+$("drop").addEventListener("dragover", e => { e.preventDefault(); $("drop").style.borderColor = "var(--gold)"; });
+$("drop").addEventListener("dragleave", ()=> $("drop").style.borderColor = "");
+$("drop").addEventListener("drop", e => {
+  e.preventDefault();
+  $("drop").style.borderColor = "";
+  const f = e.dataTransfer.files[0];
+  if(!f) return;
+  if(f.size > 20*1024*1024){ toast("图片超过 20MB", true); return; }
+  uploadFile = f;
+  const img = $("drop-img");
+  img.src = URL.createObjectURL(f);
+  img.style.display = "block";
+  $("drop-text").style.display = "none";
+  $("upload-btn").disabled = false;
+});
+$("search").addEventListener("input", render);
+$("ipfilter").addEventListener("change", render);
+$("f-num").addEventListener("input", updateIdPreview);
+$("f-name").addEventListener("input", updateIdPreview);
+document.querySelectorAll(".mask").forEach(m => m.addEventListener("click", e => {
+  if(e.target === m) m.classList.remove("show");
+}));
+
+loadState();
+</script>
+</body>
+</html>

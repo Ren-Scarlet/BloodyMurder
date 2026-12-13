@@ -1,0 +1,11 @@
+{
+  "id": "black_witch_example",
+  "name": "黑魔女 迪亚贝尔斯塔（示例）",
+  "portrait": "res://characters/black_witch_example/portrait.png",
+  "max_hp": 10,
+  "level": 1,
+  "resources": {},
+  "passives": ["black_witch_sin_hunter", "black_witch_dark_witch"],
+  "exclusive_cards": [],
+  "script": ""
+}

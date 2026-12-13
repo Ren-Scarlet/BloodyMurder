@@ -1,0 +1,17 @@
+{
+  "template_strike": {
+    "id": "template_strike",
+    "name": "范本斩",
+    "cost": 1,
+    "type": "attack",
+    "tags": ["攻击", "专属"],
+    "speed": "normal",
+    "range": 2,
+    "text": "对射程 2 内一名敌人造成 3 点伤害。",
+    "image": "",
+    "target": {"side": "enemy", "range": 2, "select": "single"},
+    "ops": [
+      {"op": "damage", "amount": 3}
+    ]
+  }
+}
