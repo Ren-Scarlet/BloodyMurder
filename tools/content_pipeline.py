@@ -80,7 +80,7 @@ def write_json_transaction(targets: dict[Path, Any]) -> None:
         for target, data in targets.items():
             target.parent.mkdir(parents=True, exist_ok=True)
             temp = target.with_name(target.name + f".{stamp}.tmp")
-            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\\n", encoding="utf-8")
+            temp.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             staged[target] = temp
 
         existing = [target for target in targets if target.exists()]

@@ -55,6 +55,7 @@ func _build_ui() -> void:
 	var bg := ColorRect.new()
 	bg.set_anchors_preset(15)
 	bg.color = Color(0.04, 0.055, 0.08)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(bg)
 
 	# 标题栏
