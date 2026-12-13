@@ -19,9 +19,9 @@ const TEST_DECK := [
 ]
 
 var seats: Array = []          # [{seat, name, character_id, team}]
-var decks: Dictionary = {}     # {character_id: [card_id, ...]}
+var decks: Dictionary = {}     # {seat_index: [card_id, ...]}
 var selected_omens: Array = []
-var start_positions: Dictionary = {}   # {character_id: grid_index}
+var start_positions: Dictionary = {}   # {player_id: grid_index}
 var quick_test: bool = false
 
 func reset() -> void:
@@ -38,8 +38,10 @@ func start_test_match() -> void:
 	add_seat("black_witch_example", 1, "测试玩家 2")
 	add_seat("gojo_example", 0, "测试玩家 3")
 	add_seat("black_witch_example", 1, "测试玩家 4")
-	set_deck("gojo_example", TEST_DECK)
-	set_deck("black_witch_example", TEST_DECK)
+	set_deck(0, TEST_DECK)
+	set_deck(1, TEST_DECK)
+	set_deck(2, TEST_DECK)
+	set_deck(3, TEST_DECK)
 
 func add_seat(character_id: String, team: int, name: String) -> void:
 	seats.append({
@@ -49,17 +51,23 @@ func add_seat(character_id: String, team: int, name: String) -> void:
 		"team": team
 	})
 
-func set_deck(character_id: String, deck: Array) -> void:
-	decks[character_id] = deck.duplicate()
+func set_deck(seat_index: int, deck: Array) -> void:
+	if seat_index < 0 or seat_index >= seats.size():
+		return
+	decks[seat_index] = deck.duplicate(true)
 
-func get_deck(character_id: String) -> Array:
-	return decks.get(character_id, [])
+func get_deck(seat_index: int) -> Array:
+	return (decks.get(seat_index, []) as Array).duplicate(true)
 
 func all_ready() -> bool:
-	if seats.size() < 2:
+	if seats.size() != 4:
 		return false
-	for s in seats:
-		var cid := str((s as Dictionary).get("character_id", ""))
-		if cid == "" or not decks.has(cid):
+	var team_counts := {0: 0, 1: 0}
+	for i in range(seats.size()):
+		var seat: Dictionary = seats[i]
+		var cid := str(seat.get("character_id", ""))
+		var team := int(seat.get("team", -1))
+		if cid == "" or not decks.has(i) or team not in [0, 1]:
 			return false
-	return true
+		team_counts[team] += 1
+	return team_counts[0] == 2 and team_counts[1] == 2
