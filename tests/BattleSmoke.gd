@@ -47,6 +47,7 @@ func _initialize() -> void:
 	_test_reaction_counter()
 	_test_reaction_riposte()
 	_test_control_status()
+	_test_super_armor()
 	_test_taunt()
 	_test_damage_extensions()
 	_test_cost_and_keywords()
@@ -251,6 +252,17 @@ func _test_control_status() -> void:
 	var pos0 := int(k3.state.players["p1"]["position"])
 	Ops.exec(k3, {"op": "move", "mode": "dash", "distance": 2, "target": "self"}, {"source_id": "p1", "owner_id": "p1", "state": k3.state})
 	_assert(int(k3.state.players["p1"]["position"]) == pos0, "定身状态不能移动")
+
+func _test_super_armor() -> void:
+	var k = _battle("gojo_example", "black_witch_example", [], 3005)
+	_assert(Ops.apply_status(k, "p2", "super_armor", 1, 2, "p2"), "霸体状态可以施加")
+	_assert(not Ops.apply_status(k, "p2", "knockback", 1, 1, "p1"), "霸体免疫击退等受击状态")
+	_assert(Ops.apply_status(k, "p2", "stun", 1, 1, "p1"), "霸体目标仍可被记录眩晕状态")
+	_assert(not bool(k.control_of("p2").get("skip", false)), "霸体免疫眩晕的跳回合效果")
+	_assert(k.status_flag("p2", "ignore_intercept"), "霸体提供忽视拦截标志")
+	Ops.remove_status(k, "p2", "super_armor")
+	_assert(Ops.apply_status(k, "p2", "knockback", 1, 1, "p1"), "失去霸体后可正常受到击退")
+
 
 func _test_taunt() -> void:
 	var k := BattleKernel.new()
