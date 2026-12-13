@@ -13,7 +13,7 @@ func build(main) -> void:
 	var board_w: float = main.MAP_COLS * main.CELL_W + (main.MAP_COLS - 1) * 2
 	var board_h: float = main.MAP_ROWS * main.CELL_H + (main.MAP_ROWS - 1) * 2
 	var gx: float = 640.0 - board_w / 2.0
-	var gy: float = 92.0
+	var gy: float = 76.0
 
 	var frame := Panel.new()
 	frame.position = Vector2(gx - 12, gy - 12)
@@ -87,13 +87,15 @@ func refresh_tokens(main) -> void:
 		if cell == null:
 			continue
 		var token := Label.new()
-		token.text = "◆"
+		token.text = str(pid).replace("p", "")
 		token.set_meta("token", true)
 		token.set_anchors_preset(15)
 		token.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		token.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		token.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-		token.add_theme_font_size_override("font_size", 17)
+		token.add_theme_font_size_override("font_size", 21)
+		token.add_theme_color_override("font_outline_color", Color(0.025, 0.035, 0.055, 1.0))
+		token.add_theme_constant_override("outline_size", 4)
 		var team := 0
 		if RuleEngine.state != null and RuleEngine.state.players.has(str(pid)):
 			team = int(RuleEngine.state.players[str(pid)].get("team", 0))
