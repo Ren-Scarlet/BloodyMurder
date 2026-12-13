@@ -508,6 +508,8 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 		})
 		state.log({"type": "CARD_DELAYED", "player": pid, "card": card_id})
 		changed.emit()
+		if bool(play_ctx.get("follow_up", false)):
+			end_follow_up()
 		return true
 
 	# 上一个「延迟」的卡在这个打牌时点先结算（与这张卡同时）
@@ -1323,51 +1325,30 @@ func open_follow_up(triggers: Array, actor_id: String, others: Array = []) -> bo
 	for o in others:
 		if str(o) != actor_id and not order.has(str(o)):
 			order.append(str(o))
-	for uid0 in order:
-		var uid := str(uid0)
-		if not state.is_alive(uid):
-			continue
-		var pick := _follow_up_candidate(uid, triggers)
-		if pick == "":
-			continue
-		# 有利：下一张卡可以忽视顺位优先进行追打
-		var prefer := _status_flag(uid, "follow_up_priority")
-		var ask_first := prefer or uid == actor_id
-		var chosen := _ask_follow_up(uid, pick, triggers)
-		if chosen != "":
-			_follow_up_depth += 1
-			state.log({"type": "FOLLOW_UP", "player": uid, "card": chosen})
-			play_card(uid, chosen, _follow_up_target(uid, triggers), {"follow_up": true, "force": true})
-			_follow_up_depth -= 1
-			return true
-		if ask_first and prefer:
-			continue
-	return false
+	var prioritized: Array = []
+	for uid in order:
+		if _status_flag(str(uid), "follow_up_priority"):
+			prioritized.append(str(uid))
+	for uid in order:
+		if not prioritized.has(str(uid)):
+			prioritized.append(str(uid))
+	_follow_up_depth = 1
+	_ask_follow_up_at(prioritized, 0, triggers.duplicate(), actor_id)
+	return true
 
-func _follow_up_candidate(uid: String, triggers: Array) -> String:
-	if not state.players.has(uid):
-		return ""
-	var u: Dictionary = state.players[uid]
-	for cid in (u.get("hand", []) as Array):
-		var c: Dictionary = content.get_card(str(cid))
-		if c.is_empty():
-			continue
-		var need: Array = c.get("follow_up", [])
-		if need.is_empty():
-			continue
-		# 有利：派生也能追打（卡面带 follow_up_from_derive 的派生形态才会进来）
-		for t in need:
-			if triggers.has(str(t)):
-				return str(cid)
-	return ""
 
-func _follow_up_target(uid: String, triggers: Array) -> String:
-	for t in triggers:
-		if state.players.has(str(t)) and str(t) != uid and state.is_alive(str(t)):
-			return str(t)
-	return ""
-
-func _ask_follow_up(uid: String, card_id: String, triggers: Array) -> String:
+func _ask_follow_up_at(order: Array, index: int, triggers: Array, actor_id: String) -> void:
+	if state == null or _ended or index >= order.size():
+		_follow_up_depth = 0
+		return
+	var uid := str(order[index])
+	if not state.is_alive(uid):
+		_ask_follow_up_at(order, index + 1, triggers, actor_id)
+		return
+	var card_id := _follow_up_candidate(uid, triggers)
+	if card_id == "":
+		_ask_follow_up_at(order, index + 1, triggers, actor_id)
+		return
 	var prompt := {
 		"type": "CHOOSE_OPTION",
 		"kind": "FOLLOW_UP",
@@ -1379,12 +1360,19 @@ func _ask_follow_up(uid: String, card_id: String, triggers: Array) -> String:
 			{"label": "追打", "card_id": card_id}
 		]
 	}
-	var out := ""
 	ask(prompt, func(choice: Dictionary) -> void:
 		if int(choice.get("index", 0)) == 1:
-			out = card_id
+			state.log({"type": "FOLLOW_UP", "player": uid, "card": card_id})
+			var played := play_card(uid, card_id, _follow_up_target(uid, triggers), {"follow_up": true, "force": true})
+			if played:
+				return
+		_ask_follow_up_at(order, index + 1, triggers, actor_id)
 	)
-	return out
+
+
+func end_follow_up() -> void:
+	_follow_up_depth = 0
+
 
 func check_win() -> void:
 	_check_win()

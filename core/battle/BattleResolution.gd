@@ -126,6 +126,9 @@ func _finish() -> void:
 	kernel.leave_resolution()
 	kernel.changed.emit()
 	kernel.settle_after(actor_id)
+	if bool(ctx.get("follow_up", false)):
+		kernel.end_follow_up()
+		return
 	# 追打窗口：卡牌结算后，双方里先手（本卡打出者）有优先权
 	if not cancelled and not _triggers.is_empty():
 		var others: Array = []
