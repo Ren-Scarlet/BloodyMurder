@@ -61,6 +61,14 @@ class ContentPipelineTests(unittest.TestCase):
         }
         self.assertEqual([], pipeline.validate_package(package))
 
+    def test_sequence_steps_reject_unknown_nested_op(self):
+        package = {"version": 1, "cards": {"nested_card": {"id": "nested_card", "name": "嵌套卡",
+            "cost": 0, "level": 1, "type": "ability", "keywords": [],
+            "ops": [{"op": "sequence", "steps": [{"op": "unknown_nested_op"}]}]}},
+            "traits": {}, "characters": []}
+        errors = pipeline.validate_package(package)
+        self.assertTrue(any("unknown_nested_op" in error for error in errors))
+
     def test_missing_trait_reference_is_rejected(self):
         package = {"version": 1, "cards": {}, "traits": {}, "characters": [{
             "character": {"id": "unit_test", "name": "测试", "traits": ["missing_trait"],

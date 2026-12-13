@@ -34,7 +34,9 @@ if not exist "%GODOT%" (
   echo %GODOT%
   echo Python checks passed. Godot smoke tests were skipped.
   pause
-  exit /b 0
+  echo RESULT: PARTIAL (exit code 2), not a full test pass.
+  pause
+  exit /b 2
 )
 
 echo.
