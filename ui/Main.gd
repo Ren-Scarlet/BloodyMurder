@@ -39,6 +39,7 @@ var _round_lbl: Label
 var _phase_lbl: Label
 var _weather_lbl: Label
 var _piles_lbl: Label
+var _charge_button: Button
 var _log: RichTextLabel
 var _hand_root: Control
 var _board_view: BoardView
@@ -151,6 +152,7 @@ func _build_ui() -> void:
 	_build_piles()
 	_build_hand()
 	_build_end_button()
+	_build_charge_button()
 
 	_log = RichTextLabel.new()
 	_log.position = Vector2(690, 54)
@@ -493,7 +495,38 @@ func _build_end_button() -> void:
 	btn.pressed.connect(_on_end_turn)
 	add_child(btn)
 
-# ================================================================ 图片占位工具
+func _build_charge_button() -> void:
+	_charge_button = Button.new()
+	_charge_button.position = Vector2(920, 572)
+	_charge_button.size = Vector2(142, 112)
+	_charge_button.text = "集气\n+%d 能量" % int(RuleEngine.kernel.rules.charge_gain if RuleEngine.kernel != null else 3)
+	_charge_button.add_theme_font_size_override("font_size", 18)
+	_charge_button.add_theme_color_override("font_color", C_GOLD)
+	_charge_button.add_theme_stylebox_override("normal", _sb(Color(0.10, 0.13, 0.17, 0.94), C_GOLD_DIM, 2, 10))
+	_charge_button.add_theme_stylebox_override("hover", _sb(Color(0.17, 0.20, 0.24, 0.98), C_GOLD, 2, 10))
+	_charge_button.add_theme_stylebox_override("pressed", _sb(Color(0.20, 0.17, 0.10, 0.98), C_GOLD, 2, 10))
+	_charge_button.pressed.connect(_on_charge)
+	add_child(_charge_button)
+	_update_action_buttons()
+
+
+func _update_action_buttons() -> void:
+	if _charge_button == null:
+		return
+	var owner := _current_owner()
+	_charge_button.disabled = owner == "" or _pick_mode != PICK_NONE or not RuleEngine.can_charge(owner)
+
+
+func _on_charge() -> void:
+	if _pick_mode != PICK_NONE:
+		return
+	var owner := _current_owner()
+	if owner == "" or not RuleEngine.can_charge(owner):
+		_update_action_buttons()
+		return
+	if not RuleEngine.charge(owner):
+		_toast("现在无法集气")
+	_update_action_buttons()
 
 func _img(path: String, hint: String, x: float, y: float, w: float, h: float, fallback: Color) -> Control:
 	var p := Panel.new()
@@ -818,6 +851,7 @@ func _on_state_changed(data: Dictionary) -> void:
 	_refresh_hand()
 	_refresh_log(data, players)
 	_refresh_tokens()
+	_update_action_buttons()
 
 func _current_owner() -> String:
 	if RuleEngine.state == null:
@@ -858,6 +892,7 @@ func _refresh_log(data: Dictionary, players: Dictionary) -> void:
 
 func _on_play_card(card_id: String) -> void:
 	_interaction.on_play_card(self, card_id)
+	_update_action_buttons()
 
 func _idle_phase_text() -> String:
 	var owner := _owner_name()
@@ -869,12 +904,15 @@ func _idle_phase_text() -> String:
 
 func _enter_target_pick(card_id: String) -> void:
 	_interaction.enter_target_pick(self, card_id)
+	_update_action_buttons()
 
 func _enter_move_pick() -> void:
 	_interaction.enter_move_pick(self)
+	_update_action_buttons()
 
 func _clear_pick() -> void:
 	_interaction.clear_pick(self)
+	_update_action_buttons()
 
 func _highlight_cell(idx: int, kind: String) -> void:
 	if _board_view != null:
@@ -896,9 +934,11 @@ func _on_cell_gui_input(event: InputEvent, idx: int) -> void:
 
 func _on_cell_clicked(idx: int) -> void:
 	_interaction.on_cell_clicked(self, idx)
+	_update_action_buttons()
 
 func _unhandled_input(event: InputEvent) -> void:
 	_interaction.unhandled_input(self, event)
+	_update_action_buttons()
 
 func _toast(msg: String) -> void:
 	_callback = Callable()

@@ -170,3 +170,15 @@ func _run(main) -> void:
 	_check(main._pick_mode == main.PICK_NONE, "子效果目标确认后退出点选态")
 	_check(int(st.players["p2"]["hp"]) == nested_hp - 2, "先前进再命中玩家选择的目标")
 	_check(int(st.players["p1"]["position"]) != before_pos, "前进位移在子效果伤害前正常结算")
+
+	# ---- 集气按钮：行动可用时启用，执行后获得能量并关闭主动走位
+	p1["hand"] = []
+	p1["energy"] = 0
+	p1["limits"]["turn"] = {}
+	engine.emit_state()
+	_check(main._charge_button != null and not main._charge_button.disabled, "当前行动者可用集气按钮")
+	var energy_before_charge := int(p1["energy"])
+	main._on_charge()
+	_check(int(st.players["p1"]["energy"]) > energy_before_charge, "集气按钮执行后获得能量")
+	_check(engine.move_range_of("p1") == 0, "集气后本回合主动走位被关闭")
+	_check(main._charge_button.disabled, "集气完成后按钮自动置灰")
