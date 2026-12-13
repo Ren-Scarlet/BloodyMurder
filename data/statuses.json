@@ -195,6 +195,17 @@
     "max_stacks": 1,
     "hooks": []
   },
+  "super_armor": {
+    "id": "super_armor",
+    "name": "霸体",
+    "desc": "不受受击状态影响，不会被眩晕，并忽视拦截。",
+    "ignore_hit_state": true,
+    "ignore_stun": true,
+    "ignore_intercept": true,
+    "stack_mode": "refresh",
+    "max_stacks": 1,
+    "hooks": []
+  },
   "blind": {
     "id": "blind",
     "name": "致盲",
