@@ -29,9 +29,11 @@ var _toast_lbl: Label
 func _ready() -> void:
 	_load_pool()
 	if Session.seats.is_empty():
-		# 防止直接运行本场景时无数据
+		# 编辑器直接运行时建立完整的四人构筑测试阵容。
 		Session.add_seat("gojo_example", 0, "玩家 1")
 		Session.add_seat("black_witch_example", 1, "玩家 2")
+		Session.add_seat("gojo_example", 0, "玩家 3")
+		Session.add_seat("black_witch_example", 1, "玩家 4")
 	_build_ui()
 	_load_seat_deck()
 	_rebuild_pool()
