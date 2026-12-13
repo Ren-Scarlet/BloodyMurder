@@ -228,6 +228,7 @@ func _char_tile(d: Dictionary) -> Control:
 		phl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 		phl.autowrap_mode = 3
 		phl.add_theme_color_override("font_color", C_SUB)
+		phl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		ph.add_child(phl)
 		btn.add_child(ph)
 
@@ -238,6 +239,7 @@ func _char_tile(d: Dictionary) -> Control:
 	name_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	name_lbl.add_theme_font_size_override("font_size", 14)
 	name_lbl.add_theme_color_override("font_color", C_TEXT if not picked else C_GOLD)
+	name_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(name_lbl)
 
 	var ip_lbl := Label.new()
@@ -247,6 +249,7 @@ func _char_tile(d: Dictionary) -> Control:
 	ip_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	ip_lbl.add_theme_font_size_override("font_size", 10)
 	ip_lbl.add_theme_color_override("font_color", C_SUB)
+	ip_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	btn.add_child(ip_lbl)
 
 	if picked:
@@ -258,6 +261,7 @@ func _char_tile(d: Dictionary) -> Control:
 		tag.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tag.add_theme_color_override("font_color", C_TEAM_A if SEAT_TEAM[seat] == 0 else C_TEAM_B)
 		tag.add_theme_font_size_override("font_size", 13)
+		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		btn.add_child(tag)
 
 	btn.pressed.connect(_on_pick.bind(cid))

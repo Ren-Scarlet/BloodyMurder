@@ -82,6 +82,7 @@ func hand_card(main, card_id: String, card: Dictionary) -> Control:
 	ct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ct.add_theme_font_size_override("font_size", 15)
 	ct.add_theme_color_override("font_color", main.C_GOLD)
+	ct.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost.add_child(ct)
 
 	var art := main._card_art(card_id, 8, 24, 112, 78)
@@ -101,6 +102,7 @@ func hand_card(main, card_id: String, card: Dictionary) -> Control:
 	nm.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	nm.add_theme_font_size_override("font_size", 13)
 	nm.add_theme_color_override("font_color", main.C_TEXT)
+	nm.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	name_bar.add_child(nm)
 
 	var txt := Label.new()
@@ -136,7 +138,9 @@ func build_end_button(main) -> void:
 func build_charge_button(main) -> void:
 	main._charge_button = Button.new()
 	main._charge_button.position = Vector2(920, 572)
-	main._charge_button.size = Vector2(142, 112)
+	main._charge_button.size = Vector2(158, 112)
+	main._charge_button.z_index = 20
+	main._charge_button.tooltip_text = "本回合一次：获得能量，并失去主动移动机会"
 	main._charge_button.text = "集气\n+%d 能量" % int(RuleEngine.kernel.rules.charge_gain if RuleEngine.kernel != null else 3)
 	main._charge_button.add_theme_font_size_override("font_size", 18)
 	main._charge_button.add_theme_color_override("font_color", main.C_GOLD)

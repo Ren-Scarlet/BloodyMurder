@@ -412,6 +412,7 @@ func _on_charge() -> void:
 
 func _img(path: String, hint: String, x: float, y: float, w: float, h: float, fallback: Color) -> Control:
 	var p := Panel.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.position = Vector2(x, y)
 	p.size = Vector2(w, h)
 	p.add_theme_stylebox_override("panel", _sb(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 0))
@@ -425,11 +426,13 @@ func _img(path: String, hint: String, x: float, y: float, w: float, h: float, fa
 		tr.expand_mode = 1
 		tr.stretch_mode = 4
 		tr.texture = load(path) as Texture2D
+		tr.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_child(tr)
 	else:
 		var fb := ColorRect.new()
 		fb.set_anchors_preset(15)
 		fb.color = fallback
+		fb.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		p.add_child(fb)
 		if hint != "":
 			var l := Label.new()
@@ -439,6 +442,7 @@ func _img(path: String, hint: String, x: float, y: float, w: float, h: float, fa
 			l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 			l.add_theme_font_size_override("font_size", 11)
 			l.add_theme_color_override("font_color", Color(0.55, 0.60, 0.66))
+			l.mouse_filter = Control.MOUSE_FILTER_IGNORE
 			p.add_child(l)
 	return p
 
@@ -588,6 +592,7 @@ func _mulligan_card(card_id: String, def: Dictionary, index: int) -> Button:
 	ct.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	ct.add_theme_font_size_override("font_size", 14)
 	ct.add_theme_color_override("font_color", C_GOLD)
+	ct.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	cost.add_child(ct)
 
 	var art := _card_art(card_id, 6, 32, 92, 100)
