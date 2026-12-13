@@ -64,12 +64,14 @@ export default function App() {
     });
   }
   function startGame() {
+    if (previewMode) { setMessage("预览模式中，对局流程尚未连接。"); return; }
     socket.emit("game:start", {}, (result: AckResult<GameState>) => {
       if (!result.ok) return setMessage(result.error);
       setGameState(result.data); setMessage("对局开始！");
     });
   }
   function endTurn() {
+    if (previewMode) { setMessage("这是界面预览，真实回合操作将在联机服务器接入后生效。"); return; }
     socket.emit("turn:end", {}, (result: AckResult<GameState>) => {
       if (!result.ok) return setMessage(result.error);
       setGameState(result.data); setMessage("回合已结束。");
