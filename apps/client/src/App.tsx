@@ -35,6 +35,10 @@ export default function App() {
   }
 
   useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("preview") === "1") openPreview();
+  }, []);
+
+  useEffect(() => {
     const onConnect = () => setConnected(true);
     const onDisconnect = () => setConnected(false);
     const onRoomState = (state: GameState) => {
