@@ -88,7 +88,7 @@ func _build_ui() -> void:
 	type_bar.position = Vector2(16, 46)
 	type_bar.add_theme_constant_override("separation", 6)
 	left.add_child(type_bar)
-	var type_specs: Array = [["全部",""],["攻击",""],["防御","defense"],["能力","ability"],["特殊","special"]]
+	var type_specs: Array = [["全部",""],["攻击","attack"],["防御","defense"],["能力","ability"],["特殊","special"]]
 	for spec in type_specs:
 		var b := Button.new()
 		b.text = str(spec[0])
