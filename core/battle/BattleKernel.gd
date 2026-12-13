@@ -1,5 +1,7 @@
 extends RefCounted
 class_name BattleKernel
+
+const BattleFlowController = preload("res://core/battle/BattleFlow.gd")
 #
 # 战斗内核：动作流水线 + 事件派发 + 胜负判定。
 #
@@ -13,6 +15,7 @@ var content = null          # BattleContentDB
 var rules: BattleRules = BattleRules.new()
 var state: BattleState = null
 var prompt_handler: Callable = Callable()
+var _flow = null
 
 var _scripts: Dictionary = {}     # unit_id -> CharacterScript
 var _card_stack: Array = []
@@ -25,6 +28,8 @@ var _resolving: int = 0           # 正在结算的效果层数（>0 时不自�
 func setup(p_content, p_rules: BattleRules = null) -> void:
 	content = p_content
 	rules = p_rules if p_rules != null else BattleRules.new()
+	_flow = BattleFlowController.new()
+	_flow.setup(self)
 
 # ---------------------------------------------------------------- 开局
 
@@ -144,52 +149,13 @@ func _init_script(uid: String, char_def: Dictionary) -> void:
 # ---------------------------------------------------------------- 回合流程
 
 func begin_turn(uid: String, do_draw: bool = true) -> void:
-	if state == null or not state.is_alive(uid):
-		return
-	# 分身不行动：轮到它就跳过去
-	if state.is_clone(uid):
-		var nxt0 := _next_alive(uid)
-		if str(nxt0.get("id", "")) != "":
-			begin_turn(str(nxt0["id"]))
-		return
-	state.turn_index = state.order.find(uid)
-	state.phase = "ACTION"
-	# 眩晕：整个回合跳过，也不刷新能量/抽牌
-	var ctrl := control_of(uid)
-	if bool(ctrl.get("skip", false)):
-		state.log({"type": "TURN_SKIPPED", "player": uid, "reason": str(ctrl.get("skip_reason", "stun"))})
-		_tick_unit(uid)
-		end_turn(uid)
-		return
-	var u: Dictionary = state.players[uid]
-	# 回能量：固定值（天气可覆盖），不再回满。集气是主要的补充手段。
-	var regen := energy_regen_for(uid)
-	if regen > 0:
-		BattleOps.grant_energy(self, uid, regen)
-	u["limits"]["turn"] = {}
-	u["move_remaining"] = maxi(0, int(u.get("move_points", 3)))
-	if do_draw and rules.draw_per_turn > 0:
-		state.draw(uid, rules.draw_per_turn)
-	state.log({"type": "TURN_START", "player": uid})
-	emit_event("turn_start", {"source_id": uid, "owner_id": uid, "target_id": uid})
-	# 回合开始的伤害（中毒 / 灼烧）可能直接打死行动者，死了就交接，别让他继续动
-	if not state.is_alive(uid):
-		end_turn(uid)
-		return
-	# 状态/修正在拥有者回合开始结算：这样「1 回合」能覆盖其他所有人的行动
-	_tick_unit(uid)
+	if _flow != null:
+		_flow.begin_turn(uid, do_draw)
 
 # ---------------------------------------------------------------- 能量
 
-# 这个单位本回合开始回几点能量。天气是环境层，优先覆盖全局规则；
-# 天气数据里没写 energy_regen 时就退回 BattleRules.energy_regen。
 func energy_regen_for(pid: String) -> int:
-	if state == null:
-		return rules.energy_regen
-	var def: Dictionary = content.get_weather(state.weather) if content != null else {}
-	if def.has("energy_regen"):
-		return maxi(0, int(def["energy_regen"]))
-	return maxi(0, rules.energy_regen)
+	return _flow.energy_regen_for(pid) if _flow != null else rules.energy_regen
 
 # 集气：+N 能量（受上限限制），本回合不能再用移动力，但仍可出牌。
 # 这是「行动」不是「卡」，所以不检 silence / no_card。
@@ -224,36 +190,7 @@ func can_charge(pid: String) -> bool:
 	return used < rules.charges_per_turn
 
 func end_turn(pid: String) -> bool:
-	if state == null or not is_running():
-		return false
-	# 结算中（响应窗口 / 选择提示）不允许手动结束回合，避免把状态打断在半途
-	if state.phase != "ACTION" or _resolving > 0:
-		return false
-	if rules.strict_turn and pid != state.current_player_id():
-		return false
-	# 行动者已死亡也允许结束：否则同队还有存活时会卡在这个回合
-	if state.is_alive(pid):
-		state.log({"type": "TURN_END", "player": pid})
-		emit_event("turn_end", {"source_id": pid, "owner_id": pid, "target_id": pid})
-	if _ended:
-		return true
-	var nxt := _next_alive(pid)
-	if str(nxt.get("id", "")) == "":
-		return true
-	if bool(nxt.get("wrapped", false)):
-		emit_event("round_end", {"source_id": pid, "owner_id": pid, "target_id": pid})
-		state.round += 1
-		state.draw_weather(content.weather_names)
-		for alive in state.alive_ids():
-			state.players[str(alive)]["limits"]["round"] = {}
-		_run_weather_hooks("round_start")
-		emit_event("round_start", {"source_id": str(nxt["id"]), "owner_id": str(nxt["id"])})
-		if state.round > rules.max_rounds:
-			_finish(-1)
-			return true
-	begin_turn(str(nxt["id"]))
-	changed.emit()
-	return true
+	return _flow.end_turn(pid) if _flow != null else false
 
 # ---------------------------------------------------------------- 主动走位
 
