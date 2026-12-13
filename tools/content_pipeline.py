@@ -314,25 +314,29 @@ def import_package(path: Path, overwrite: bool = False) -> None:
     targets: dict[Path, Any] = {}
     current_cards = read_json(DATA_DIR / "cards.json", {})
     current_traits = read_json(DATA_DIR / "traits.json", {})
-    existing_card_ids = set(current_cards)
-    existing_trait_ids = set(current_traits)
+    local_card_owner: dict[str, str] = {}
+    local_trait_owner: dict[str, str] = {}
     for existing_dir in CHAR_DIR.iterdir():
         if not existing_dir.is_dir() or existing_dir.name.startswith("."):
             continue
-        existing_card_ids.update(read_json(existing_dir / "cards.json", {}).keys())
-        existing_trait_ids.update(read_json(existing_dir / "traits.json", {}).keys())
+        for item_id in read_json(existing_dir / "cards.json", {}):
+            local_card_owner[str(item_id)] = existing_dir.name
+        for item_id in read_json(existing_dir / "traits.json", {}):
+            local_trait_owner[str(item_id)] = existing_dir.name
     for cid, card in package.get("cards", {}).items():
-        if cid in existing_card_ids:
-            raise FileExistsError(f"卡牌编号已在项目中使用：{cid}（全局与角色专属卡必须唯一）")
+        if cid in local_card_owner:
+            raise FileExistsError(f"卡牌编号已被角色目录使用：{cid}（全局与角色专属卡必须唯一）")
+        if cid in current_cards and not overwrite:
+            raise FileExistsError(f"全局卡牌已存在：{cid}（如确需替换，添加 --overwrite）")
         current_cards[cid] = card
-        existing_card_ids.add(cid)
     if package.get("cards"):
         targets[DATA_DIR / "cards.json"] = current_cards
     for tid, trait in package.get("traits", {}).items():
-        if tid in existing_trait_ids:
-            raise FileExistsError(f"特质编号已在项目中使用：{tid}（全局与角色专属特质必须唯一）")
+        if tid in local_trait_owner:
+            raise FileExistsError(f"特质编号已被角色目录使用：{tid}（全局与角色专属特质必须唯一）")
+        if tid in current_traits and not overwrite:
+            raise FileExistsError(f"全局特质已存在：{tid}（如确需替换，添加 --overwrite）")
         current_traits[tid] = trait
-        existing_trait_ids.add(tid)
     if package.get("traits"):
         targets[DATA_DIR / "traits.json"] = current_traits
     index = read_json(DATA_DIR / "characters_index.json", [])
@@ -348,15 +352,25 @@ def import_package(path: Path, overwrite: bool = False) -> None:
         new_cards = copy.deepcopy(old_cards)
         new_traits = copy.deepcopy(old_traits)
         for card_id, card in entry.get("cards", {}).items():
-            if card_id in existing_card_ids:
-                raise FileExistsError(f"卡牌编号已在项目中使用：{card_id}（全局与角色专属卡必须唯一）")
+            if card_id in current_cards:
+                raise FileExistsError(f"卡牌编号已被全局卡牌使用：{card_id}")
+            owner = local_card_owner.get(str(card_id))
+            if owner is not None and owner != cid:
+                raise FileExistsError(f"卡牌编号已被角色「{owner}」使用：{card_id}")
+            if card_id in old_cards and not overwrite:
+                raise FileExistsError(f"角色「{cid}」的专属卡已存在：{card_id}（如确需替换，添加 --overwrite）")
             new_cards[card_id] = card
-            existing_card_ids.add(card_id)
+            local_card_owner[str(card_id)] = cid
         for trait_id, trait in entry.get("traits", {}).items():
-            if trait_id in existing_trait_ids:
-                raise FileExistsError(f"特质编号已在项目中使用：{trait_id}（全局与角色专属特质必须唯一）")
+            if trait_id in current_traits:
+                raise FileExistsError(f"特质编号已被全局特质使用：{trait_id}")
+            owner = local_trait_owner.get(str(trait_id))
+            if owner is not None and owner != cid:
+                raise FileExistsError(f"特质编号已被角色「{owner}」使用：{trait_id}")
+            if trait_id in old_traits and not overwrite:
+                raise FileExistsError(f"角色「{cid}」的特质已存在：{trait_id}（如确需替换，添加 --overwrite）")
             new_traits[trait_id] = trait
-            existing_trait_ids.add(trait_id)
+            local_trait_owner[str(trait_id)] = cid
         targets[folder / "character.json"] = ch
         targets[folder / "cards.json"] = new_cards
         targets[folder / "traits.json"] = new_traits
