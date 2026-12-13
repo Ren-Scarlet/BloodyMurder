@@ -22,12 +22,12 @@ func _test_fixed_test_match() -> void:
 	session.start_test_match()
 	_ok(session.quick_test, "快速测试标记已开启")
 	_ok(session.seats.size() == 4, "快速测试自动创建四个座位")
-	_ok(session.seats[0].team == 0 and session.seats[1].team == 1 and session.seats[2].team == 0 and session.seats[3].team == 1, "四人队伍按 A/B/A/B 分配")
+	_ok(int(session.seats[0]["team"]) == 0 and int(session.seats[1]["team"]) == 1 and int(session.seats[2]["team"]) == 0 and int(session.seats[3]["team"]) == 1, "四人队伍按 A/B/A/B 分配")
 	var db = ContentDBScript.new()
 	db.load_all()
 	var valid := true
 	for seat in session.seats:
-		var deck: Array = session.get_deck(str(seat.character_id))
+		var deck: Array = session.get_deck(str(seat["character_id"]))
 		if deck.size() != 18:
 			valid = false
 		for card_id in deck:
@@ -51,8 +51,8 @@ func _test_move_boundaries() -> void:
 	_ok(kernel.start(specs, db.all_card_ids(), 7014), "移动测试战局成功启动")
 	if kernel.state == null:
 		return
-	var from_pos := int(kernel.state.players["p1"].position)
-	var occupied_pos := int(kernel.state.players["p2"].position)
+	var from_pos := int(kernel.state.players["p1"]["position"])
+	var occupied_pos := int(kernel.state.players["p2"]["position"])
 	_ok(not kernel.can_move_to("p1", from_pos), "不能移动到自身当前格")
 	_ok(not kernel.can_move_to("p1", occupied_pos), "不能移动到其他存活单位占据的格子")
 	_ok(not kernel.can_move_to("p1", -1), "不能移动到棋盘边界之外")
@@ -64,7 +64,7 @@ func _test_move_boundaries() -> void:
 	_ok(destination >= 0, "移动范围内至少存在一个合法落点")
 	if destination >= 0:
 		_ok(kernel.move_unit("p1", destination), "合法落点可以执行移动")
-		_ok(int(kernel.state.players["p1"].position) == destination, "移动后角色位置正确更新")
+		_ok(int(kernel.state.players["p1"]["position"]) == destination, "移动后角色位置正确更新")
 		_ok(not kernel.move_unit("p1", destination), "不能重复移动到当前格")
 		_ok(not kernel.move_unit("p2", from_pos), "非当前行动者不能主动移动")
 
