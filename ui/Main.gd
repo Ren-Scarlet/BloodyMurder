@@ -70,6 +70,9 @@ var _pick_cells: Dictionary = {}     # 格索引 -> true（目标模式里值为
 # ================================================================ 生命周期
 
 func _ready() -> void:
+	if not Session.seats.is_empty() and not Session.all_ready():
+		push_error("Main: 四人阵容或卡组未准备完成，取消开局")
+		return
 	_hud = HudView.new()
 	_interaction = BattleInteraction.new()
 	_build_ui()
@@ -98,7 +101,7 @@ func _build_player_specs() -> Array:
 				"character_id": str(s.get("character_id", "")),
 				"team": int(s.get("team", i % 2)),
 				"name": str(s.get("name", "玩家 %d" % (i + 1))),
-				"deck": Session.get_deck(str(s.get("character_id", "")))
+				"deck": Session.get_deck(i)
 			})
 	else:
 		# 没走选人流程（比如直接在编辑器里运行本场景）时的兜底阵容，仅供调试。
@@ -127,7 +130,7 @@ func _startup_procedure() -> void:
 	Session.start_positions.clear()
 	for pid in RuleEngine.state.player_ids():
 		var p: Dictionary = RuleEngine.state.players[str(pid)]
-		Session.start_positions[str(p.get("character_id", ""))] = int(p.get("position", 0))
+		Session.start_positions[str(pid)] = int(p.get("position", 0))
 
 	RuleEngine.state.log({
 		"type": "GAME_START", "player": "",
