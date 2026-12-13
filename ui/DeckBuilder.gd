@@ -75,7 +75,6 @@ func _build_ui() -> void:
 	lh.position = Vector2(16, 10)
 	lh.add_theme_color_override("font_color", C_GOLD)
 	left.add_child(lh)
-
 	var search := LineEdit.new()
 	search.placeholder_text = "搜索卡名…"
 	search.position = Vector2(150, 8)
