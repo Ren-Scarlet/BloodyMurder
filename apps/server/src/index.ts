@@ -2,7 +2,7 @@ import cors from "cors";
 import express from "express";
 import { createServer } from "node:http";
 import { randomInt } from "node:crypto";
-import { Server, Socket } from "socket.io";
+import { Server, type Socket } from "socket.io";
 import {
   BASE_MOVEMENT,
   BOARD_HEIGHT,
@@ -140,11 +140,17 @@ io.on("connection", (socket) => {
       room.state.roundNumber += 1;
       for (const player of room.state.players) {
         player.movement = BASE_MOVEMENT;
+        player.handCount = [6, 7, 8][player.level - 1];
         const levelRecovery = [2, 3, 4][player.level - 1];
         player.energy = Math.min(DEFAULT_ENERGY_CAP, player.energy + levelRecovery);
       }
+      // 每个大回合结束后，起始玩家顺时针轮换到下一席位。
+      const firstPlayer = room.state.turnOrder.shift();
+      if (firstPlayer) room.state.turnOrder.push(firstPlayer);
+      room.state.activePlayerId = room.state.turnOrder[0] ?? null;
+    } else {
+      room.state.activePlayerId = room.state.turnOrder[nextIndex];
     }
-    room.state.activePlayerId = room.state.turnOrder[nextIndex];
     ack({ ok: true, data: room.state });
     emitRoom(room);
   });
