@@ -610,7 +610,17 @@ static func _set_aside_exclusive(kernel, op: Dictionary, ctx: Dictionary) -> voi
 # ---------------------------------------------------------------- 移动
 
 static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
+	var active_card: Dictionary = ctx.get("card", {})
 	var mode := str(op.get("mode", "dash"))
+	if not op.has("mode"):
+		if bool(kernel.keyword_policy(active_card, ctx, "teleport", false)):
+			mode = "teleport"
+		elif bool(kernel.keyword_policy(active_card, ctx, "jump", false)):
+			mode = "jump"
+		elif bool(kernel.keyword_policy(active_card, ctx, "forward", false)):
+			mode = "forward"
+		elif bool(kernel.keyword_policy(active_card, ctx, "retreat", false)):
+			mode = "backward"
 	var steps := maxi(0, int(op.get("distance", 1)))
 	var deferred := bool(ctx.get("defer_movement", false))
 	var participants: Array = ctx.get("movement_participants", [])
@@ -626,7 +636,6 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			continue
 		var movement := BattleMovementScript.new()
 		var result: Dictionary = {"ok": false}
-		var active_card: Dictionary = ctx.get("card", {})
 		var drag_enabled := mode == "drag" or bool(kernel.keyword_policy(active_card, ctx, "drag", false))
 		if drag_enabled:
 			var drag_target := str(ctx.get("target_id", ""))
@@ -671,8 +680,15 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 					kernel.state.log({"type": "MOVE", "player": moved_id, "from": int(pair_result["from"]), "to": int(pair_result["to"]), "mode": "drag"})
 					kernel.emit_event("unit_moved", {"source_id": moved_id, "owner_id": moved_id, "target_id": moved_id, "from": int(pair_result["from"]), "to": int(pair_result["to"]), "path": pair_result.get("path", []), "state": kernel.state})
 			continue
-		if mode == "teleport" and op.has("cell"):
-			result = movement.preview_teleport(kernel.state, pid, int(op["cell"])) if deferred else movement.teleport(kernel.state, pid, int(op["cell"]))
+		if mode == "teleport":
+			var teleport_pos := int(op.get("cell", -1))
+			if teleport_pos < 0:
+				var teleport_target := str(ctx.get("target_id", ""))
+				if teleport_target != "" and kernel.state.players.has(teleport_target):
+					teleport_pos = int(kernel.state.players[teleport_target].get("position", -1))
+			if teleport_pos >= 0:
+				var allow_occupied := bool(op.get("allow_occupied", false))
+				result = movement.preview_teleport(kernel.state, pid, teleport_pos, allow_occupied) if deferred else movement.teleport(kernel.state, pid, teleport_pos, allow_occupied)
 		elif mode == "jump":
 			var jump_target := _move_anchor(kernel, op, ctx, pid, mode)
 			if jump_target == "" or not kernel.state.players.has(jump_target):
