@@ -196,7 +196,7 @@ func _candidate_options(uid: String) -> Array:
 					break
 			if not matched:
 				continue
-			var target_id := str(record.get("target_id", ""))
+			var target_id := _follow_up_target_for(uid, record)
 			if needs_target:
 				if target_id != "" and not targets.has(target_id):
 					targets.append(target_id)
@@ -205,6 +205,18 @@ func _candidate_options(uid: String) -> Array:
 		if not targets.is_empty():
 			out.append({"card_id": card_id, "card": card, "targets": targets, "needs_target": needs_target})
 	return out
+
+
+func _follow_up_target_for(uid: String, record: Dictionary) -> String:
+	var source_id := str(record.get("source_id", ""))
+	var affected_id := str(record.get("target_id", ""))
+	if source_id == "" or affected_id == "":
+		return ""
+	if uid == source_id or kernel.state.team_of(uid) == kernel.state.team_of(source_id):
+		return affected_id if affected_id != uid else ""
+	if uid == affected_id or kernel.state.team_of(uid) == kernel.state.team_of(affected_id):
+		return source_id if source_id != uid else ""
+	return ""
 
 
 func _record_matches(record: Dictionary, condition: String) -> bool:
