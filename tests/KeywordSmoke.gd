@@ -16,19 +16,10 @@ const ContentDBScript = preload("res://core/battle/BattleContentDB.gd")
 const RulesScript = preload("res://core/battle/BattleRules.gd")
 const KernelScript = preload("res://core/battle/BattleKernel.gd")
 const OpsScript = preload("res://core/battle/BattleOps.gd")
+const TriggerScript = preload("res://core/battle/BattleTrigger.gd")
 
-# 内核里真实存在的事件钩子点。新增钩子时必须同步这里，否则词条会挂在空气上。
-const KNOWN_EVENTS := [
-	"battle_start", "round_start", "round_end", "turn_start", "turn_end",
-	"card_played", "card_resolved", "card_cancelled", "exclusive_card_played", "reaction_played",
-	"before_reaction", "before_unit", "before_target", "before_attack", "before_death",
-	"before_damage", "modify_damage", "after_damage", "hit", "hp_lost",
-	"before_heal", "modify_heal", "after_heal",
-	"shield_gained", "modifier_added", "resource_changed", "max_hp_changed", "charge_action",
-	"before_status", "status_applied", "status_removed", "status_expired",
-	"cards_discarded", "unit_moved", "unit_killed", "unit_revived",
-	"omen_applied", "global_effect"
-]
+# 与运行时触发器共用同一份事件注册表，避免测试名单和执行时机漂移。
+const KNOWN_EVENTS: Array[String] = TriggerScript.SUPPORTED_EVENTS
 
 var db
 var passed := 0
