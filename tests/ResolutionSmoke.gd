@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_push_breaks_range()
 	_test_evade_rechecks_range()
 	_test_drag_and_jump_keywords()
+	_test_ranged_drag_uses_remaining_range()
 	_test_rush_moves_in_damage_phase()
 	_test_retreat_direction()
 	_test_intercept_and_teleport()
@@ -92,6 +93,15 @@ func _install_cards() -> void:
 		"ops": [
 			{"op": "move", "distance": 1},
 			{"op": "damage", "amount": 1, "target": {"side": "enemy", "range": 2, "select": "single"}}
+		]
+	})
+	_card("t_ranged_drag", {
+		"name": "测试远程拖拽", "cost": 1, "level": 1, "range": 5,
+		"type": "attack", "tags": ["攻击", "移动"], "keywords": ["拖拽", "远程攻击"],
+		"target": {"side": "enemy", "range": 5, "select": "single"},
+		"ops": [
+			{"op": "move", "mode": "forward", "distance": 1},
+			{"op": "damage", "amount": 1, "target": {"side": "enemy", "range": 5, "select": "single"}}
 		]
 	})
 	_card("t_drag", {
@@ -781,3 +791,12 @@ func _test_retreat_direction() -> void:
 	_ok_if(k.play_card("p1", "t_retreat", "p2"), "后退卡打出成功")
 	var distance_after: int = k.state.distance(int(k.state.players["p1"]["position"]), int(k.state.players["p2"]["position"]))
 	_ok_if(distance_after > distance_before, "后退移动后与目标距离增加")
+
+func _test_ranged_drag_uses_remaining_range() -> void:
+	_respond = {"p2": false, "p3": false, "p4": false}
+	var k = _battle({"p1": ["t_ranged_drag"], "p2": ["basic_attack"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5115)
+	k.state.players["p3"]["position"] = k.state.pos_of(Vector2i(12, 5))
+	k.state.players["p4"]["position"] = k.state.pos_of(Vector2i(4, 8))
+	_ok_if(k.play_card("p1", "t_ranged_drag", "p2"), "远程拖拽卡打出成功")
+	_ok_if(int(k.state.players["p1"]["position"]) == k.state.pos_of(Vector2i(8, 5)), "远程拖拽施放者按原位移距离移动")
+	_ok_if(int(k.state.players["p2"]["position"]) == k.state.pos_of(Vector2i(10, 5)), "远程拖拽目标移动剩余攻击距离")
