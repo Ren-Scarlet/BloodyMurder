@@ -25,8 +25,8 @@ func _install_aids() -> void:
 		"id": "test_aid_normal", "name": "测试援助甲", "type": "aid",
 		"cooldown": 2, "ops": [{"op": "gain_energy", "amount": 1, "target": "self"}]
 	}
-	db.cards["test_aid_other"] = {
-		"id": "test_aid_other", "name": "测试援助丙", "type": "aid", "cooldown": 3, "ops": []
+	db.cards["test_aid_normal_alias"] = {
+		"id": "test_aid_normal_alias", "name": "测试援助甲", "type": "aid", "cooldown": 4, "ops": []
 	}
 	db.cards["test_aid_special"] = {
 		"id": "test_aid_special", "name": "测试援助乙", "type": "aid",
@@ -38,7 +38,7 @@ func _specs(duplicate_team_aid: bool = false) -> Array:
 	return [
 		{"id":"p1","character_id":"61黑暗骑士","team":0,"name":"P1","aid":"test_aid_normal"},
 		{"id":"p2","character_id":"197断魂小丑","team":1,"name":"P2","aid":"test_aid_special"},
-		{"id":"p3","character_id":"61黑暗骑士","team":0,"name":"P3","aid":"test_aid_normal" if duplicate_team_aid else ""},
+		{"id":"p3","character_id":"61黑暗骑士","team":0,"name":"P3","aid":"test_aid_normal_alias" if duplicate_team_aid else ""},
 		{"id":"p4","character_id":"197断魂小丑","team":1,"name":"P4","aid":"test_aid_normal"}
 	]
 
