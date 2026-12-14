@@ -430,13 +430,13 @@ func _refresh_aid_buttons() -> void:
 		button.visible = not aid.is_empty()
 		if aid.is_empty():
 			continue
-		var owner_id := str(aid.get("owner_id", ""))
+		var aid_owner_id := str(aid.get("owner_id", ""))
 		var card_id := str(aid.get("card_id", ""))
 		var card: Dictionary = GameRegistry.get_card(card_id)
-		var owner_name := str(RuleEngine.state.players.get(owner_id, {}).get("name", owner_id))
+		var owner_name := str(RuleEngine.state.players.get(aid_owner_id, {}).get("name", aid_owner_id))
 		var cd := int(aid.get("cooldown_remaining", 0))
 		button.text = "%s · %s\\n%s" % [owner_name, str(card.get("name", card_id)), "冷却 %d 轮" % cd if cd > 0 else "可用"]
-		button.disabled = not RuleEngine.can_use_aid(owner_id)
+		button.disabled = not RuleEngine.can_use_aid(aid_owner_id)
 
 func _on_use_aid(owner_id: String) -> void:
 	if not RuleEngine.state.aids.has(owner_id):
