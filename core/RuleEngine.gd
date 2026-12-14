@@ -161,15 +161,9 @@ func move_range_of(player_id: String) -> int:
 
 # 可达格子（格索引列表），与 move_unit 判定同一处规则
 func reachable_cells(player_id: String) -> Array:
-	var out: Array = []
 	if kernel == null or state == null:
-		return out
-	if kernel.move_range_of(player_id) <= 0:
-		return out
-	for pos in range(state.cols * state.rows):
-		if kernel.can_move_to(player_id, pos):
-			out.append(pos)
-	return out
+		return []
+	return kernel.reachable_cells(player_id)
 
 func card_needs_directional_move(player_id: String, card_id: String) -> bool:
 	var card: Dictionary = card_info(player_id, card_id)
