@@ -68,6 +68,7 @@ func end_turn(pid: String) -> bool:
 		return true
 	if bool(nxt.get("wrapped", false)):
 		kernel.emit_event("round_end", {"source_id": pid, "owner_id": pid, "target_id": pid})
+		kernel._tick_aid_cooldowns()
 		state.round += 1
 		state.draw_weather(kernel.content.weather_names)
 		for alive in state.alive_ids():
