@@ -260,7 +260,7 @@ func _test_mutual_kill() -> void:
 
 func _test_damage_response_window() -> void:
 	# 多段伤害只询问目标一次；响应护盾在所有伤害段之前生效。
-	var k = _battle({"p1": ["t_damage_segments"], "p2": ["t_damage_shield"], "p3": [], "p4": []}, 5111)
+	var k = _battle({"p1": ["t_damage_segments"], "p2": ["t_damage_shield"], "p3": ["t_damage_shield"], "p4": []}, 5111)
 	k.state.players["p2"]["energy"] = 10
 	var hp_before := int(k.state.players["p2"]["hp"])
 	var prompts: Array = []
@@ -271,7 +271,8 @@ func _test_damage_response_window() -> void:
 		else:
 			callback.call({"index": 0})
 	k.play_card("p1", "t_damage_segments", "p2")
-	_ok_if(prompts == ["p2"], "多段伤害只为实际受击目标开启一次受伤响应窗口")
+	_ok_if(prompts == ["p2"], "多段伤害只为实际受击目标开启一次受伤响应窗口，旁观敌人不被询问")
+	_ok_if((k.state.players["p3"]["hand"] as Array).has("t_damage_shield"), "未受击的敌方队友保留防御响应卡")
 	_ok_if(int(k.state.players["p2"]["hp"]) == hp_before - 1, "防御响应先获得 2 点护盾，再承受 2+1 多段伤害")
 	_ok_if(int(k.state.players["p2"]["shield"]) == 0, "多段伤害消耗响应获得的护盾")
 	_ok_if(not (k.state.players["p2"]["hand"] as Array).has("t_damage_shield"), "受伤响应卡从手牌移出")
