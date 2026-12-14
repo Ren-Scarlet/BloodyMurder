@@ -351,6 +351,18 @@ func move_range_of(pid: String) -> int:
 		return 0
 	return maxi(0, int(u.get("move_remaining", rules.move_points_per_turn)))
 
+func reachable_cells(pid: String) -> Array:
+	var out: Array = []
+	if state == null:
+		return out
+	var paths: Dictionary = BattleMovementScript.new().reachable_paths(state, pid, move_range_of(pid))
+	var origin := int(state.players.get(pid, {}).get("position", -1))
+	for pos_value in paths.keys():
+		var pos := int(pos_value)
+		if pos != origin:
+			out.append(pos)
+	return out
+
 func can_move_to(pid: String, to_pos: int) -> bool:
 	var reach := move_range_of(pid)
 	if reach <= 0 or state == null:
