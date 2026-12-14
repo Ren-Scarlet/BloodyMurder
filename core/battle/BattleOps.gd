@@ -35,6 +35,8 @@ static func exec(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			_gain_energy(kernel, op, ctx)
 		"gain_resource":
 			_gain_resource(kernel, op, ctx)
+		"modify_aid_cooldown":
+			_modify_aid_cooldown(kernel, op, ctx)
 		"add_modifier":
 			_add_modifier(kernel, op, ctx)
 		"apply_status":
@@ -70,6 +72,31 @@ static func exec(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			kernel.warn("未实现的效果: " + str(op.get("type", "")))
 		_:
 			kernel.warn("未知效果 op: " + kind)
+
+
+static func _modify_aid_cooldown(kernel, op: Dictionary, ctx: Dictionary) -> void:
+	var source_id := str(ctx.get("source_id", ""))
+	var source_team := kernel.state.team_of(source_id)
+	var team_value = op.get("team", "own")
+	var team := source_team
+	if str(team_value) == "enemy":
+		var target_id := str(ctx.get("target_id", ""))
+		team = kernel.state.team_of(target_id) if target_id != "" else -1
+	elif str(team_value) not in ["own", "self"]:
+		team = int(team_value)
+	if team < 0:
+		return
+	var amount := maxi(0, int(op.get("amount", 1)))
+	var mode := str(op.get("mode", "reduce"))
+	if mode == "increase":
+		kernel.modify_aid_cooldown(team, -amount)
+	elif mode == "set":
+		var aid: Dictionary = kernel.state.team_aids.get(str(team), {})
+		if not aid.is_empty():
+			var current := int(aid.get("cooldown_remaining", 0))
+			kernel.modify_aid_cooldown(team, current - amount)
+	else:
+		kernel.modify_aid_cooldown(team, amount)
 
 # ---------------------------------------------------------------- 目标辅助
 
