@@ -31,6 +31,7 @@ func _initialize() -> void:
 	_test_clash_damage_comparison()
 	_test_front_effects_once()
 	_test_push_breaks_range()
+	_test_evade_rechecks_range()
 	_test_ally_strike_blocked()
 	_test_counter_cancels_before_effects()
 	_test_damage_response_window()
@@ -70,6 +71,13 @@ func _install_cards() -> void:
 		"target": "self", "unplayable": true,
 		"ops": [{"op": "damage", "amount": 2, "target": "caster"}],
 		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1}
+	})
+	_card("t_evade", {
+		"name": "测试闪避", "cost": 1, "level": 1,
+		"type": "ability", "tags": ["响应", "移动"], "keywords": ["闪避"],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": []
 	})
 	_card("t_push", {
 		"name": "测试击退", "cost": 1, "level": 1, "range": 0,
@@ -636,3 +644,26 @@ func _ok_if(cond: bool, msg: String) -> void:
 	else:
 		failed += 1
 		print("  [失败] " + msg)
+
+func _test_evade_rechecks_range() -> void:
+	_respond = {"p2": true, "p3": false, "p4": false}
+	var k = _battle({"p1": ["t_strike"], "p2": ["t_evade"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5108)
+	k.state.players["p3"]["position"] = k.state.pos_of(Vector2i(12, 5))
+	k.state.players["p4"]["position"] = k.state.pos_of(Vector2i(4, 8))
+	var start_pos := int(k.state.players["p2"]["position"])
+	var hp_before := int(k.state.players["p2"]["hp"])
+	_ok_if(k.play_card("p1", "t_strike", "p2"), "闪避响应场景成功打出")
+	var dodge_log: Dictionary = {}
+	for entry in k.state.action_log:
+		if str(entry.get("type", "")) == "DODGE_ROLL":
+			dodge_log = entry
+			break
+	_ok_if(not dodge_log.is_empty(), "响应卡带闪避词条时进行 D6 判定")
+	if not dodge_log.is_empty():
+		var steps := int(dodge_log.get("steps", 0))
+		var expected_pos := k.state.pos_of(Vector2i(7 + steps, 5))
+		_ok_if(int(k.state.players["p2"]["position"]) == expected_pos, "闪避按骰点一半向远离攻击者的方向移动")
+		if steps >= 2:
+			_ok_if(int(k.state.players["p2"]["hp"]) == hp_before, "离开攻击范围后成功闪避并避免伤害")
+		else:
+			_ok_if(int(k.state.players["p2"]["hp"]) == hp_before - 3, "仍在攻击范围内时闪避失败并承受伤害")
