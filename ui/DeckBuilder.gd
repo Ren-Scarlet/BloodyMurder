@@ -294,12 +294,15 @@ func _on_pool_card(cid: String) -> void:
 
 func _select_aid(cid: String) -> void:
 	var team := int((Session.seats[_cur_seat] as Dictionary).get("team", -1))
+	var aid_name := str(GameRegistry.get_card(cid).get("name", cid))
 	for i in range(Session.seats.size()):
 		if i == _cur_seat:
 			continue
 		var other_team := int((Session.seats[i] as Dictionary).get("team", -2))
-		if other_team == team and Session.get_aid(i) == cid:
-			_toast("同队已有玩家携带这张援助")
+		var other_aid_id := Session.get_aid(i)
+		var other_aid_name := str(GameRegistry.get_card(other_aid_id).get("name", other_aid_id)) if other_aid_id != "" else ""
+		if other_team == team and other_aid_name == aid_name:
+			_toast("同队已有玩家携带同名援助")
 			return
 	_aid_card = cid
 	_rebuild_deck()
