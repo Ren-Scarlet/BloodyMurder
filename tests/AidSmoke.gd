@@ -25,6 +25,9 @@ func _install_aids() -> void:
 		"id": "test_aid_normal", "name": "测试援助甲", "type": "aid",
 		"cooldown": 2, "ops": [{"op": "gain_energy", "amount": 1, "target": "self"}]
 	}
+	db.cards["test_aid_other"] = {
+		"id": "test_aid_other", "name": "测试援助丙", "type": "aid", "cooldown": 3, "ops": []
+	}
 	db.cards["test_aid_special"] = {
 		"id": "test_aid_special", "name": "测试援助乙", "type": "aid",
 		"cooldown": 1, "allow_during_resolution": true,
@@ -36,7 +39,7 @@ func _specs(duplicate_team_aid: bool = false) -> Array:
 		{"id":"p1","character_id":"61黑暗骑士","team":0,"name":"P1","aid":"test_aid_normal"},
 		{"id":"p2","character_id":"197断魂小丑","team":1,"name":"P2","aid":"test_aid_special"},
 		{"id":"p3","character_id":"61黑暗骑士","team":0,"name":"P3","aid":"test_aid_normal" if duplicate_team_aid else ""},
-		{"id":"p4","character_id":"197断魂小丑","team":1,"name":"P4"}
+		{"id":"p4","character_id":"197断魂小丑","team":1,"name":"P4","aid":"test_aid_normal"}
 	]
 
 func _kernel():
@@ -54,14 +57,14 @@ func _test_permissions_and_cooldown() -> void:
 	_ok(k.can_use_aid("p2"), "允许结算期间使用的援助不受该限制")
 	_ok(k.use_aid("p2"), "特殊援助可在结算期间使用")
 	k.leave_resolution()
-	_ok(int(k.state.team_aids["1"]["cooldown_remaining"]) == 1, "援助使用后写入自身配置的 1 轮冷却")
+	_ok(int(k.state.aids["p2"]["cooldown_remaining"]) == 1, "援助使用后写入自身配置的 1 轮冷却")
 	_ok(k.end_turn("p1"), "结束当前玩家回合")
 	_ok(k.state.current_player_id() == "p2" and k.can_use_aid("p1"), "非当前行动者的携带者仍可使用援助")
 	_ok(k.use_aid("p1"), "非当前行动者的携带者成功使用援助")
-	_ok(int(k.state.team_aids["0"]["cooldown_remaining"]) == 2, "另一张援助独立写入 2 轮冷却")
+	_ok(int(k.state.aids["p1"]["cooldown_remaining"]) == 2, "另一张援助独立写入 2 轮冷却")
 	_ok(not k.can_use_aid("p1"), "冷却期间不能再次使用")
 	var op_ctx := {"source_id":"p1","owner_id":"p1","target_id":"p1","state":k.state}
-	BattleOps.exec(k, {"op":"modify_aid_cooldown","amount":1}, op_ctx)
+	BattleOps.exec(k, {"op":"modify_aid_cooldown","amount":1,"aid_id":"test_aid_normal"}, op_ctx)
 	_ok(int(k.state.team_aids["0"]["cooldown_remaining"]) == 1, "效果指令可直接减少本队援助 1 轮冷却")
 	for pid in ["p2", "p3", "p4"]:
 		_ok(k.end_turn(pid), "推进玩家 %s 的回合" % pid)
@@ -80,7 +83,7 @@ func _test_serialization() -> void:
 	var saved: Dictionary = k.state.serialize()
 	var restored = StateScript.new()
 	restored.deserialize(saved)
-	_ok(restored.team_aids == k.state.team_aids, "援助携带者与剩余冷却可序列化恢复")
+	_ok(restored.aids == k.state.aids, "援助携带者与剩余冷却可序列化恢复")
 
 func _ok(condition: bool, message: String) -> void:
 	if condition:
