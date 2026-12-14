@@ -271,11 +271,13 @@ func use_aid(pid: String) -> bool:
 	}
 	var was_resolving := _resolving > 0
 	enter_resolution()
+	push_resolving_card(card)
 	for op in card.get("ops", []):
 		if op is Dictionary:
 			BattleOps.exec(self, op, ctx)
 		if bool(ctx.get("cancelled", false)) or not is_running():
 			break
+	pop_resolving_card()
 	leave_resolution()
 	if not was_resolving:
 		state.phase = "ACTION"
