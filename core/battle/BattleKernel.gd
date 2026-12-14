@@ -6,6 +6,7 @@ const BattleActionController = preload("res://core/battle/BattleAction.gd")
 const BattleTriggerController = preload("res://core/battle/BattleTrigger.gd")
 const BattleFollowUpController = preload("res://core/battle/BattleFollowUp.gd")
 const BattleOutcomeController = preload("res://core/battle/BattleOutcome.gd")
+const BattleCardRulesController = preload("res://core/battle/BattleCardRules.gd")
 #
 # 战斗内核：动作流水线 + 事件派发 + 胜负判定。
 #
@@ -24,6 +25,7 @@ var _action = null
 var _trigger = null
 var _follow_up = null
 var _outcome = null
+var _card_rules = null
 
 var _scripts: Dictionary = {}     # unit_id -> CharacterScript
 var _card_stack: Array = []
@@ -45,6 +47,8 @@ func setup(p_content, p_rules: BattleRules = null) -> void:
 	_follow_up.setup(self)
 	_outcome = BattleOutcomeController.new()
 	_outcome.setup(self)
+	_card_rules = BattleCardRulesController.new()
+	_card_rules.setup(self)
 
 # ---------------------------------------------------------------- 开局
 
@@ -279,55 +283,13 @@ func target_candidates(selector, ctx: Dictionary) -> Array:
 # 这张卡是否需要玩家手动点一个目标。
 # 群体、自动选最近、随机目标都不需要点选；自己/友方增益也不需要。
 func needs_pick(card: Dictionary) -> bool:
-	return pick_selector(card) != null
-
-
-# 返回这张卡第一个需要玩家手动指定的目标选择器。
-# 卡面目标优先；若卡面目标为 self，则按效果执行顺序检查子效果。
-# forward / toward 会先朝选定目标移动，因此预览范围可加上此前的移动距离；
-# 实际结算仍由 BattleTarget 按移动后的真实位置重新校验。
+	return _card_rules.needs_pick(card)
 func pick_selector(card: Dictionary):
-	var card_selector = card.get("target", "self")
-	if _selector_needs_pick(card_selector):
-		return card_selector
-	return _find_pick_selector(card.get("ops", []), 0)
-
-
+	return _card_rules.pick_selector(card)
 func _selector_needs_pick(selector) -> bool:
-	if selector is Dictionary:
-		return str(selector.get("side", "enemy")) != "self" and str(selector.get("select", "single")) == "single"
-	return str(selector) in ["selected", "target"]
-
-
+	return _card_rules.selector_needs_pick(selector)
 func _find_pick_selector(ops: Array, forward_distance: int):
-	var moved := forward_distance
-	for entry in ops:
-		if not (entry is Dictionary):
-			continue
-		var op: Dictionary = entry
-		var selector = op.get("target", null)
-		if selector != null and _selector_needs_pick(selector):
-			if selector is Dictionary and moved > 0 and selector.has("range"):
-				var adjusted: Dictionary = selector.duplicate(true)
-				var original_range := int(adjusted.get("range", -1))
-				if original_range >= 0:
-					adjusted["range"] = original_range + moved
-				return adjusted
-			return selector
-		if str(op.get("op", "")) == "move":
-			var mode := str(op.get("mode", "dash"))
-			if mode in ["forward", "toward"]:
-				moved += maxi(0, int(op.get("distance", 1)))
-		if str(op.get("op", "")) == "sequence":
-			var nested = _find_pick_selector(op.get("steps", []), moved)
-			if nested != null:
-				return nested
-		if str(op.get("op", "")) == "ask":
-			var nested_ask = _find_pick_selector(op.get("do", []), moved)
-			if nested_ask != null:
-				return nested_ask
-	return null
-
+	return _card_rules.find_pick_selector(ops, forward_distance)
 func _next_alive(pid: String) -> Dictionary:
 	var idx := state.order.find(pid)
 	if idx < 0:
@@ -497,17 +459,7 @@ func _can_play_now(pid: String, card: Dictionary, ctx: Dictionary, play_ctx: Dic
 
 # 费用：能量 + 特殊资源（龙珠技这类）。特殊打出把能量费减半（向上取整）。
 func _can_pay(pid: String, card: Dictionary, cost: int) -> bool:
-	var u: Dictionary = state.players[pid]
-	if int(u.get("energy", 0)) < cost:
-		return false
-	var cres = card.get("cost_resource", null)
-	if cres is Dictionary:
-		var res_map: Dictionary = u.get("resources", {})
-		for key in (cres as Dictionary).keys():
-			if int(res_map.get(str(key), 0)) < int((cres as Dictionary)[key]):
-				return false
-	return true
-
+	return _card_rules.can_pay(pid, card, cost)
 func _pay_cost(pid: String, card: Dictionary, cost: int) -> void:
 	var u: Dictionary = state.players[pid]
 	u["energy"] = maxi(0, int(u.get("energy", 0)) - cost)
@@ -547,99 +499,15 @@ func _flush_pending(pid: String, base_ctx: Dictionary) -> void:
 
 # 选择器是不是「远程攻击」：卡面 target 上写了 line:true
 func _uses_line(card: Dictionary) -> bool:
-	var t = card.get("target", null)
-	if t is Dictionary and bool((t as Dictionary).get("line", false)):
-		return true
-	for op in (card.get("ops", []) as Array):
-		if not (op is Dictionary):
-			continue
-		var sel = (op as Dictionary).get("target", null)
-		if sel is Dictionary and bool((sel as Dictionary).get("line", false)):
-			return true
-	return false
-
-
-# 派生/条件形态：条件满足时返回合并后的卡，不改内容库原件
+	return _card_rules.uses_line(card)
 func _derived_card(pid: String, card: Dictionary) -> Dictionary:
-	var out: Dictionary = card
-	var copied := false
-	var d = card.get("derive", null)
-	if d is Dictionary:
-		var dctx := {"source_id": pid, "owner_id": pid, "card": card, "state": state, "api": self}
-		if not d.has("when") or check(d["when"], dctx):
-			out = card.duplicate(true)
-			copied = true
-			out["name"] = str(d.get("name", out.get("name", "")))
-			var kws: Array = (out.get("keywords", []) as Array).duplicate()
-			for k in d.get("add_keywords", []):
-				if not kws.has(str(k)):
-					kws.append(str(k))
-			out["keywords"] = kws
-			var dops: Array = (out.get("ops", []) as Array).duplicate()
-			dops.append_array(d.get("add_ops", []))
-			out["ops"] = dops
-			var dhooks: Array = (out.get("hooks", []) as Array).duplicate()
-			dhooks.append_array(d.get("hooks", []))
-			out["hooks"] = dhooks
-			out["derived"] = true
-	if card.get("conditionals") is Array:
-		var cctx := {"source_id": pid, "owner_id": pid, "card": card, "state": state, "api": self}
-		var extra: Array = []
-		for c in card["conditionals"]:
-			if c is Dictionary and (not c.has("when") or check(c["when"], cctx)):
-				extra.append_array(c.get("do", []))
-		if not extra.is_empty():
-			if not copied:
-				out = card.duplicate(true)
-			var cops: Array = (out.get("ops", []) as Array).duplicate()
-			cops.append_array(extra)
-			out["ops"] = cops
-			out["condition_met"] = true
-	return out
-
+	return _card_rules.derived_card(pid, card)
 func _card_playable(pid: String, card: Dictionary) -> bool:
-	var ctrl := control_of(pid)
-	if bool(ctrl.get("no_card", false)):
-		state.log({"type": "PLAY_REJECTED", "player": pid, "reason": "silence"})
-		return false
-	if bool(card.get("unplayable", false)) or (card.get("tags", []) as Array).has("不可打出"):
-		state.log({"type": "PLAY_REJECTED", "player": pid, "card": str(card.get("id", "")), "reason": "unplayable"})
-		return false
-	return true
-
+	return _card_rules.card_playable(pid, card)
 func _is_exhaust(card: Dictionary) -> bool:
-	return bool(card.get("exhaust", false)) or (card.get("tags", []) as Array).has("消耗")
-
-# 当前费用：卡面费用 + 全局/按标签的费用修正
+	return _card_rules.is_exhaust(card)
 func cost_of(pid: String, card_or_id) -> int:
-	var card: Dictionary = card_or_id if card_or_id is Dictionary else content.get_card(str(card_or_id))
-	var base := int(card.get("cost", 0))
-	if state == null or not state.players.has(pid):
-		return maxi(0, base)
-	var u: Dictionary = state.players[pid]
-	var flat := 0
-	var pct := 1.0
-	var tags: Array = card.get("tags", [])
-	for mod in u.get("modifiers", []):
-		var stat := str(mod.get("stat", ""))
-		var applies := stat == "card_cost"
-		if not applies:
-			for t in tags:
-				if stat == "card_cost:%s" % str(t):
-					applies = true
-					break
-		if not applies:
-			continue
-		if str(mod.get("mode", "add")) == "mul":
-			pct *= float(mod.get("value", 1))
-		else:
-			flat += int(mod.get("value", 0))
-	var total := maxi(0, int(round(float(base + flat) * pct)))
-	# 特殊打出：能量消耗减半，减少的值向上取整
-	if bool(keyword_policy(card, {"source_id": pid, "owner_id": pid, "card": card, "state": state}, "half_cost", false)):
-		total = int(ceil(float(total) / 2.0))
-	return total
-
+	return _card_rules.cost_of(pid, card_or_id)
 func control_of(pid: String) -> Dictionary:
 	var out: Dictionary = {}
 	if state == null or content == null:
@@ -682,12 +550,7 @@ func _settle_after_action(pid: String) -> void:
 		end_turn(pid)
 
 func _card_needs_target(card: Dictionary) -> bool:
-	var sel = card.get("target", "self")
-	if sel is Dictionary:
-		var side := str(sel.get("side", "any"))
-		return side != "self"
-	return str(sel) in ["selected", "target", "enemy", "other_ally", "all_enemies", "random_enemy", "nearest_enemy", "any_enemy"]
-
+	return _card_rules.card_needs_target(card)
 func _card_is_exclusive(pid: String, card: Dictionary) -> bool:
 	var u: Dictionary = state.players.get(pid, {})
 	var char_def: Dictionary = content.get_character(str(u.get("character_id", "")))
