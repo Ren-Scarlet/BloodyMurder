@@ -40,6 +40,7 @@ var _phase_lbl: Label
 var _weather_lbl: Label
 var _piles_lbl: Label
 var _charge_button: Button
+var _aid_buttons: Dictionary = {}
 var _log: RichTextLabel
 var _hand_root: Control
 var _hud: HudView
@@ -101,7 +102,8 @@ func _build_player_specs() -> Array:
 				"character_id": str(s.get("character_id", "")),
 				"team": int(s.get("team", i % 2)),
 				"name": str(s.get("name", "玩家 %d" % (i + 1))),
-				"deck": Session.get_deck(i)
+				"deck": Session.get_deck(i),
+				"aid": Session.get_aid(i)
 			})
 	else:
 		# 没走选人流程（比如直接在编辑器里运行本场景）时的兜底阵容，仅供调试。
@@ -161,6 +163,7 @@ func _build_ui() -> void:
 	_build_hand()
 	_build_end_button()
 	_build_charge_button()
+	_build_aid_buttons()
 
 	_log = RichTextLabel.new()
 	_log.position = Vector2(690, 54)
@@ -397,7 +400,51 @@ func _update_action_buttons() -> void:
 		return
 	var owner := _current_owner()
 	_charge_button.disabled = owner == "" or _pick_mode != PICK_NONE or not RuleEngine.can_charge(owner)
+	_refresh_aid_buttons()
 
+
+func _build_aid_buttons() -> void:
+	_aid_buttons.clear()
+	for team in [0, 1]:
+		var button := Button.new()
+		button.position = Vector2(1080, 410 + int(team) * 72)
+		button.size = Vector2(188, 62)
+		button.add_theme_font_size_override("font_size", 13)
+		button.add_theme_color_override("font_color", C_GOLD)
+		button.add_theme_stylebox_override("normal", _sb(Color(0.10, 0.13, 0.17, 0.94), C_GOLD_DIM, 2, 8))
+		button.add_theme_stylebox_override("hover", _sb(Color(0.17, 0.20, 0.24, 0.98), C_GOLD, 2, 8))
+		button.pressed.connect(_on_use_aid.bind(team))
+		add_child(button)
+		_aid_buttons[team] = button
+	_refresh_aid_buttons()
+
+func _refresh_aid_buttons() -> void:
+	if RuleEngine.state == null:
+		return
+	for team in [0, 1]:
+		var button: Button = _aid_buttons.get(team)
+		if button == null:
+			continue
+		var aid: Dictionary = RuleEngine.state.team_aids.get(str(team), {})
+		button.visible = not aid.is_empty()
+		if aid.is_empty():
+			continue
+		var owner_id := str(aid.get("owner_id", ""))
+		var card_id := str(aid.get("card_id", ""))
+		var card: Dictionary = GameRegistry.get_card(card_id)
+		var owner_name := str(RuleEngine.state.players.get(owner_id, {}).get("name", owner_id))
+		var cd := int(aid.get("cooldown_remaining", 0))
+		button.text = "%s · %s\\n%s" % [owner_name, str(card.get("name", card_id)), "冷却 %d 轮" % cd if cd > 0 else "可用"]
+		button.disabled = not RuleEngine.can_use_aid(owner_id)
+
+func _on_use_aid(team: int) -> void:
+	if not RuleEngine.state.team_aids.has(str(team)):
+		return
+	var aid: Dictionary = RuleEngine.state.team_aids[str(team)]
+	var owner_id := str(aid.get("owner_id", ""))
+	if not RuleEngine.use_aid(owner_id):
+		_toast("当前无法使用这张援助")
+	_refresh_aid_buttons()
 
 func _on_charge() -> void:
 	if _pick_mode != PICK_NONE:
@@ -739,6 +786,7 @@ func _on_state_changed(data: Dictionary) -> void:
 	_refresh_log(data, players)
 	_refresh_tokens()
 	_update_action_buttons()
+	_refresh_aid_buttons()
 
 func _current_owner() -> String:
 	if RuleEngine.state == null:
