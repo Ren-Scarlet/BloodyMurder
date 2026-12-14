@@ -76,9 +76,9 @@ static func exec(kernel, op: Dictionary, ctx: Dictionary) -> void:
 
 static func _modify_aid_cooldown(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	var source_id := str(ctx.get("source_id", ""))
-	var source_team := kernel.state.team_of(source_id)
-	var team_value = op.get("team", "own")
-	var team := source_team
+	var source_team: int = int(kernel.state.team_of(source_id))
+	var team_value: Variant = op.get("team", "own")
+	var team: int = source_team
 	if str(team_value) == "enemy":
 		var target_id := str(ctx.get("target_id", ""))
 		team = kernel.state.team_of(target_id) if target_id != "" else -1
