@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_evade_rechecks_range()
 	_test_drag_and_jump_keywords()
 	_test_rush_moves_in_damage_phase()
+	_test_retreat_direction()
 	_test_intercept_and_teleport()
 	_test_ally_strike_blocked()
 	_test_counter_cancels_before_effects()
@@ -74,6 +75,15 @@ func _install_cards() -> void:
 		"target": "self", "unplayable": true,
 		"ops": [{"op": "damage", "amount": 2, "target": "caster"}],
 		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1}
+	})
+	_card("t_retreat", {
+		"name": "测试后退", "cost": 1, "level": 1, "range": 4,
+		"type": "attack", "tags": ["攻击", "移动"], "keywords": ["后退"],
+		"target": {"side": "enemy", "range": 4, "select": "single"},
+		"ops": [
+			{"op": "move", "distance": 2},
+			{"op": "damage", "amount": 1, "target": {"side": "enemy", "range": 4, "select": "single"}}
+		]
 	})
 	_card("t_rush", {
 		"name": "测试突进", "cost": 1, "level": 1, "range": 4,
@@ -756,3 +766,10 @@ func _test_rush_moves_in_damage_phase() -> void:
 	_ok_if(k.play_card("p1", "t_rush", "p2"), "突进卡打出成功")
 	_ok_if(int(k.state.players["p1"]["position"]) == k.state.pos_of(Vector2i(6, 5)), "突进在伤害阶段向目标移动")
 	_ok_if(int(k.state.players["p2"]["hp"]) == hp_before - 1, "突进移动后仍能正常命中目标")
+
+func _test_retreat_direction() -> void:
+	_respond = {"p2": false, "p3": false, "p4": false}
+	var k = _battle({"p1": ["t_retreat"], "p2": ["basic_attack"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5114)
+	k.state.players["p4"]["position"] = k.state.pos_of(Vector2i(4, 8))
+	_ok_if(k.play_card("p1", "t_retreat", "p2"), "后退卡打出成功")
+	_ok_if(int(k.state.players["p1"]["position"]) == k.state.pos_of(Vector2i(3, 5)), "后退沿远离目标的方向移动指定步数")
