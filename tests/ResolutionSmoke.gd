@@ -760,12 +760,18 @@ func _test_intercept_and_teleport() -> void:
 	_ok_if(int(teleport.state.players["p2"]["position"]) == 162, "瞬移可以无视拦截并到达指定格")
 
 func _test_rush_moves_in_damage_phase() -> void:
-	_respond = {"p2": false, "p3": false, "p4": false}
-	var k = _battle({"p1": ["t_rush"], "p2": ["basic_attack"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5113)
+	_respond = {"p2": true, "p3": false, "p4": false}
+	var k = _battle({"p1": ["t_rush"], "p2": ["t_evade"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5113)
+	k.state.players["p3"]["position"] = k.state.pos_of(Vector2i(12, 5))
+	k.state.players["p4"]["position"] = k.state.pos_of(Vector2i(4, 8))
 	var hp_before := int(k.state.players["p2"]["hp"])
 	_ok_if(k.play_card("p1", "t_rush", "p2"), "突进卡打出成功")
 	_ok_if(int(k.state.players["p1"]["position"]) == k.state.pos_of(Vector2i(6, 5)), "突进在伤害阶段向目标移动")
-	_ok_if(int(k.state.players["p2"]["hp"]) == hp_before - 1, "突进移动后仍能正常命中目标")
+	var has_dodge_roll := false
+	for entry in k.state.action_log:
+		if str(entry.get("type", "")) == "DODGE_ROLL":
+			has_dodge_roll = true
+	_ok_if(has_dodge_roll, "突进伤害阶段移动后也触发闪避骰点")
 
 func _test_retreat_direction() -> void:
 	_respond = {"p2": false, "p3": false, "p4": false}
