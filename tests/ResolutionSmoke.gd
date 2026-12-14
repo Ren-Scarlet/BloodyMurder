@@ -28,6 +28,7 @@ func _initialize() -> void:
 	db.load_all()
 	_install_cards()
 	_test_multi_reactor()
+	_test_clash_damage_comparison()
 	_test_front_effects_once()
 	_test_push_breaks_range()
 	_test_ally_strike_blocked()
@@ -98,6 +99,45 @@ func _install_cards() -> void:
 		"target": "self",
 		"ops": [{"op": "damage", "amount": 3,
 			"target": {"side": "enemy", "range": 3, "select": "single"}}]
+	})
+	_card("t_clash_4", {
+		"name": "测试比拼 4", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [{"op": "damage", "amount": 4, "target": "selected"}]
+	})
+	_card("t_clash_3", {
+		"name": "测试比拼 3", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击", "响应"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "damage", "amount": 3, "target": "caster"}]
+	})
+	_card("t_clash_3_multi", {
+		"name": "测试比拼 3+1+1", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击", "响应"], "keywords": ["多段/多次伤害"],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "damage", "segments": [3, 1, 1], "target": "caster"}]
+	})
+	_card("t_clash_3_2_2", {
+		"name": "测试比拼 3+2+2", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": ["多段/多次伤害"],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [{"op": "damage", "segments": [3, 2, 2], "target": "selected"}]
+	})
+	_card("t_clash_3_1_1", {
+		"name": "测试比拼 3+1+1", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击", "响应"], "keywords": ["多段/多次伤害"],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "damage", "segments": [3, 1, 1], "target": "caster"}]
+	})
+	_card("t_clash_armor_4", {
+		"name": "测试霸体比拼 4", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": ["霸体"],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [{"op": "damage", "amount": 4, "target": "selected"}]
 	})
 	_card("t_damage_segments", {
 		"name": "测试多段攻击", "cost": 1, "level": 1, "range": 3,
@@ -185,13 +225,58 @@ func _test_multi_reactor() -> void:
 	var ok: bool = k.play_card("p1", "t_strike", "p2")
 	_ok_if(ok, "突进卡打出成功")
 	_ok_if(int(k.state.players["p2"]["hp"]) == hp2 - 3,
-		"原目标承受 3 点（实际 %d）" % int(k.state.players["p2"]["hp"]))
-	_ok_if(int(k.state.players["p3"]["hp"]) == hp3 - 3,
-		"响应参战者也承受 3 点（实际 %d）" % int(k.state.players["p3"]["hp"]))
-	_ok_if(int(k.state.players["p1"]["hp"]) == hp1 - 2,
-		"响应者的反击落地（实际 %d）" % int(k.state.players["p1"]["hp"]))
+		"原目标照常承受攻击卡伤害（实际 %d）" % int(k.state.players["p2"]["hp"]))
+	_ok_if(int(k.state.players["p3"]["hp"]) == hp3 - 1,
+		"比拼 3 对 2，低伤害响应方只承受 1 点差值（实际 %d）" % int(k.state.players["p3"]["hp"]))
+	_ok_if(int(k.state.players["p1"]["hp"]) == hp1,
+		"高伤害攻击方不承受低伤害响应卡的完整伤害")
 	_ok_if(int(k.state.players["p4"]["hp"]) == hp4, "队友用能力卡不参战，不掉血")
 	_ok_if(k.state.phase == "ACTION", "事务结束后回到行动阶段")
+
+
+# ---------------------------------------------------------------- 比拼与多段相杀
+
+func _test_clash_damage_comparison() -> void:
+	_respond = {"p2": true, "p3": false, "p4": false}
+	# 4 对 3：低伤害响应方承受差值 1，高伤害方不承伤。
+	var k = _battle({"p1": ["t_clash_4"], "p2": ["t_clash_3"], "p3": [], "p4": []}, 5120)
+	var hp1 := int(k.state.players["p1"]["hp"])
+	var hp2 := int(k.state.players["p2"]["hp"])
+	k.play_card("p1", "t_clash_4", "p2")
+	_ok_if(int(k.state.players["p2"]["hp"]) == hp2 - 1, "4 对 3：低伤害方只承受 1 点差值")
+	_ok_if(int(k.state.players["p1"]["hp"]) == hp1, "4 对 3：高伤害方不承受反击伤害")
+
+	# 3 对 4：原攻击方成为低伤害方，承受差值 1。
+	var k2 = _battle({"p1": ["t_clash_3"], "p2": ["t_clash_4"], "p3": [], "p4": []}, 5121)
+	var hp1b := int(k2.state.players["p1"]["hp"])
+	var hp2b := int(k2.state.players["p2"]["hp"])
+	k2.play_card("p1", "t_clash_3", "p2")
+	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 1, "3 对 4：低伤害攻击方承受 1 点差值")
+	_ok_if(int(k2.state.players["p2"]["hp"]) == hp2b, "3 对 4：高伤害响应方不承受完整反击伤害")
+
+	# 4 对 3+1+1：只比较首段，后续两段照常造成伤害。
+	var k3 = _battle({"p1": ["t_clash_4"], "p2": ["t_clash_3_multi"], "p3": [], "p4": []}, 5122)
+	var hp1c := int(k3.state.players["p1"]["hp"])
+	var hp2c := int(k3.state.players["p2"]["hp"])
+	k3.play_card("p1", "t_clash_4", "p2")
+	_ok_if(int(k3.state.players["p2"]["hp"]) == hp2c - 1, "4 对 3+1+1：首段比拼差值 1")
+	_ok_if(int(k3.state.players["p1"]["hp"]) == hp1c - 2, "4 对 3+1+1：后续 +1+1 不计入相杀，完整命中")
+
+	# 双方都是多段时，按对应段逐段比较。
+	var k4 = _battle({"p1": ["t_clash_3_2_2"], "p2": ["t_clash_3_1_1"], "p3": [], "p4": []}, 5123)
+	var hp1d := int(k4.state.players["p1"]["hp"])
+	var hp2d := int(k4.state.players["p2"]["hp"])
+	k4.play_card("p1", "t_clash_3_2_2", "p2")
+	_ok_if(int(k4.state.players["p2"]["hp"]) == hp2d - 2, "3+2+2 对 3+1+1：对应后两段差值合计 2")
+	_ok_if(int(k4.state.players["p1"]["hp"]) == hp1d, "双方多段比拼后高伤害方不承伤")
+
+	# 霸体攻击不比较差值，双方完整承受对方卡牌伤害。
+	var k5 = _battle({"p1": ["t_clash_armor_4"], "p2": ["t_clash_3"], "p3": [], "p4": []}, 5124)
+	var hp1e := int(k5.state.players["p1"]["hp"])
+	var hp2e := int(k5.state.players["p2"]["hp"])
+	k5.play_card("p1", "t_clash_armor_4", "p2")
+	_ok_if(int(k5.state.players["p2"]["hp"]) == hp2e - 4, "霸体攻击不相杀：目标承受完整 4 点伤害")
+	_ok_if(int(k5.state.players["p1"]["hp"]) == hp1e - 3, "霸体攻击不相杀：攻击者承受完整 3 点反击")
 
 
 # ---------------------------------------------------------------- 2. 前置只一次
@@ -258,8 +343,10 @@ func _test_mutual_kill() -> void:
 	k.state.players["p2"]["hp"] = 3
 	var ok: bool = k.play_card("p1", "t_finisher", "p2")
 	_ok_if(ok, "终结卡打出成功")
-	_ok_if(not bool(k.state.players["p2"]["alive"]), "相杀：目标 3 点伤害落地后被击败")
-	_ok_if(not bool(k.state.players["p1"]["alive"]), "相杀：反击 2 点也落地，双方同时被击败（不因先结算而占便宜）")
+	_ok_if(bool(k.state.players["p2"]["alive"]) and int(k.state.players["p2"]["hp"]) == 2,
+		"3 对 2 比拼后，低伤害方只承受 1 点差值")
+	_ok_if(bool(k.state.players["p1"]["alive"]) and int(k.state.players["p1"]["hp"]) == 2,
+		"高伤害方不承受低伤害响应卡的完整伤害")
 
 
 # ---------------------------------------------------------------- 7. 追打必须等待异步 UI 回调
