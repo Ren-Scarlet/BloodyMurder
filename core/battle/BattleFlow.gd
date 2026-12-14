@@ -31,7 +31,9 @@ func begin_turn(uid: String, do_draw: bool = true) -> void:
 	if regen > 0:
 		BattleOps.grant_energy(kernel, uid, regen)
 	unit["limits"]["turn"] = {}
-	unit["move_remaining"] = maxi(0, int(unit.get("move_points", 3)))
+	unit["move_points"] = maxi(0, kernel.rules.move_points_per_turn)
+	unit["move_remaining"] = maxi(0, kernel.rules.move_points_per_turn)
+	(unit["limits"]["turn"] as Dictionary)["charge_window_open"] = true
 	if do_draw and kernel.rules.draw_per_turn > 0:
 		state.draw(uid, kernel.rules.draw_per_turn)
 	state.log({"type": "TURN_START", "player": uid})
