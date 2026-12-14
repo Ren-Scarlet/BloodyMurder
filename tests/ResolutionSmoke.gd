@@ -428,16 +428,20 @@ func _test_follow_up_multi_target_and_chain() -> void:
 		"target": "self", "follow_up": ["prone"], "ops": []
 	})
 	var k_state = _battle({"p1": ["t_strike", "t_follow_state_match"]}, 5116)
+	k_state.state.players["p1"]["hand"] = ["t_strike", "t_follow_state_match"]
+	k_state.state.players["p1"]["energy"] = 10
+	for uid in ["p2", "p3", "p4"]:
+		k_state.state.players[uid]["hand"] = []
 	k_state.state.players["p2"]["statuses"]["prone"] = 1
-	var state_prompts := 0
+	var state_prompt_players: Array = []
 	k_state.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
 		if str(prompt.get("kind", "")) == "FOLLOW_UP":
-			state_prompts += 1
+			state_prompt_players.append(str(prompt.get("player_id", "")))
 			callback.call({"index": 1})
 		else:
 			callback.call({"index": 0})
 	k_state.play_card("p1", "t_strike")
-	_ok_if(state_prompts == 1, "目标实际拥有倒地受击状态时触发对应追打条件")
+	_ok_if(state_prompt_players == ["p1"], "目标实际拥有倒地受击状态时触发对应追打条件")
 	_ok_if((k_state.state.players["p1"]["discard"] as Array).has("t_follow_state_match"), "受击状态匹配的追打卡立即打出")
 
 	# 先手没有候选时，临时先手交给对手；对手可连续追打，直到没有触发或达到深度上限。
