@@ -172,7 +172,7 @@ func _test_only_target_response() -> void:
 	var hp1: int = int(k.state.players["p1"]["hp"])
 	var en3: int = int(k.state.players["p3"]["energy"])
 	k.play_card("p1", "k_only", "p2")
-	_ok_if(int(k.state.players["p1"]["hp"]) == hp1 - 2, "目标本人可以响应并反击 2 点（掉 %d）" % (hp1 - int(k.state.players["p1"]["hp"])))
+	_ok_if(int(k.state.players["p1"]["hp"]) == hp1 - 1, "目标本人可以响应，比拼差值使攻击方承受 1 点（掉 %d）" % (hp1 - int(k.state.players["p1"]["hp"])))
 	_ok_if(int(k.state.players["p3"]["energy"]) == en3, "非目标被封锁，没有支付能量")
 	_ok_if((k.state.players["p3"]["hand"] as Array).has("t_plain_riposte"), "非目标的响应卡仍在手里")
 
@@ -195,7 +195,7 @@ func _test_quick_gate() -> void:
 	k2.state.players["p2"]["energy"] = 10
 	var hp1b: int = int(k2.state.players["p1"]["hp"])
 	k2.play_card("p1", "k_quick", "p2")
-	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 2, "快速卡：带快速的响应卡可以反击 2 点（掉 %d）" % (hp1b - int(k2.state.players["p1"]["hp"])))
+	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 1, "快速卡：带快速的响应卡可以参与比拼，攻击方承受 1 点差值（掉 %d）" % (hp1b - int(k2.state.players["p1"]["hp"])))
 
 	# 带神速的响应卡也可以
 	_respond = {"p2": true, "p3": false, "p4": false}
@@ -203,7 +203,7 @@ func _test_quick_gate() -> void:
 	k3.state.players["p2"]["energy"] = 10
 	var hp1c: int = int(k3.state.players["p1"]["hp"])
 	k3.play_card("p1", "k_quick", "p2")
-	_ok_if(int(k3.state.players["p1"]["hp"]) == hp1c - 2, "快速卡：带神速的响应卡可以反击 2 点（掉 %d）" % (hp1c - int(k3.state.players["p1"]["hp"])))
+	_ok_if(int(k3.state.players["p1"]["hp"]) == hp1c - 1, "快速卡：带神速的响应卡可以参与比拼，攻击方承受 1 点差值（掉 %d）" % (hp1c - int(k3.state.players["p1"]["hp"])))
 
 
 # ---------------------------------------------------------------- 5. 神速
@@ -223,7 +223,7 @@ func _test_shinsoku_gate() -> void:
 	k2.state.players["p2"]["energy"] = 10
 	var hp1b: int = int(k2.state.players["p1"]["hp"])
 	k2.play_card("p1", "k_shinsoku", "p2")
-	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 2, "神速卡：带神速的响应卡可以反击 2 点（掉 %d）" % (hp1b - int(k2.state.players["p1"]["hp"])))
+	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 1, "神速卡：带神速的响应卡可以参与比拼，攻击方承受 1 点差值（掉 %d）" % (hp1b - int(k2.state.players["p1"]["hp"])))
 
 
 # ---------------------------------------------------------------- 6. 先制
@@ -248,7 +248,7 @@ func _test_initiative() -> void:
 	_respond = {"p2": true, "p3": false, "p4": false}
 	var hp1b: int = int(k2.state.players["p1"]["hp"])
 	k2.play_card("p1", "k_init", "p2")
-	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 2, "先制：本回合第二张攻击卡不再获得快速，普通响应卡可以反击（掉 %d）" % (hp1b - int(k2.state.players["p1"]["hp"])))
+	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 1, "先制：第二张攻击卡不再获得快速，普通响应卡可以参与比拼，攻击方承受 1 点差值（掉 %d）" % (hp1b - int(k2.state.players["p1"]["hp"])))
 
 
 # ---------------------------------------------------------------- 7. 贯穿：无视抵挡类减伤
