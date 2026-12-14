@@ -632,6 +632,11 @@ func open_follow_up(triggers: Array, actor_id: String, others: Array = []) -> bo
 	return _follow_up.open_follow_up(triggers, actor_id, others) if _follow_up != null else false
 
 
+func continue_follow_up(triggers: Array, actor_id: String, others: Array = []) -> void:
+	if _follow_up != null:
+		_follow_up.continue_after_card(triggers, actor_id, others)
+
+
 func end_follow_up() -> void:
 	if _follow_up != null:
 		_follow_up.end_follow_up()
