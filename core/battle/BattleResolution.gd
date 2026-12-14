@@ -502,9 +502,17 @@ func _strike_targets() -> Array:
 			sel = wide
 		# 这里要解析「本次实际选中的目标」，不能使用 UI 候选池；
 		# selected 的候选池会包含所有可选单位，导致未被选中的单位也进入结算队列。
+		var selected_id := str(tctx.get("target_id", ""))
+		if sel is String and str(sel) in ["selected", "target"] and selected_id == "":
+			var card_selector = card.get("target", "self")
+			if str(card_selector) in ["self", ""]:
+				continue
+			sel = card_selector
+			if sel is Dictionary and extra > 0 and (sel as Dictionary).has("range"):
+				var card_wide: Dictionary = (sel as Dictionary).duplicate()
+				card_wide["range"] = int(card_wide.get("range", 0)) + extra
+				sel = card_wide
 		var resolved_targets: Array = kernel.resolve_targets(sel, tctx)
-		if str(card.get("id", "")) == "flash_assault":
-			print("DEBUG flash card_ops=", card.get("ops", []), " op=", op, " selector=", sel, " context_target=", str(tctx.get("target_id", "")), " resolve=", resolved_targets, " candidates=", kernel.target_candidates(sel, tctx))
 		for t in resolved_targets:
 			if not out.has(str(t)):
 				out.append(str(t))
@@ -724,8 +732,6 @@ func _reachable(tid: String) -> bool:
 		if sel is String and str(sel) in ["self", "source", "caster"]:
 			return true
 		var reachable_targets: Array = kernel.resolve_targets(sel, tctx)
-		if str(card.get("id", "")) == "flash_assault":
-			print("DEBUG flash reachable tid=", tid, " context_target=", str(tctx.get("target_id", "")), " resolve=", reachable_targets, " pos=", int(state.players.get(actor_id, {}).get("position", -1)), " target_pos=", int(state.players.get(tid, {}).get("position", -1)))
 		if reachable_targets.has(tid):
 			return true
 	return false
