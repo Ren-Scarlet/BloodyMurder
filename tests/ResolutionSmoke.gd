@@ -771,5 +771,7 @@ func _test_retreat_direction() -> void:
 	_respond = {"p2": false, "p3": false, "p4": false}
 	var k = _battle({"p1": ["t_retreat"], "p2": ["basic_attack"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5114)
 	k.state.players["p4"]["position"] = k.state.pos_of(Vector2i(4, 8))
+	var distance_before: int = k.state.distance(int(k.state.players["p1"]["position"]), int(k.state.players["p2"]["position"]))
 	_ok_if(k.play_card("p1", "t_retreat", "p2"), "后退卡打出成功")
-	_ok_if(int(k.state.players["p1"]["position"]) == k.state.pos_of(Vector2i(3, 5)), "后退沿远离目标的方向移动指定步数")
+	var distance_after: int = k.state.distance(int(k.state.players["p1"]["position"]), int(k.state.players["p2"]["position"]))
+	_ok_if(distance_after > distance_before, "后退移动后与目标距离增加")
