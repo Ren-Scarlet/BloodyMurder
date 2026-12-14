@@ -329,6 +329,8 @@ func _test_push_breaks_range() -> void:
 	var hp2: int = int(k.state.players["p2"]["hp"])
 	var hp3: int = int(k.state.players["p3"]["hp"])
 	var hp1: int = int(k.state.players["p1"]["hp"])
+	# 让击退路径畅通，验证同一结算窗口内前进与反向推动不会按执行顺序覆盖。
+	k.state.players["p4"]["position"] = k.state.pos_of(Vector2i(4, 6))
 	var ok: bool = k.play_card("p1", "t_strike", "p2")
 	_ok_if(ok, "带击退的响应场景打出成功")
 	_ok_if(int(k.state.players["p2"]["hp"]) == hp2 - 3, "第一单元正常结算")
