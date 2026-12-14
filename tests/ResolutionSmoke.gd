@@ -734,7 +734,6 @@ func _test_intercept_and_teleport() -> void:
 
 	var teleport = _battle({"p1": ["t_intercept"], "p2": ["t_teleport_response"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5112)
 	teleport.state.players["p3"]["position"] = teleport.state.pos_of(Vector2i(12, 5))
-	var teleport_dest: int = teleport.state.pos_of(Vector2i(9, 5))
 	# 测试卡将落点写为固定格 162；将其对应到当前棋盘的预设可用落点。
 	teleport.state.players["p2"]["position"] = teleport.state.pos_of(Vector2i(7, 5))
 	_ok_if(teleport.play_card("p1", "t_intercept", "p2"), "拦截场景中的瞬移响应成功")
