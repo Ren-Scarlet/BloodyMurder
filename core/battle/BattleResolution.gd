@@ -32,6 +32,7 @@ var event := "card_played"
 var items: Array = []          # [{target_id, reactor}]
 var reactors: Array = []       # [{uid, card_id, card, cost, reaction}]
 var cancelled := false
+var _actor_rush_movement_done := false
 var cancel_reason := ""
 var _no_response := false
 
@@ -883,7 +884,8 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 		tctx["suppress_hit_ops"] = true
 
 	var uid := str(r["uid"]) if has_reactor else ""
-	_resolve_rush_moves(tid, rcard, has_reactor, uid)
+	if not bool(damage_ctx.get("cancelled", false)):
+		_resolve_rush_moves(tid, rcard, has_reactor, uid)
 	if not _reachable(tid):
 		state.log({"type": "DAMAGE_SKIPPED", "target": tid, "reason": "out_of_range_after_move"})
 		return
@@ -933,14 +935,17 @@ func _resolve_rush_moves(tid: String, response_card: Dictionary, has_reactor: bo
 	var participants: Array = [actor_id]
 	if has_reactor and response_owner != "":
 		participants.append(response_owner)
-	var actor_ctx := _fork_ctx(actor_id)
-	actor_ctx["target_id"] = tid
-	actor_ctx["defer_movement"] = true
-	actor_ctx["movement_intents"] = intents
-	actor_ctx["movement_participants"] = participants
-	for op in _ops_of_phase(card, PHASE_DAMAGE, actor_id):
-		if op is Dictionary and str(op.get("op", "")) == "move":
-			BattleOps.exec(kernel, op, actor_ctx)
+	if not _actor_rush_movement_done:
+		var actor_ctx := _fork_ctx(actor_id)
+		actor_ctx["target_id"] = tid
+		actor_ctx["defer_movement"] = true
+		actor_ctx["movement_intents"] = intents
+		actor_ctx["movement_participants"] = participants
+		for op in _ops_of_phase(card, PHASE_DAMAGE, actor_id):
+			if op is Dictionary and str(op.get("op", "")) == "move":
+				BattleOps.exec(kernel, op, actor_ctx)
+		if bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "rush", false)):
+			_actor_rush_movement_done = true
 	if has_reactor and state.is_alive(response_owner):
 		var response_ctx := _fork_ctx(response_owner)
 		response_ctx["target_id"] = tid
