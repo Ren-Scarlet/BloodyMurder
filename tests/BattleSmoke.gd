@@ -15,10 +15,45 @@ var passed := 0
 var failed := 0
 var failures: Array = []
 
+func _install_test_cards() -> void:
+	db.cards["template_counter"] = {
+		"id": "template_counter", "name": "测试见切", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": [], "unplayable": true,
+		"target": "self", "reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "cancel", "reason": "test_counter"}]
+	}
+	db.cards["template_riposte"] = {
+		"id": "template_riposte", "name": "测试反击", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": "caster", "reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "damage", "amount": 2, "target": "caster"}]
+	}
+	db.cards["flash_assault_plus"] = {
+		"id": "flash_assault_plus", "name": "测试高阶卡", "cost": 0, "level": 2,
+		"type": "ability", "tags": [], "keywords:": [],
+		"target": "self", "ops": []
+	}
+	db.cards["flash_assault"] = {
+		"id": "flash_assault", "name": "测试闪击", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": "nearest_enemy",
+		"ops": [],
+		"derive": {
+			"name": "闪击战术",
+			"add_keywords": ["先制"],
+			"add_ops": [
+				{"op": "move", "mode": "toward", "distance": 1, "target": "self"},
+				{"op": "damage", "amount": 3, "target": "selected"}
+			],
+			"hooks": [{"on": "hit", "do": [{"op": "draw", "count": 1, "target": "self"}]}]
+		}
+	}
+
 func _initialize() -> void:
 	print("=== 战斗内核冒烟测试 ===")
 	db = ContentDBScript.new()
 	var report: Dictionary = db.load_all()
+	_install_test_cards()
 	var errs: Array = report.get("errors", [])
 	var warns: Array = report.get("warnings", [])
 	print("内容加载：%d 张卡 / %d 个角色 / %d 个特质 / %d 个状态" % [
@@ -72,7 +107,7 @@ func _initialize() -> void:
 # ---------------------------------------------------------------- 测试用例
 
 func _test_damage() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1001)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 1001)
 	var hp0 := int(k.state.players["p2"]["hp"])
 	var ok: bool = k.play_card("p1", "basic_attack", "p2")
 	var hp1 := int(k.state.players["p2"]["hp"])
@@ -80,7 +115,7 @@ func _test_damage() -> void:
 	_assert(hp1 == hp0 - 3, "普通攻击造成 3 点伤害（%d → %d）" % [hp0, hp1])
 
 func _test_shield() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1002)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 1002)
 	Ops.exec(k, {"op": "shield", "amount": 3, "target": "self"}, {"source_id": "p2", "owner_id": "p2", "state": k.state})
 	var hp0 := int(k.state.players["p2"]["hp"])
 	k.play_card("p1", "basic_attack", "p2")
@@ -89,7 +124,7 @@ func _test_shield() -> void:
 	_assert(int(k.state.players["p2"]["shield"]) == 0, "护盾被消耗为 0")
 
 func _test_untargetable() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1003)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 1003)
 	Ops.apply_status(k, "p2", "untargetable", 1, 1, "p2")
 	var ok: bool = k.play_card("p1", "basic_attack", "p2")
 	_assert(not ok, "不可选中状态阻止出牌")
@@ -101,7 +136,7 @@ func _test_untargetable() -> void:
 	_assert(ok2, "状态过期后恢复可选中")
 
 func _test_trait_and_script() -> void:
-	var k = _battle("template_character", "gojo_example", ["template_strike"], 1004)
+	var k = _battle("61黑暗骑士", "61黑暗骑士", ["template_strike"], 1004)
 	var marks := int(k.state.players["p1"].get("resources", {}).get("标记", 0))
 	_assert(marks == 1, "数据特质在回合开始触发（标记=%d）" % marks)
 	var hp0 := int(k.state.players["p2"]["hp"])
@@ -115,13 +150,13 @@ func _test_trait_and_script() -> void:
 	_assert(hp_p1 == int(k.state.players["p1"]["max_hp"]) - 2, "角色脚本把受到的 3 点伤害减为 2 点")
 
 func _test_heal_cap() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["heal"], 1005)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["heal"], 1005)
 	Ops.deal_damage(k, "p2", "p1", 5, {})
 	Ops.heal(k, "p1", "p1", 99)
 	_assert(int(k.state.players["p1"]["hp"]) == int(k.state.players["p1"]["max_hp"]), "治疗不超过生命上限")
 
 func _test_turn_flow() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1006)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 1006)
 	_assert(k.state.current_player_id() == "p1", "开局由 p1 行动")
 	_assert(int(k.state.round) == 1, "开局回合数为 1")
 	k.end_turn("p1")
@@ -133,19 +168,19 @@ func _test_turn_flow() -> void:
 	_assert(int(k.state.players["p1"]["energy"]) == int(k.state.players["p1"]["max_energy"]), "新回合能量刷新")
 
 func _test_determinism() -> void:
-	var a = _battle("gojo_example", "black_witch_example", ["basic_attack", "charge", "guard"], 7777)
-	var b = _battle("gojo_example", "black_witch_example", ["basic_attack", "charge", "guard"], 7777)
+	var a = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack", "charge", "guard"], 7777)
+	var b = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack", "charge", "guard"], 7777)
 	a.play_card("p1", "basic_attack", "p2")
 	b.play_card("p1", "basic_attack", "p2")
 	var ja := JSON.stringify(a.state.serialize())
 	var jb := JSON.stringify(b.state.serialize())
 	_assert(ja == jb, "同种子 + 同操作序列，状态完全一致")
-	var c = _battle("gojo_example", "black_witch_example", ["basic_attack", "charge", "guard"], 7778)
+	var c = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack", "charge", "guard"], 7778)
 	var jc := JSON.stringify(c.state.serialize())
 	_assert(ja != jc, "不同种子产生不同牌序")
 
 func _test_win() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 1008)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 1008)
 	var ended_team := [-999]
 	k.battle_ended.connect(func(team): ended_team[0] = team)
 	k.state.players["p2"]["hp"] = 2
@@ -156,10 +191,10 @@ func _test_4p_team_continue() -> void:
 	var k := BattleKernel.new()
 	k.setup(db, RulesScript.new())
 	var players := [
-		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": ["basic_attack"]},
-		{"id": "p2", "character_id": "black_witch_example", "team": 1, "name": "P2", "deck": ["basic_attack"]},
-		{"id": "p3", "character_id": "gojo_example", "team": 0, "name": "P3", "deck": ["basic_attack"]},
-		{"id": "p4", "character_id": "black_witch_example", "team": 1, "name": "P4", "deck": ["basic_attack"]}
+		{"id": "p1", "character_id": "61黑暗骑士", "team": 0, "name": "P1", "deck": ["basic_attack"]},
+		{"id": "p2", "character_id": "197断魂小丑", "team": 1, "name": "P2", "deck": ["basic_attack"]},
+		{"id": "p3", "character_id": "61黑暗骑士", "team": 0, "name": "P3", "deck": ["basic_attack"]},
+		{"id": "p4", "character_id": "197断魂小丑", "team": 1, "name": "P4", "deck": ["basic_attack"]}
 	]
 	k.start(players, db.all_card_ids(), 2001)
 	k.state.players["p2"]["hp"] = 1
@@ -170,7 +205,7 @@ func _test_4p_team_continue() -> void:
 func _test_fuzz_4p() -> void:
 	var k := BattleKernel.new()
 	k.setup(db, RulesScript.new())
-	var chars := ["gojo_example", "61黑暗骑士", "template_character", "black_witch_example"]
+	var chars := ["61黑暗骑士", "61黑暗骑士", "61黑暗骑士", "197断魂小丑"]
 	var players: Array = []
 	for i in range(4):
 		players.append({
@@ -197,7 +232,7 @@ func _test_fuzz_4p() -> void:
 	_assert(k.state.players.size() == 4, "随机对局单位数量稳定")
 
 func _test_legacy_card() -> void:
-	var k = _battle("gojo_example", "black_witch_example", [], 1009)
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 1009)
 	var card: Dictionary = db.get_card("spirit_bolt")
 	_assert(card.has("ops") and not card.has("effects"), "旧卡 effects 已转换为 ops")
 	_assert((card.get("ops", []) as Array).size() >= 2, "旧卡效果数量保留")
@@ -214,8 +249,8 @@ func _reaction_battle(p2_deck: Array, seed: int):
 		else:
 			cb.call({"index": 0})
 	k.start([
-		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": ["basic_attack"]},
-		{"id": "p2", "character_id": "gojo_example", "team": 1, "name": "P2", "deck": p2_deck}
+		{"id": "p1", "character_id": "61黑暗骑士", "team": 0, "name": "P1", "deck": ["basic_attack"]},
+		{"id": "p2", "character_id": "61黑暗骑士", "team": 1, "name": "P2", "deck": p2_deck}
 	], db.all_card_ids(), seed)
 	return k
 
@@ -238,25 +273,25 @@ func _test_reaction_riposte() -> void:
 	_assert(int(k.state.players["p2"]["hp"]) == hp2 - 3, "未取消的原卡仍然结算")
 
 func _test_control_status() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 3003)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 3003)
 	Ops.apply_status(k, "p2", "stun", 1, 1, "p1")
 	k.end_turn("p1")
 	_assert(k.state.current_player_id() == "p1", "眩晕跳过整个回合，直接回到对手")
 	_assert(not (k.state.players["p2"]["statuses"] as Dictionary).has("stun"), "眩晕在跳过后清除")
 
-	var k2 = _battle("gojo_example", "black_witch_example", ["basic_attack"], 3004)
+	var k2 = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 3004)
 	Ops.apply_status(k2, "p1", "silence", 1, 2, "p2")
 	_assert(not k2.play_card("p1", "basic_attack", "p2"), "沉默状态不能出牌")
 	_assert(k2.end_turn("p1"), "沉默仍可以结束回合")
 
-	var k3 = _battle("gojo_example", "black_witch_example", ["dash"], 3005)
+	var k3 = _battle("61黑暗骑士", "197断魂小丑", ["dash"], 3005)
 	Ops.apply_status(k3, "p1", "root", 1, 2, "p2")
 	var pos0 := int(k3.state.players["p1"]["position"])
 	Ops.exec(k3, {"op": "move", "mode": "dash", "distance": 2, "target": "self"}, {"source_id": "p1", "owner_id": "p1", "state": k3.state})
 	_assert(int(k3.state.players["p1"]["position"]) == pos0, "定身状态不能移动")
 
 func _test_super_armor() -> void:
-	var k = _battle("gojo_example", "black_witch_example", [], 3005)
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3005)
 	_assert(Ops.apply_status(k, "p2", "super_armor", 1, 2, "p2"), "霸体状态可以施加")
 	_assert(not Ops.apply_status(k, "p2", "knockback", 1, 1, "p1"), "霸体免疫击退等受击状态")
 	_assert(Ops.apply_status(k, "p2", "stun", 1, 1, "p1"), "霸体目标仍可被记录眩晕状态")
@@ -267,7 +302,7 @@ func _test_super_armor() -> void:
 
 
 func _test_resolve_status() -> void:
-	var k = _battle("gojo_example", "black_witch_example", [], 3006)
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3006)
 	Ops.apply_status(k, "p2", "resolve", 2, -1, "p2")
 	k.state.players["p2"]["hp"] = 0
 	k.check_death("p2", "p1")
@@ -283,9 +318,9 @@ func _test_taunt() -> void:
 	var k := BattleKernel.new()
 	k.setup(db, RulesScript.new())
 	k.start([
-		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": ["basic_attack"]},
-		{"id": "p2", "character_id": "gojo_example", "team": 1, "name": "P2", "deck": ["basic_attack"]},
-		{"id": "p3", "character_id": "gojo_example", "team": 1, "name": "P3", "deck": ["basic_attack"]}
+		{"id": "p1", "character_id": "61黑暗骑士", "team": 0, "name": "P1", "deck": ["basic_attack"]},
+		{"id": "p2", "character_id": "61黑暗骑士", "team": 1, "name": "P2", "deck": ["basic_attack"]},
+		{"id": "p3", "character_id": "61黑暗骑士", "team": 1, "name": "P3", "deck": ["basic_attack"]}
 	], db.all_card_ids(), 3006)
 	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(8, 7))
 	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(9, 7))
@@ -298,7 +333,7 @@ func _test_taunt() -> void:
 	_assert(picked2 == ["p2"], "没有嘲讽时回到最近目标（实际 %s）" % str(picked2))
 
 func _test_damage_extensions() -> void:
-	var k = _battle("gojo_example", "black_witch_example", [], 3007)
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3007)
 	k.state.players["p2"]["shield"] = 5
 	var hp0 := int(k.state.players["p2"]["hp"])
 	Ops.deal_damage(k, "p1", "p2", 3, {"pierce": 2})
@@ -330,7 +365,7 @@ func _test_multihit_segments() -> void:
 		"target": {"side": "enemy", "range": -1, "select": "single"},
 		"ops": [{"op": "damage", "segments": [3, 1, 1], "target": "selected"}]
 	}
-	var k = _battle("gojo_example", "black_witch_example", [], 3008)
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3008)
 	k.state.players["p1"]["hand"] = ["test_multi_segment"]
 	k.state.players["p1"]["energy"] = 4
 	Ops.add_modifier(k, "p1", "damage_dealt", "add", 1, -1, "p1")
@@ -341,7 +376,7 @@ func _test_multihit_segments() -> void:
 
 
 func _test_cost_and_keywords() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack", "dash"], 3008)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack", "dash"], 3008)
 	Ops.add_modifier(k, "p1", "card_cost", "add", -1, 2, "p1")
 	_assert(k.cost_of("p1", "basic_attack") == 0, "费用修正让 1 费卡变 0 费")
 	_assert(int(k.state.players["p1"]["energy"]) == 0 or k.play_card("p1", "basic_attack", "p2"), "0 费可以打出")
@@ -351,23 +386,23 @@ func _test_cost_and_keywords() -> void:
 		"id": "tmp_once", "name": "测试每回合一次", "cost": 0, "tags": [], "once_per_turn": true,
 		"target": "self", "ops": [{"op": "shield", "amount": 1, "target": "self"}]
 	}
-	var k2 = _battle("gojo_example", "black_witch_example", ["tmp_once", "tmp_once"], 3009)
+	var k2 = _battle("61黑暗骑士", "197断魂小丑", ["tmp_once", "tmp_once"], 3009)
 	_assert(k2.play_card("p1", "tmp_once"), "每回合一次的卡第一次可以打出")
 	_assert(not k2.play_card("p1", "tmp_once"), "同一回合第二次被拒绝")
 	db.cards.erase("tmp_once")
 
 	# 不可打出 / 消耗
-	var k3 = _battle("gojo_example", "black_witch_example", ["template_counter"], 3010)
+	var k3 = _battle("61黑暗骑士", "197断魂小丑", ["template_counter"], 3010)
 	_assert(not k3.play_card("p1", "template_counter"), "不可打出的响应卡不能主动打出")
 
 	# 手牌上限
-	var k4 = _battle("gojo_example", "black_witch_example", [], 3011)
+	var k4 = _battle("61黑暗骑士", "197断魂小丑", [], 3011)
 	k4.state.hand_limit = 2
 	k4.state.draw("p1", 5)
 	_assert((k4.state.players["p1"]["hand"] as Array).size() <= 2, "抽牌不超过手牌上限")
 
 func _test_permanent_modifier() -> void:
-	var k = _battle("gojo_example", "black_witch_example", [], 3013)
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3013)
 	Ops.add_modifier(k, "p1", "damage_dealt", "add", 1, -1, "p1")
 	var base := int(k.state.players["p2"]["hp"])
 	k.play_card("p1", "basic_attack", "p2")
@@ -390,7 +425,7 @@ func _test_fuzz_reactions() -> void:
 	for i in range(4):
 		players.append({
 			"id": "p%d" % (i + 1),
-			"character_id": "template_character",
+			"character_id": "61黑暗骑士",
 			"team": i % 2,
 			"name": "P%d" % (i + 1),
 			"deck": deck.duplicate()
@@ -414,10 +449,10 @@ func _test_dead_current_advance() -> void:
 	var k := BattleKernel.new()
 	k.setup(db, RulesScript.new())
 	k.start([
-		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": ["basic_attack"]},
-		{"id": "p2", "character_id": "gojo_example", "team": 1, "name": "P2", "deck": ["basic_attack"]},
-		{"id": "p3", "character_id": "gojo_example", "team": 0, "name": "P3", "deck": ["basic_attack"]},
-		{"id": "p4", "character_id": "gojo_example", "team": 1, "name": "P4", "deck": ["basic_attack"]}
+		{"id": "p1", "character_id": "61黑暗骑士", "team": 0, "name": "P1", "deck": ["basic_attack"]},
+		{"id": "p2", "character_id": "61黑暗骑士", "team": 1, "name": "P2", "deck": ["basic_attack"]},
+		{"id": "p3", "character_id": "61黑暗骑士", "team": 0, "name": "P3", "deck": ["basic_attack"]},
+		{"id": "p4", "character_id": "61黑暗骑士", "team": 1, "name": "P4", "deck": ["basic_attack"]}
 	], db.all_card_ids(), 3012)
 	k.state.players["p1"]["hp"] = 0
 	k.check_death("p1", "p2")
@@ -441,7 +476,7 @@ func _battle(p1_char: String, p2_char: String, deck: Array, seed: int) -> Battle
 
 func _test_card_level_and_derive() -> void:
 	# 等级门槛：level 1 的角色打不出 level 2 的卡
-	var k = _battle("template_character", "black_witch_example", [], 2031)
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 2031)
 	var u: Dictionary = k.state.players["p1"]
 	k.state.players["p2"]["hand"] = []
 	u["hand"] = ["flash_assault_plus"]
@@ -452,7 +487,7 @@ func _test_card_level_and_derive() -> void:
 	_assert(k.play_card("p1", "flash_assault_plus"), "等级达到后可以打出高阶卡")
 
 	# 派生 + 前进 + 命中时抽牌
-	var k2 = _battle("template_character", "black_witch_example", [], 2032)
+	var k2 = _battle("61黑暗骑士", "197断魂小丑", [], 2032)
 	var p1: Dictionary = k2.state.players["p1"]
 	var p2: Dictionary = k2.state.players["p2"]
 	p2["hand"] = []
@@ -473,7 +508,7 @@ func _test_card_level_and_derive() -> void:
 
 func _test_pick_and_move() -> void:
 	# ---------------- 目标点选：是否需要手选 + 候选是否按射程过滤
-	var k = _battle("template_character", "black_witch_example", [], 2041)
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 2041)
 	var p1: Dictionary = k.state.players["p1"]
 	var p2: Dictionary = k.state.players["p2"]
 	p1["position"] = k.state.pos_of(Vector2i(2, 4))
@@ -533,7 +568,7 @@ func _test_pick_and_move() -> void:
 
 func _test_energy_and_charge() -> void:
 	# 回能：固定值 + 天气覆盖，不再回满上限
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 4001)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 4001)
 	k.state.weather = "晴天"
 	_assert(k.energy_regen_for("p1") == 3, "晴天回能读天气数据（%d）" % k.energy_regen_for("p1"))
 	k.state.players["p1"]["energy"] = 0
@@ -543,7 +578,7 @@ func _test_energy_and_charge() -> void:
 	_assert(int(k.state.players["p1"]["energy"]) == 2, "台风回合开始只回 2 点（实际 %d，不回满）" % int(k.state.players["p1"]["energy"]))
 
 	# 回能受上限约束
-	var k2 = _battle("gojo_example", "black_witch_example", ["basic_attack"], 4002)
+	var k2 = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 4002)
 	k2.state.weather = "晴天"
 	k2.state.players["p1"]["energy"] = 3
 	k2.end_turn("p1")
@@ -552,7 +587,7 @@ func _test_energy_and_charge() -> void:
 	_assert(int(k2.state.players["p1"]["energy"]) == 4, "回能不超过 max_energy（实际 %d）" % int(k2.state.players["p1"]["energy"]))
 
 	# 集气：+3、不溢出、禁移动、可出牌、每回合一次
-	var k3 = _battle("gojo_example", "black_witch_example", ["basic_attack"], 4003)
+	var k3 = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 4003)
 	k3.state.players["p1"]["energy"] = 0
 	_assert(k3.can_charge("p1"), "行动阶段可以集气")
 	_assert(k3.charge("p1"), "集气成功")
@@ -562,7 +597,7 @@ func _test_energy_and_charge() -> void:
 	_assert(k3.play_card("p1", "basic_attack", "p2"), "集气后仍可出牌")
 	_assert(not k3.can_charge("p1"), "集气每回合只有一次")
 
-	var k4 = _battle("gojo_example", "black_witch_example", [], 4004)
+	var k4 = _battle("61黑暗骑士", "197断魂小丑", [], 4004)
 	k4.state.players["p1"]["energy"] = 3
 	k4.charge("p1")
 	_assert(int(k4.state.players["p1"]["energy"]) == 4, "集气不超过上限（3 → %d）" % int(k4.state.players["p1"]["energy"]))
@@ -574,14 +609,14 @@ func _test_energy_and_charge() -> void:
 	_assert(k4.move_range_of("p1") > 0, "新回合恢复移动力")
 
 	# 天气一栏不能是空的：任意天气都该给出 ≥0 的回能
-	var k5 = _battle("gojo_example", "black_witch_example", [], 4005)
+	var k5 = _battle("61黑暗骑士", "197断魂小丑", [], 4005)
 	k5.state.weather = ""
 	_assert(k5.energy_regen_for("p1") == k5.rules.energy_regen, "没有天气时退回规则默认值")
 	_assert(k5.rules.energy_regen > 0, "默认回能大于 0")
 
 
 func _test_weather_per_round() -> void:
-	var k = _battle("gojo_example", "black_witch_example", ["basic_attack"], 4101)
+	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 4101)
 	k.state.weather = "晴天"
 	var w0: String = k.state.weather
 	k.end_turn("p1")
@@ -642,8 +677,8 @@ func _init_duel(strike_id: String, seed: int):
 		else:
 			cb.call({"index": 0})
 	k.start([
-		{"id": "p1", "character_id": "gojo_example", "team": 0, "name": "P1", "deck": [strike_id]},
-		{"id": "p2", "character_id": "gojo_example", "team": 1, "name": "P2", "deck": ["template_riposte"]}
+		{"id": "p1", "character_id": "61黑暗骑士", "team": 0, "name": "P1", "deck": [strike_id]},
+		{"id": "p2", "character_id": "61黑暗骑士", "team": 1, "name": "P2", "deck": ["template_riposte"]}
 	], db.all_card_ids(), seed)
 	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(3, 3))
 	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(4, 3))
