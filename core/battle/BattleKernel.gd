@@ -367,6 +367,14 @@ func close_charge_window(pid: String, reason: String = "action") -> void:
 	state.players[pid]["limits"]["turn"] = limits
 
 # 棋盘上主动移动（不经过卡牌）。通过统一路径规则计算消耗。
+func directional_move_cells(pid: String, max_steps: int) -> Array:
+	if state == null or not state.is_alive(pid) or bool(control_of(pid).get("no_move", false)):
+		return []
+	var unit: Dictionary = state.players.get(pid, {})
+	if bool(unit.get("flags", {}).get("move_locked", false)):
+		return []
+	return BattleMovementScript.new().directional_cells(state, pid, max_steps)
+
 func move_unit(pid: String, to_pos: int) -> bool:
 	if not _can_act(pid):
 		return false
