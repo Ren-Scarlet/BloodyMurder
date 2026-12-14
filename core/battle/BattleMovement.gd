@@ -200,41 +200,75 @@ func resolve_simultaneous(state, intents: Array) -> Array:
 		if int(state.players[pid].get("position", -1)) != int(intent.get("from", -2)):
 			continue
 		by_unit[pid] = intent.duplicate(true)
+
 	var valid: Dictionary = {}
 	for pid in by_unit.keys():
 		valid[str(pid)] = true
+
+	# 多名单位争夺同一个终点时，全部取消，不按执行顺序抢格。
 	var destinations: Dictionary = {}
 	for pid in by_unit.keys():
 		var to_pos := int(by_unit[pid].get("to", -1))
-		if destinations.has(to_pos):
-			valid.erase(str(pid))
-			valid.erase(str(destinations[to_pos]))
-		else:
-			destinations[to_pos] = str(pid)
+		if not destinations.has(to_pos):
+			destinations[to_pos] = []
+		(destinations[to_pos] as Array).append(str(pid))
+	for owners in destinations.values():
+		if (owners as Array).size() > 1:
+			for pid in owners:
+				valid.erase(str(pid))
+
+	# 两条移动路径在同一格相撞时，双方均不能通过。
+	var path_owners: Dictionary = {}
+	for pid in valid.keys():
+		var intent: Dictionary = by_unit[str(pid)]
+		if bool(intent.get("allow_occupied", false)):
+			continue
+		for pos_value in intent.get("path", []):
+			var pos := int(pos_value)
+			if not path_owners.has(pos):
+				path_owners[pos] = []
+			(path_owners[pos] as Array).append(str(pid))
+	for owners in path_owners.values():
+		if (owners as Array).size() > 1:
+			for pid in owners:
+				valid.erase(str(pid))
+
+	# 允许交换位置和进入正在离开的单位原格；若对方最终不能离开，则在其格前停止。
 	var changed := true
 	while changed:
 		changed = false
 		for pid_value in valid.keys().duplicate():
 			var pid := str(pid_value)
 			var intent: Dictionary = by_unit[pid]
-			if not bool(intent.get("allow_occupied", false)):
-				var blocked := false
-				for pos_value in intent.get("path", []):
-					var pos := int(pos_value)
-					for other in state.order:
-						var oid := str(other)
-						if oid == pid or not state.is_alive(oid):
-							continue
-						if int(state.players[oid].get("position", -1)) == pos and not valid.has(oid):
-							blocked = true
-							break
-					if blocked:
+			if bool(intent.get("allow_occupied", false)):
+				continue
+			var path: Array = intent.get("path", [])
+			var blocked_at := -1
+			for i in range(path.size()):
+				var pos := int(path[i])
+				for other in state.order:
+					var oid := str(other)
+					if oid == pid or not state.is_alive(oid):
+						continue
+					if int(state.players[oid].get("position", -1)) == pos and not valid.has(oid):
+						blocked_at = i
 						break
-				if blocked:
+				if blocked_at >= 0:
+					break
+			if blocked_at >= 0:
+				var shortened: Array = path.slice(0, blocked_at)
+				if shortened.is_empty():
 					valid.erase(pid)
-					changed = true
+				else:
+					intent["path"] = shortened
+					intent["to"] = int(shortened.back())
+					intent["cost"] = shortened.size()
+					by_unit[pid] = intent
+				changed = true
+
 	for pid in valid.keys():
 		state.players[str(pid)]["position"] = int(by_unit[str(pid)]["to"])
+
 	var results: Array = []
 	for pid in by_unit.keys():
 		var result: Dictionary = by_unit[pid].duplicate(true)
