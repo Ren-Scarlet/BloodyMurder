@@ -504,7 +504,7 @@ func _strike_targets() -> Array:
 		# selected 的候选池会包含所有可选单位，导致未被选中的单位也进入结算队列。
 		var resolved_targets: Array = kernel.resolve_targets(sel, tctx)
 		if str(card.get("id", "")) == "flash_assault":
-			print("DEBUG flash strike selector=", sel, " context_target=", str(tctx.get("target_id", "")), " resolve=", resolved_targets, " candidates=", kernel.target_candidates(sel, tctx))
+			print("DEBUG flash card_ops=", card.get("ops", []), " op=", op, " selector=", sel, " context_target=", str(tctx.get("target_id", "")), " resolve=", resolved_targets, " candidates=", kernel.target_candidates(sel, tctx))
 		for t in resolved_targets:
 			if not out.has(str(t)):
 				out.append(str(t))
