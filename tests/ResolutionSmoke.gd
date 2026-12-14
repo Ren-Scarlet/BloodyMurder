@@ -661,7 +661,7 @@ func _test_evade_rechecks_range() -> void:
 	_ok_if(not dodge_log.is_empty(), "响应卡带闪避词条时进行 D6 判定")
 	if not dodge_log.is_empty():
 		var steps := int(dodge_log.get("steps", 0))
-		var expected_pos := k.state.pos_of(Vector2i(7 + steps, 5))
+		var expected_pos: int = k.state.pos_of(Vector2i(7 + steps, 5))
 		_ok_if(int(k.state.players["p2"]["position"]) == expected_pos, "闪避按骰点一半向远离攻击者的方向移动")
 		if steps >= 2:
 			_ok_if(int(k.state.players["p2"]["hp"]) == hp_before, "离开攻击范围后成功闪避并避免伤害")
