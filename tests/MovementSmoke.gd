@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_test_charge_window_and_move_budget()
 	_test_simultaneous_movement()
 	_test_drag_and_jump()
+	_test_target_pathfinding()
 	print("--------------------------------")
 	print("通过 %d / %d" % [passed, passed + failed])
 	quit(0 if failed == 0 else 1)
@@ -202,3 +203,30 @@ func _test_drag_and_jump() -> void:
 	var jump := movement.teleport(state, "p1", target_cell, true)
 	_ok(bool(jump.get("ok", false)), "跳跃允许落在目标所在格")
 	_ok(int(state.players["p1"]["position"]) == target_cell, "跳跃后与目标处于同一格")
+
+func _test_target_pathfinding() -> void:
+	var db = ContentDBScript.new()
+	db.load_all()
+	var kernel = KernelScript.new()
+	kernel.setup(db, RulesScript.new())
+	var specs: Array = [
+		{"id":"p1","character_id":"61黑暗骑士","team":0,"name":"P1"},
+		{"id":"p2","character_id":"197断魂小丑","team":1,"name":"P2"}
+	]
+	_ok(kernel.start(specs, db.all_card_ids(), 7018), "目标寻路测试战局启动")
+	if kernel.state == null:
+		return
+	var state = kernel.state
+	var movement = MovementScript.new()
+	state.players["p1"]["position"] = state.pos_of(Vector2i(3, 3))
+	state.players["p2"]["position"] = state.pos_of(Vector2i(7, 6))
+	var start_pos: int = int(state.players["p1"]["position"])
+	var target_pos: int = int(state.players["p2"]["position"])
+	var start_distance: int = state.distance(start_pos, target_pos)
+	var result: Dictionary = movement.move_toward(state, "p1", "p2", 5)
+	_ok(bool(result.get("ok", false)), "前进可沿可通行路径靠近斜向目标")
+	_ok(int(result.get("cost", 99)) <= 5, "前进不超过指定步数")
+	_ok(state.distance(int(state.players["p1"]["position"]), target_pos) < start_distance, "前进后与目标距离缩短")
+	state.players["p2"]["position"] = int(state.players["p1"]["position"])
+	var same_cell: Dictionary = movement.move_toward(state, "p1", "p2", 5)
+	_ok(not bool(same_cell.get("ok", false)), "与目标同格时前进位移不结算")
