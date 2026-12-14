@@ -26,7 +26,6 @@ var _card_stack: Array = []
 var _running: bool = false
 var _ended: bool = false
 var _warnings: Array = []
-var _reaction_depth: int = 0      # 当前响应窗口嵌套深度
 var _resolving: int = 0           # 正在结算的效果层数（>0 时不自动交接回合）
 
 func setup(p_content, p_rules: BattleRules = null) -> void:
@@ -51,7 +50,6 @@ func start(players: Array, deck_pool: Array = [], p_seed: int = 0) -> bool:
 	_running = true
 	_ended = false
 	_warnings.clear()
-	_reaction_depth = 0
 	_follow_up_depth = 0
 	_resolving = 0
 	state.hand_limit = rules.hand_limit
@@ -698,181 +696,7 @@ func mulligan(pid: String, indices: Array) -> int:
 		changed.emit()
 	return count
 
-# ---------------------------------------------------------------- 响应窗口
-
-# 在事件结算前，按优先级询问持有「响应卡」的单位。
-# 没有候选者时会同步调用 cont，和普通结算没有区别。
-func open_reaction(event: String, ctx: Dictionary, cont: Callable) -> void:
-	if not rules.enable_reactions or not is_running() or state == null:
-		cont.call()
-		return
-	if _reaction_depth >= rules.max_reaction_depth:
-		cont.call()
-		return
-	var cands := _reaction_candidates(event, ctx)
-	if cands.is_empty():
-		cont.call()
-		return
-	var prev_phase := state.phase
-	state.phase = "REACTION"
-	_reaction_depth += 1
-	_reaction_step(cands, 0, event, ctx, func() -> void:
-		_reaction_depth -= 1
-		if state != null and state.phase == "REACTION":
-			state.phase = prev_phase
-		cont.call()
-	)
-
-func _reaction_candidates(event: String, ctx: Dictionary) -> Array:
-	var out: Array = []
-	if state == null or content == null:
-		return out
-	var actor := str(ctx.get("source_id", ""))
-	var per_unit: Dictionary = {}
-	for i in range(state.order.size()):
-		var uid := str(state.order[i])
-		if not state.is_alive(uid):
-			continue
-		var u: Dictionary = state.players[uid]
-		for cid in (u.get("hand", []) as Array):
-			var card: Dictionary = content.get_card(str(cid))
-			var r = card.get("reaction", null)
-			if not (r is Dictionary):
-				continue
-			if not (r.get("on", []) as Array).has(event):
-				continue
-			if uid == actor and not bool(r.get("allow_self", false)):
-				continue
-			# 响应对象：enemy=只能响应敌方，ally=只能响应友方，any=都可以
-			var scope := str(r.get("for", "any"))
-			if scope == "enemy" and state.team_of(uid) == state.team_of(actor):
-				continue
-			if scope == "ally" and state.team_of(uid) != state.team_of(actor):
-				continue
-			var cost := int(r.get("cost", card.get("cost", 0)))
-			if int(u.get("energy", 0)) < cost:
-				continue
-			var rctx := ctx.duplicate()
-			rctx["owner_id"] = uid
-			rctx["reactor_id"] = uid
-			rctx["state"] = state
-			if r.has("when") and not check(r["when"], rctx):
-				continue
-			if int(per_unit.get(uid, 0)) >= rules.reactions_per_unit_per_event:
-				break
-			per_unit[uid] = int(per_unit.get(uid, 0)) + 1
-			out.append({
-				"uid": uid,
-				"card_id": str(cid),
-				"prio": int(r.get("priority", 0)),
-				"order": i,
-				"cost": cost
-			})
-			break
-	out.sort_custom(func(a, b):
-		if int(a["prio"]) == int(b["prio"]):
-			return int(a["order"]) < int(b["order"])
-		return int(a["prio"]) > int(b["prio"])
-	)
-	return out
-
-func _reaction_step(cands: Array, idx: int, event: String, ctx: Dictionary, done: Callable) -> void:
-	if idx >= cands.size() or _ended or state == null:
-		done.call()
-		return
-	var c: Dictionary = cands[idx]
-	var uid := str(c["uid"])
-	var cid := str(c["card_id"])
-	var hand: Array = state.players.get(uid, {}).get("hand", [])
-	if not state.is_alive(uid) or not hand.has(cid):
-		_reaction_step(cands, idx + 1, event, ctx, done)
-		return
-	# 事件已被取消，后面的响应者不用再问
-	if bool(ctx.get("cancelled", false)):
-		done.call()
-		return
-	var card: Dictionary = content.get_card(cid)
-	var prompt := {
-		"type": "CHOOSE_OPTION",
-		"kind": "REACTION",
-		"event": event,
-		"player_id": uid,
-		"text": "%s 打出「%s」，是否响应？" % [_name_of(str(ctx.get("source_id", ""))), _card_name(ctx)],
-		"options": [
-			{"label": "不响应"},
-			{"label": "%s（%d 能量）" % [str(card.get("name", cid)), int(c.get("cost", 0))], "card_id": cid}
-		]
-	}
-	ask(prompt, func(choice: Dictionary) -> void:
-		if int(choice.get("index", 0)) == 1:
-			_resolve_reaction(c, event, ctx)
-		if _ended or bool(ctx.get("cancelled", false)):
-			done.call()
-		else:
-			_reaction_step(cands, idx + 1, event, ctx, done)
-	)
-
-func _resolve_reaction(c: Dictionary, event: String, ctx: Dictionary) -> void:
-	var uid := str(c["uid"])
-	var cid := str(c["card_id"])
-	if state == null or not state.players.has(uid) or not state.is_alive(uid):
-		return
-	var u: Dictionary = state.players[uid]
-	if not (u.get("hand", []) as Array).has(cid):
-		return
-	var card: Dictionary = content.get_card(cid)
-	var r = card.get("reaction", {})
-	var cost := int(c.get("cost", card.get("cost", 0)))
-	if int(u.get("energy", 0)) < cost:
-		return
-	var rctx := ctx.duplicate()
-	rctx["owner_id"] = uid
-	rctx["reactor_id"] = uid
-	rctx["state"] = state
-	if (r is Dictionary) and r.has("when") and not check(r["when"], rctx):
-		return
-	u["energy"] = int(u.get("energy", 0)) - cost
-	(u["hand"] as Array).erase(cid)
-	(u["discard"] as Array).append(cid)
-	state.log({"type": "REACTION", "player": uid, "card": cid, "to": event})
-	emit_event("reaction_played", {
-		"source_id": uid, "owner_id": uid, "target_id": str(ctx.get("target_id", "")),
-		"card": card, "reaction_to": event, "state": state
-	})
-	# 响应卡的效果改由响应者发起；外层事件结束后恢复
-	var prev_owner := str(ctx.get("owner_id", ""))
-	var prev_source := str(ctx.get("source_id", ""))
-	var prev_active = ctx.get("active_card", null)
-	var prev_active_owner := str(ctx.get("active_card_owner", ""))
-	ctx["caster_id"] = prev_source
-	ctx["owner_id"] = uid
-	ctx["source_id"] = uid
-	ctx["reactor_id"] = uid
-	ctx["reaction"] = true
-	ctx["active_card"] = card
-	ctx["active_card_owner"] = uid
-	for op in card.get("ops", []):
-		if op is Dictionary:
-			BattleOps.exec(self, op, ctx)
-	ctx["owner_id"] = prev_owner
-	ctx["source_id"] = prev_source
-	ctx["active_card"] = prev_active
-	ctx["active_card_owner"] = prev_active_owner
-	if _is_exhaust(card):
-		(u.get("discard", []) as Array).erase(cid)
-		(u.get("set_aside", []) as Array).append(cid)
-	changed.emit()
-
-func _name_of(pid: String) -> String:
-	if state != null and state.players.has(pid):
-		return str(state.players[pid].get("name", pid))
-	return pid
-
-func _card_name(ctx: Dictionary) -> String:
-	var card: Dictionary = ctx.get("card", {})
-	return str(card.get("name", card.get("id", "卡牌")))
-
-# ---------------------------------------------------------------- 全局效果（天气 / 令咒）
+# ---------------------------------------------------------------- 响局效果（天气 / 令咒）
 
 func apply_omens(omens: Array) -> void:
 	if state == null or content == null:
