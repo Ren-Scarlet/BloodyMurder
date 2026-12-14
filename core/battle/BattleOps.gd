@@ -718,7 +718,11 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			elif mode == "forward" or mode == "pull" or mode == "toward":
 				result = movement.preview_toward(kernel.state, pid, anchor, steps) if deferred else movement.move_toward(kernel.state, pid, anchor, steps)
 			elif mode == "backward":
-				result = movement.preview_away(kernel.state, pid, anchor, steps) if deferred else movement.move_away(kernel.state, pid, anchor, steps)
+				if bool(ctx.get("is_reaction", false)):
+					var retreat_direction := Vector2i(signi(from_cell.x - anchor_cell.x), signi(from_cell.y - anchor_cell.y))
+					result = movement.preview_direction(kernel.state, pid, retreat_direction, steps, participants) if deferred else movement.move_direction(kernel.state, pid, retreat_direction, steps)
+				else:
+					result = movement.preview_away(kernel.state, pid, anchor, steps) if deferred else movement.move_away(kernel.state, pid, anchor, steps)
 			else:
 				var direction := Vector2i(signi(anchor_cell.x - from_cell.x), signi(anchor_cell.y - from_cell.y))
 				if direction == Vector2i.ZERO:
