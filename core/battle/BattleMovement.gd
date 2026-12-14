@@ -83,3 +83,44 @@ func teleport(state, pid: String, to_pos: int, allow_occupied: bool = false) -> 
 		return {"ok": false}
 	state.players[pid]["position"] = to_pos
 	return {"ok": true, "from": from_pos, "to": to_pos, "cost": 0, "path": [to_pos]}
+
+func directional_cells(state, pid: String, max_steps: int) -> Array:
+	var out: Array = []
+	if state == null or not state.is_alive(pid) or max_steps <= 0:
+		return out
+	var origin := int(state.players[pid].get("position", -1))
+	var start: Vector2i = state.cell_of(origin)
+	var directions: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
+	for direction in directions:
+		var current: Vector2i = start
+		for _step in range(max_steps):
+			current += direction
+			if not state.in_bounds(current):
+				break
+			var pos: int = state.pos_of(current)
+			if not state.is_cell_free(pos):
+				break
+			out.append(pos)
+	return out
+
+func move_to_choice(state, pid: String, to_pos: int, max_steps: int) -> Dictionary:
+	if state == null or not state.is_alive(pid):
+		return {"ok": false}
+	var from_pos := int(state.players[pid].get("position", -1))
+	if not state.in_bounds(state.cell_of(to_pos)):
+		return {"ok": false}
+	var from_cell: Vector2i = state.cell_of(from_pos)
+	var to_cell: Vector2i = state.cell_of(to_pos)
+	var delta: Vector2i = to_cell - from_cell
+	if delta == Vector2i.ZERO or (delta.x != 0 and delta.y != 0):
+		return {"ok": false}
+	var steps := absi(delta.x) + absi(delta.y)
+	if steps > max_steps:
+		return {"ok": false}
+	var direction := Vector2i(signi(delta.x), signi(delta.y))
+	var result := move_direction(state, pid, direction, steps)
+	if not bool(result.get("ok", false)) or int(result.get("to", -1)) != to_pos:
+		if bool(result.get("ok", false)):
+			state.players[pid]["position"] = from_pos
+		return {"ok": false}
+	return result
