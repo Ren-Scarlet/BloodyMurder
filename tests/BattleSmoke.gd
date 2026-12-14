@@ -559,7 +559,7 @@ func _test_pick_and_move() -> void:
 	_assert(k.move_range_of("p1") == 5, "每回合移动力固定为 5")
 	var dest: int = k.state.pos_of(Vector2i(3, 4))
 	_assert(k.can_move_to("p1", dest), "移动力内的空格可达")
-	_assert(not k.can_move_to("p1", k.state.pos_of(Vector2i(2, 0))), "超出移动力的格子不可达")
+	_assert(not k.can_move_to("p1", k.state.pos_of(Vector2i(2, 14))), "超出移动力的格子不可达")
 	_assert(not k.can_move_to("p1", int(p2["position"])), "有人的格子不可达")
 
 	_assert(k.move_unit("p1", dest), "第一次主动走位成功")
