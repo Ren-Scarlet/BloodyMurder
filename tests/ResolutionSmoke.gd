@@ -119,6 +119,13 @@ func _install_cards() -> void:
 		"reaction": {"on": ["before_damage"], "for": "enemy", "cost": 1},
 		"ops": [{"op": "cancel", "reason": "damage_response"}]
 	})
+	_card("t_damage_dodge", {
+		"name": "测试受伤闪避", "cost": 1, "level": 1,
+		"type": "ability", "tags": ["响应", "防御", "移动"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["before_damage"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "move", "mode": "push", "distance": 2, "target": "self"}]
+	})
 	_card("t_attack_with_front_effect", {
 		"name": "测试前置效果与伤害", "cost": 1, "level": 1,
 		"type": "attack", "tags": ["攻击"], "keywords": [],
@@ -300,6 +307,21 @@ func _test_damage_response_window() -> void:
 		if str((entry as Dictionary).get("type", "")) == "CARD_COUNTERED":
 			was_countered = true
 	_ok_if(not was_countered, "受伤响应 cancel 不会错误取消整张攻击卡")
+
+	# 位移型防御响应先移动受击目标，随后按卡牌本身射程重新判定，够不到则闪避成功。
+	var k3 = _battle({"p1": ["t_damage_segments"], "p2": ["t_damage_dodge"], "p3": [], "p4": []}, 5117)
+	k3.state.players["p2"]["energy"] = 10
+	var hp3 := int(k3.state.players["p2"]["hp"])
+	var p1_pos := int(k3.state.players["p1"]["position"])
+	k3.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		if str(prompt.get("kind", "")) == "DAMAGE_REACTION":
+			callback.call({"index": 1})
+		else:
+			callback.call({"index": 0})
+	k3.play_card("p1", "t_damage_segments", "p2")
+	_ok_if(int(k3.state.players["p2"]["hp"]) == hp3, "闪避位移超出原攻击射程后不再承受伤害")
+	_ok_if(k3.state.distance(p1_pos, int(k3.state.players["p2"]["position"])) > 3, "闪避响应确实把目标移出攻击射程")
+	_ok_if((k3.state.players["p2"]["discard"] as Array).has("t_damage_dodge"), "闪避响应卡正确结算并进入弃牌堆")
 
 
 func _test_follow_up_async() -> void:
