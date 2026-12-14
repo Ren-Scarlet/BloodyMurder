@@ -201,6 +201,10 @@ func end_turn(player_id: String) -> void:
 		return
 	kernel.end_turn(player_id)
 
+func record_log(entry: Dictionary) -> void:
+	if kernel != null:
+		kernel.record_log(entry)
+
 func emit_state() -> void:
 	if state != null:
 		state_changed.emit(state.serialize())
