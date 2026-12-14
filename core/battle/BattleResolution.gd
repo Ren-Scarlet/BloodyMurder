@@ -828,9 +828,13 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 	kernel.push_resolving_card(rcard)
 	if can_clash:
 		var adjusted_response := _card_with_clash_profile(rcard, response_profile, clash_amounts["response"], actor_id)
+		if str(card.get("id", "")).begins_with("t_clash"):
+			print("DEBUG clash response ", card.get("id"), " / ", rcard.get("id"), " profiles=", response_profile, " amounts=", clash_amounts, " ops=", adjusted_response.get("ops", []))
 		_exec_phase(adjusted_response, rctx, PHASE_DAMAGE)
 	else:
 		_exec_phase(rcard, rctx, PHASE_DAMAGE)
+	if str(card.get("id", "")).begins_with("t_clash"):
+		print("DEBUG clash hp actor=", state.players[actor_id].get("hp"), " responder=", state.players[uid].get("hp"), " running=", kernel.is_running())
 	kernel.pop_resolving_card()
 
 
