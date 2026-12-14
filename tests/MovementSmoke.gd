@@ -43,10 +43,10 @@ func _test_move_boundaries() -> void:
 	var kernel = KernelScript.new()
 	kernel.setup(db, rules)
 	var specs: Array = [
-		{"id":"p1","character_id":"gojo_example","team":0,"name":"P1"},
-		{"id":"p2","character_id":"black_witch_example","team":1,"name":"P2"},
-		{"id":"p3","character_id":"gojo_example","team":0,"name":"P3"},
-		{"id":"p4","character_id":"black_witch_example","team":1,"name":"P4"}
+		{"id":"p1","character_id":"61黑暗骑士","team":0,"name":"P1"},
+		{"id":"p2","character_id":"197断魂小丑","team":1,"name":"P2"},
+		{"id":"p3","character_id":"61黑暗骑士","team":0,"name":"P3"},
+		{"id":"p4","character_id":"197断魂小丑","team":1,"name":"P4"}
 	]
 	_ok(kernel.start(specs, db.all_card_ids(), 7014), "移动测试战局成功启动")
 	if kernel.state == null:
