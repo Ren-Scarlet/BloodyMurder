@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_counter_cancels_before_effects()
 	_test_mutual_kill()
 	_test_follow_up_async()
+	_test_follow_up_cancel_and_unmatched()
 	print("--------------------------------")
 	print("通过 %d / %d" % [passed, passed + failed])
 	quit(0 if failed == 0 else 1)
@@ -245,6 +246,34 @@ func _test_follow_up_async() -> void:
 			count += 1
 	_ok_if(count == 1, "追打日志只记录一次")
 	db.cards.erase("t_follow_up")
+
+
+func _test_follow_up_cancel_and_unmatched() -> void:
+	_card("t_follow_up_cancel", {
+		"name": "测试追打取消", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": [],
+		"target": "self", "follow_up": ["命中"], "ops": []
+	})
+	var k = _battle({}, 5108)
+	k.state.players["p1"]["hand"] = ["t_follow_up_cancel"]
+	var callbacks: Array = []
+	k.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		if str(prompt.get("kind", "")) == "FOLLOW_UP":
+			callbacks.append(callback)
+		else:
+			callback.call({"index": 0})
+	var unmatched_opened: bool = k.open_follow_up(["位移"], "p1", [])
+	_ok_if(unmatched_opened and callbacks.is_empty(), "没有匹配追打卡时不弹出选择窗口")
+	var opened: bool = k.open_follow_up(["命中"], "p1", [])
+	_ok_if(opened and callbacks.size() == 1, "无匹配候选后可正常再次开启追打窗口")
+	if not callbacks.is_empty():
+		callbacks[0].call({"index": 0})
+	_ok_if((k.state.players["p1"]["hand"] as Array).has("t_follow_up_cancel"), "拒绝追打不会消耗手牌")
+	var reopened: bool = k.open_follow_up(["命中"], "p1", [])
+	_ok_if(reopened and callbacks.size() == 2, "拒绝追打后窗口状态正确释放，可再次询问")
+	if callbacks.size() > 1:
+		callbacks[1].call({"index": 0})
+	db.cards.erase("t_follow_up_cancel")
 
 
 # ---------------------------------------------------------------- 断言
