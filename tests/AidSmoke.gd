@@ -65,12 +65,12 @@ func _test_permissions_and_cooldown() -> void:
 	_ok(not k.can_use_aid("p1"), "冷却期间不能再次使用")
 	var op_ctx := {"source_id":"p1","owner_id":"p1","target_id":"p1","state":k.state}
 	BattleOps.exec(k, {"op":"modify_aid_cooldown","amount":1,"aid_id":"test_aid_normal"}, op_ctx)
-	_ok(int(k.state.team_aids["0"]["cooldown_remaining"]) == 1, "效果指令可直接减少本队援助 1 轮冷却")
+	_ok(int(k.state.aids["p1"]["cooldown_remaining"]) == 1, "效果指令可直接减少本队援助 1 轮冷却")
 	for pid in ["p2", "p3", "p4"]:
 		_ok(k.end_turn(pid), "推进玩家 %s 的回合" % pid)
 	_ok(k.state.round == 2, "四名玩家完成行动后进入下一整轮")
 	_ok(int(k.state.team_aids["0"]["cooldown_remaining"]) == 0, "整轮结束后援助冷却减少 1")
-	_ok(int(k.state.team_aids["1"]["cooldown_remaining"]) == 0, "不同援助的冷却均按整轮递减")
+	_ok(int(k.state.aids["p2"]["cooldown_remaining"]) == 0, "不同援助的冷却均按整轮递减")
 
 func _test_duplicate_team_aid() -> void:
 	var k = _kernel()
