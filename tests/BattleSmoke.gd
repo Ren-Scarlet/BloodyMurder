@@ -155,7 +155,7 @@ func _test_untargetable() -> void:
 	_assert(ok2, "状态过期后恢复可选中")
 
 func _test_trait_and_script() -> void:
-	var k = _battle("test_trait_character", "test_trait_character", ["template_strike"], 1004)
+	var k = _battle("test_trait_character", "197断魂小丑", ["template_strike"], 1004)
 	var marks := int(k.state.players["p1"].get("resources", {}).get("标记", 0))
 	_assert(marks == 1, "数据特质在回合开始触发（标记=%d）" % marks)
 	var hp0 := int(k.state.players["p2"]["hp"])
