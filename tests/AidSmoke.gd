@@ -51,6 +51,7 @@ func _test_permissions_and_cooldown() -> void:
 	var k = _kernel()
 	_ok(k.start(_specs(), db.all_card_ids(), 8812), "援助测试战局成功启动")
 	_ok(k.can_use_aid("p1"), "援助携带者可以使用")
+	_ok(k.can_use_aid("p4"), "敌方队伍可以携带同名援助")
 	_ok(not k.can_use_aid("p3"), "同队未携带者不能代用")
 	k.enter_resolution()
 	_ok(not k.can_use_aid("p1"), "普通援助在卡牌结算期间不可使用")
@@ -69,7 +70,7 @@ func _test_permissions_and_cooldown() -> void:
 	for pid in ["p2", "p3", "p4"]:
 		_ok(k.end_turn(pid), "推进玩家 %s 的回合" % pid)
 	_ok(k.state.round == 2, "四名玩家完成行动后进入下一整轮")
-	_ok(int(k.state.team_aids["0"]["cooldown_remaining"]) == 0, "整轮结束后援助冷却减少 1")
+	_ok(int(k.state.aids["p1"]["cooldown_remaining"]) == 0, "整轮结束后援助冷却减少 1")
 	_ok(int(k.state.aids["p2"]["cooldown_remaining"]) == 0, "不同援助的冷却均按整轮递减")
 
 func _test_duplicate_team_aid() -> void:
