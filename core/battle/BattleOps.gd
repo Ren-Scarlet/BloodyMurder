@@ -633,7 +633,7 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 				direction = Vector2i(1, 0)
 			if mode == "dash" or mode == "push":
 				direction = -direction
-			result = BattleMovementController.move_direction(kernel.state, pid, direction, steps)
+			result = BattleMovement.move_direction(kernel.state, pid, direction, steps)
 		if not bool(result.get("ok", false)):
 			continue
 		kernel.state.log({"type": "MOVE", "player": pid, "from": int(result["from"]), "to": int(result["to"]), "mode": mode})
