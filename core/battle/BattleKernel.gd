@@ -370,7 +370,7 @@ func move_unit(pid: String, to_pos: int) -> bool:
 	if not _can_act(pid):
 		return false
 	var remaining := move_range_of(pid)
-	var result: Dictionary = BattleMovementController.move_unit(state, pid, to_pos, remaining)
+	var result: Dictionary = BattleMovement.move_unit(state, pid, to_pos, remaining)
 	if not bool(result.get("ok", false)):
 		state.log({"type": "MOVE_REJECTED", "player": pid, "to": to_pos})
 		return false
