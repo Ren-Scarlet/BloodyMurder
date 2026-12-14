@@ -171,6 +171,27 @@ func _run(main) -> void:
 	_check(int(st.players["p2"]["hp"]) == nested_hp - 2, "先前进再命中玩家选择的目标")
 	_check(int(st.players["p1"]["position"]) != before_pos, "前进位移在子效果伤害前正常结算")
 
+	# ---- 位移卡：由玩家选择方向和步数
+	p1["position"] = st.pos_of(Vector2i(8, 8))
+	p2["position"] = st.pos_of(Vector2i(8, 4))
+	p1["hand"] = ["dodge"]
+	p1["energy"] = 9
+	p1["limits"]["turn"] = {"charge_window_open": true}
+	engine.emit_state()
+	main._on_play_card("dodge")
+	_check(main._pick_mode == main.PICK_CARD_MOVE, "位移卡进入方向与步数选择态")
+	_check(main._pick_cells.size() > 0, "位移卡高亮合法方向终点")
+	var dodge_dest := -1
+	for key in main._pick_cells.keys():
+		if int(key) != int(p1["position"]):
+			dodge_dest = int(key)
+			break
+	_check(dodge_dest >= 0, "位移卡存在可选择的终点")
+	if dodge_dest >= 0:
+		main._on_cell_clicked(dodge_dest)
+		_check(main._pick_mode == main.PICK_NONE, "位移卡选择后退出点选态")
+		_check(int(st.players["p1"]["position"]) == dodge_dest, "位移卡按玩家指定方向和步数移动")
+
 	# ---- 集气按钮：行动可用时启用，执行后获得能量并关闭主动走位
 	p1["hand"] = []
 	p1["energy"] = 0
