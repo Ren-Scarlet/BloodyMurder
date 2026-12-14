@@ -710,12 +710,22 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			var anchor_pos := int(kernel.state.players[anchor].get("position", from_pos))
 			var from_cell: Vector2i = kernel.state.cell_of(from_pos)
 			var anchor_cell: Vector2i = kernel.state.cell_of(anchor_pos)
-			var direction := Vector2i(signi(anchor_cell.x - from_cell.x), signi(anchor_cell.y - from_cell.y))
-			if direction == Vector2i.ZERO:
-				continue
-			if mode == "dash" or mode == "push" or mode == "backward":
-				direction = -direction
-			result = movement.preview_direction(kernel.state, pid, direction, steps, participants) if deferred else movement.move_direction(kernel.state, pid, direction, steps)
+			if mode == "forward" and bool(kernel.keyword_policy(active_card, ctx, "ranged", false)) and not bool(kernel.keyword_policy(active_card, ctx, "aimed", false)):
+				if from_cell.x != anchor_cell.x and from_cell.y != anchor_cell.y:
+					continue
+				var line_direction := Vector2i(signi(anchor_cell.x - from_cell.x), signi(anchor_cell.y - from_cell.y))
+				result = movement.preview_direction(kernel.state, pid, line_direction, steps, participants) if deferred else movement.move_direction(kernel.state, pid, line_direction, steps)
+			elif mode == "forward" or mode == "pull" or mode == "toward":
+				result = movement.preview_toward(kernel.state, pid, anchor, steps) if deferred else movement.move_toward(kernel.state, pid, anchor, steps)
+			elif mode == "backward":
+				result = movement.preview_away(kernel.state, pid, anchor, steps) if deferred else movement.move_away(kernel.state, pid, anchor, steps)
+			else:
+				var direction := Vector2i(signi(anchor_cell.x - from_cell.x), signi(anchor_cell.y - from_cell.y))
+				if direction == Vector2i.ZERO:
+					continue
+				if mode == "dash" or mode == "push":
+					direction = -direction
+				result = movement.preview_direction(kernel.state, pid, direction, steps, participants) if deferred else movement.move_direction(kernel.state, pid, direction, steps)
 		if not bool(result.get("ok", false)):
 			continue
 		if deferred:
