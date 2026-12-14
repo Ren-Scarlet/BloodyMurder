@@ -626,6 +626,51 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			continue
 		var movement := BattleMovementScript.new()
 		var result: Dictionary = {"ok": false}
+		var active_card: Dictionary = ctx.get("card", {})
+		var drag_enabled := mode == "drag" or bool(kernel.keyword_policy(active_card, ctx, "drag", false))
+		if drag_enabled:
+			var drag_target := str(ctx.get("target_id", ""))
+			if drag_target == "" or drag_target == pid or not kernel.state.players.has(drag_target):
+				continue
+			var target_unit: Dictionary = kernel.state.players[drag_target]
+			var target_flags: Dictionary = target_unit.get("flags", {})
+			if bool((kernel.control_of(drag_target) as Dictionary).get("no_move", false)) or bool(target_flags.get("move_locked", false)):
+				kernel.state.log({"type": "MOVE_BLOCKED", "player": drag_target, "reason": "drag_target_locked"})
+				continue
+			var direction := Vector2i.ZERO
+			var choice: Dictionary = ctx.get("move_choice", {})
+			if mode == "dash" and choice.has("to"):
+				var choice_cell: Vector2i = kernel.state.cell_of(int(choice["to"]))
+				var origin_cell: Vector2i = kernel.state.cell_of(int(unit.get("position", -1)))
+				var delta: Vector2i = choice_cell - origin_cell
+				if delta.x == 0 or delta.y == 0:
+					direction = Vector2i(signi(delta.x), signi(delta.y))
+			else:
+				var anchor_pos := int(target_unit.get("position", -1))
+				var origin_pos := int(unit.get("position", -1))
+				var anchor_cell: Vector2i = kernel.state.cell_of(anchor_pos)
+				var origin_cell: Vector2i = kernel.state.cell_of(origin_pos)
+				direction = Vector2i(signi(anchor_cell.x - origin_cell.x), signi(anchor_cell.y - origin_cell.y))
+				if mode == "dash" or mode == "push" or mode == "backward":
+					direction = -direction
+			if direction == Vector2i.ZERO:
+				continue
+			var pair_intents: Array = movement.preview_drag_pair(kernel.state, pid, drag_target, direction, steps)
+			if pair_intents.is_empty():
+				continue
+			if deferred:
+				for pair_intent in pair_intents:
+					pair_intent["mode"] = "drag"
+					(ctx["movement_intents"] as Array).append(pair_intent)
+			else:
+				var pair_results: Array = movement.resolve_simultaneous(kernel.state, pair_intents)
+				for pair_result in pair_results:
+					if not bool(pair_result.get("applied", false)):
+						continue
+					var moved_id := str(pair_result["pid"])
+					kernel.state.log({"type": "MOVE", "player": moved_id, "from": int(pair_result["from"]), "to": int(pair_result["to"]), "mode": "drag"})
+					kernel.emit_event("unit_moved", {"source_id": moved_id, "owner_id": moved_id, "target_id": moved_id, "from": int(pair_result["from"]), "to": int(pair_result["to"]), "path": pair_result.get("path", []), "state": kernel.state})
+			continue
 		if mode == "teleport" and op.has("cell"):
 			result = movement.preview_teleport(kernel.state, pid, int(op["cell"])) if deferred else movement.teleport(kernel.state, pid, int(op["cell"]))
 		elif mode == "jump":
@@ -648,7 +693,7 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			var direction := Vector2i(signi(anchor_cell.x - from_cell.x), signi(anchor_cell.y - from_cell.y))
 			if direction == Vector2i.ZERO:
 				continue
-			if mode == "dash" or mode == "push":
+			if mode == "dash" or mode == "push" or mode == "backward":
 				direction = -direction
 			result = movement.preview_direction(kernel.state, pid, direction, steps, participants) if deferred else movement.move_direction(kernel.state, pid, direction, steps)
 		if not bool(result.get("ok", false)):
