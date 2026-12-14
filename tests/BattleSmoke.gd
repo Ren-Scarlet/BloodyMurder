@@ -556,7 +556,7 @@ func _test_pick_and_move() -> void:
 	Ops.remove_status(k, "p2", "untargetable")
 
 	# ---------------- 主动走位
-	_assert(k.move_range_of("p1") == 3, "模板角色移动力为 3")
+	_assert(k.move_range_of("p1") == 5, "每回合移动力固定为 5")
 	var dest: int = k.state.pos_of(Vector2i(3, 4))
 	_assert(k.can_move_to("p1", dest), "移动力内的空格可达")
 	_assert(not k.can_move_to("p1", k.state.pos_of(Vector2i(2, 0))), "超出移动力的格子不可达")
@@ -564,11 +564,11 @@ func _test_pick_and_move() -> void:
 
 	_assert(k.move_unit("p1", dest), "第一次主动走位成功")
 	_assert(int(p1["position"]) == dest, "走位后位置已更新")
-	_assert(k.move_range_of("p1") == 2, "移动 1 格后剩余 2 点移动力")
+	_assert(k.move_range_of("p1") == 4, "移动 1 格后剩余 4 点移动力")
 	var second_dest: int = k.state.pos_of(Vector2i(3, 3))
 	_assert(k.move_unit("p1", second_dest), "同回合可以再次走位")
-	_assert(k.move_range_of("p1") == 1, "第二次走位后剩余 1 点移动力")
-	_assert(not k.move_unit("p1", k.state.pos_of(Vector2i(5, 3))), "超过剩余移动点的走位被拒绝")
+	_assert(k.move_range_of("p1") == 3, "第二次走位后剩余 3 点移动力")
+	_assert(not k.move_unit("p1", k.state.pos_of(Vector2i(7, 3))), "超过剩余移动点的走位被拒绝")
 
 	var after: Array = k.target_candidates(sword["target"], base_ctx.duplicate().merged({"card": sword}))
 	_assert(after == ["p2"], "走位后射程按新位置重新判定")
@@ -576,7 +576,7 @@ func _test_pick_and_move() -> void:
 	# 回合轮转后恢复移动次数
 	k.end_turn("p1")
 	k.end_turn("p2")
-	_assert(k.move_range_of("p1") == 3, "新回合恢复移动次数")
+	_assert(k.move_range_of("p1") == 5, "新回合恢复 5 点移动力")
 
 	# 定身状态不能主动移动
 	Ops.apply_status(k, "p1", "root", 1, 1, "p2")
