@@ -113,6 +113,19 @@ func _install_cards() -> void:
 		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
 		"ops": [{"op": "damage", "amount": 3, "target": "caster"}]
 	})
+	_card("t_clash_3_main", {
+		"name": "测试比拼主卡 3", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [{"op": "damage", "amount": 3, "target": "selected"}]
+	})
+	_card("t_clash_4_response", {
+		"name": "测试比拼响应 4", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击", "响应"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "damage", "amount": 4, "target": "caster"}]
+	})
 	_card("t_clash_3_multi", {
 		"name": "测试比拼 3+1+1", "cost": 1, "level": 1,
 		"type": "attack", "tags": ["攻击", "响应"], "keywords": ["多段/多次伤害"],
@@ -247,7 +260,7 @@ func _test_clash_damage_comparison() -> void:
 	_ok_if(int(k.state.players["p1"]["hp"]) == hp1, "4 对 3：高伤害方不承受反击伤害")
 
 	# 3 对 4：原攻击方成为低伤害方，承受差值 1。
-	var k2 = _battle({"p1": ["t_clash_3"], "p2": ["t_clash_4"], "p3": [], "p4": []}, 5121)
+	var k2 = _battle({"p1": ["t_clash_3_main"], "p2": ["t_clash_4_response"], "p3": [], "p4": []}, 5121)
 	var hp1b := int(k2.state.players["p1"]["hp"])
 	var hp2b := int(k2.state.players["p2"]["hp"])
 	k2.play_card("p1", "t_clash_3", "p2")
