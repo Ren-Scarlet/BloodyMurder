@@ -672,6 +672,7 @@ func _track_triggers(tid: String, pos_before: int, was_hit: bool) -> void:
 			if not unique_effects.has(str(effect)):
 				unique_effects.append(str(effect))
 		var record := {
+			"source_id": actor_id,
 			"target_id": tid,
 			"triggers": unique_triggers,
 			"effects": unique_effects,
