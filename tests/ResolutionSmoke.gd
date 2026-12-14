@@ -32,6 +32,7 @@ func _initialize() -> void:
 	_test_push_breaks_range()
 	_test_ally_strike_blocked()
 	_test_counter_cancels_before_effects()
+	_test_damage_response_window()
 	_test_mutual_kill()
 	_test_follow_up_async()
 	_test_follow_up_cancel_and_unmatched()
@@ -96,6 +97,35 @@ func _install_cards() -> void:
 		"target": "self",
 		"ops": [{"op": "damage", "amount": 3,
 			"target": {"side": "enemy", "range": 3, "select": "single"}}]
+	})
+	_card("t_damage_segments", {
+		"name": "测试多段攻击", "cost": 1, "level": 1, "range": 3,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [{"op": "damage", "segments": [2, 1]}]
+	})
+	_card("t_damage_shield", {
+		"name": "测试受伤加盾", "cost": 1, "level": 1,
+		"type": "ability", "tags": ["响应", "防御"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["before_damage"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "shield", "amount": 2, "target": "self"}]
+	})
+	_card("t_damage_cancel", {
+		"name": "测试受伤取消", "cost": 1, "level": 1,
+		"type": "ability", "tags": ["响应", "防御"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["before_damage"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "cancel", "reason": "damage_response"}]
+	})
+	_card("t_attack_with_front_effect", {
+		"name": "测试前置效果与伤害", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [
+			{"op": "shield", "amount": 1, "target": "caster"},
+			{"op": "damage", "amount": 3}
+		]
 	})
 
 
@@ -225,6 +255,48 @@ func _test_mutual_kill() -> void:
 
 
 # ---------------------------------------------------------------- 7. 追打必须等待异步 UI 回调
+
+# ---------------------------------------------------------------- 受伤响应窗口
+
+func _test_damage_response_window() -> void:
+	# 多段伤害只询问目标一次；响应护盾在所有伤害段之前生效。
+	var k = _battle({"p1": ["t_damage_segments"], "p2": ["t_damage_shield"], "p3": [], "p4": []}, 5111)
+	k.state.players["p2"]["energy"] = 10
+	var hp_before := int(k.state.players["p2"]["hp"])
+	var prompts: Array = []
+	k.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		if str(prompt.get("kind", "")) == "DAMAGE_REACTION":
+			prompts.append(str(prompt.get("player_id", "")))
+			callback.call({"index": 1})
+		else:
+			callback.call({"index": 0})
+	k.play_card("p1", "t_damage_segments", "p2")
+	_ok_if(prompts == ["p2"], "多段伤害只为实际受击目标开启一次受伤响应窗口")
+	_ok_if(int(k.state.players["p2"]["hp"]) == hp_before - 1, "防御响应先获得 2 点护盾，再承受 2+1 多段伤害")
+	_ok_if(int(k.state.players["p2"]["shield"]) == 0, "多段伤害消耗响应获得的护盾")
+	_ok_if(not (k.state.players["p2"]["hand"] as Array).has("t_damage_shield"), "受伤响应卡从手牌移出")
+	_ok_if((k.state.players["p2"]["discard"] as Array).has("t_damage_shield"), "受伤响应卡进入弃牌堆")
+	_ok_if(int(k.state.players["p2"]["energy"]) == 9, "受伤响应正确支付费用")
+
+	# cancel 只取消当前目标的伤害，不取消整张攻击卡的前置效果与结算。
+	var k2 = _battle({"p1": ["t_attack_with_front_effect"], "p2": ["t_damage_cancel"], "p3": [], "p4": []}, 5112)
+	k2.state.players["p2"]["energy"] = 10
+	var hp2 := int(k2.state.players["p2"]["hp"])
+	var p1_shield_before := int(k2.state.players["p1"]["shield"])
+	k2.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		if str(prompt.get("kind", "")) == "DAMAGE_REACTION":
+			callback.call({"index": 1})
+		else:
+			callback.call({"index": 0})
+	k2.play_card("p1", "t_attack_with_front_effect", "p2")
+	_ok_if(int(k2.state.players["p2"]["hp"]) == hp2, "受伤响应 cancel 阻止伤害落地")
+	_ok_if(int(k2.state.players["p1"]["shield"]) == p1_shield_before + 1, "受伤响应 cancel 不会回滚攻击卡前置效果")
+	var was_countered := false
+	for entry in k2.state.action_log:
+		if str((entry as Dictionary).get("type", "")) == "CARD_COUNTERED":
+			was_countered = true
+	_ok_if(not was_countered, "受伤响应 cancel 不会错误取消整张攻击卡")
+
 
 func _test_follow_up_async() -> void:
 	_card("t_follow_up", {
