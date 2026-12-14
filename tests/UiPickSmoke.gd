@@ -174,7 +174,7 @@ func _run(main) -> void:
 	# ---- 集气按钮：行动可用时启用，执行后获得能量并关闭主动走位
 	p1["hand"] = []
 	p1["energy"] = 0
-	p1["limits"]["turn"] = {}
+	p1["limits"]["turn"] = {"charge_window_open": true}
 	engine.emit_state()
 	_check(main._charge_button != null and not main._charge_button.disabled, "当前行动者可用集气按钮")
 	var energy_before_charge := int(p1["energy"])
