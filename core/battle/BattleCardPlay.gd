@@ -54,6 +54,8 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 		"follow_up": bool(play_ctx.get("follow_up", false)),
 		"state": state
 	}
+	if play_ctx.has("move_choice"):
+		ctx["move_choice"] = play_ctx["move_choice"]
 	if kernel._card_needs_target(card):
 		var targets: Array = kernel.resolve_targets(card.get("target", "others"), ctx)
 		if targets.is_empty():
