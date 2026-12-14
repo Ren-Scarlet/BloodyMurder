@@ -385,7 +385,8 @@ func _exec_damage_reaction(rcard: Dictionary, rctx: Dictionary, damage_ctx: Dict
 # 实际目标在移动后确认、伤害落地前，只有该受击目标能打出 before_damage 响应。
 # 每个结算目标只开一次窗口；多段伤害共用这次防御结果。
 func _collect_damage_reaction(target_id: String, callback: Callable) -> void:
-	if _should_stop() or _no_response or _ops_of_phase(card, PHASE_DAMAGE).is_empty() or not state.is_alive(target_id):
+	var is_attack := (card.get("tags", []) as Array).has("攻击") or str(card.get("type", "")) == "attack"
+	if _should_stop() or _no_response or not is_attack or _ops_of_phase(card, PHASE_DAMAGE).is_empty() or not state.is_alive(target_id):
 		callback.call({})
 		return
 	var cand := _reaction_of(target_id, "before_damage")
