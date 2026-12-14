@@ -85,10 +85,10 @@ func mulligan(player_id: String, discard_indices: Array) -> int:
 		return 0
 	return kernel.mulligan(player_id, discard_indices)
 
-func play_card(player_id: String, card_id: String, target_id: String = "") -> bool:
+func play_card(player_id: String, card_id: String, target_id: String = "", play_ctx: Dictionary = {}) -> bool:
 	if kernel == null:
 		return false
-	return kernel.play_card(player_id, card_id, target_id)
+	return kernel.play_card(player_id, card_id, target_id, play_ctx)
 
 # 当前实际费用（含费用修正），UI 显示与校验都用它
 func cost_of(player_id: String, card_id: String) -> int:
@@ -170,6 +170,27 @@ func reachable_cells(player_id: String) -> Array:
 		if kernel.can_move_to(player_id, pos):
 			out.append(pos)
 	return out
+
+func card_needs_directional_move(player_id: String, card_id: String) -> bool:
+	var card: Dictionary = card_info(player_id, card_id)
+	if card.is_empty() or str(card.get("target", "self")) != "self":
+		return false
+	for op in card.get("ops", []):
+		if op is Dictionary and str(op.get("op", "")) == "move" and str(op.get("mode", "dash")) == "dash":
+			return true
+	return false
+
+func card_move_cells(player_id: String, card_id: String) -> Array:
+	if kernel == null:
+		return []
+	var card: Dictionary = card_info(player_id, card_id)
+	var max_steps := 0
+	for op in card.get("ops", []):
+		if op is Dictionary and str(op.get("op", "")) == "move" and str(op.get("mode", "dash")) == "dash":
+			max_steps = maxi(max_steps, int(op.get("distance", 1)))
+	if max_steps <= 0:
+		return []
+	return kernel.directional_move_cells(player_id, max_steps)
 
 func move_unit(player_id: String, to_pos: int) -> bool:
 	if kernel == null:
