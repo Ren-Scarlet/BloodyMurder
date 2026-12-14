@@ -261,10 +261,13 @@ func _test_clash_damage_comparison() -> void:
 
 	# 3 对 4：原攻击方成为低伤害方，承受差值 1。
 	var k2 = _battle({"p1": ["t_clash_3_main"], "p2": ["t_clash_4_response"], "p3": [], "p4": []}, 5121)
+	k2.state.players["p1"]["energy"] = 10
+	k2.state.players["p2"]["energy"] = 10
 	var hp1b := int(k2.state.players["p1"]["hp"])
 	var hp2b := int(k2.state.players["p2"]["hp"])
-	k2.play_card("p1", "t_clash_3", "p2")
-	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 1, "3 对 4：低伤害攻击方承受 1 点差值")
+	var played_reverse: bool = k2.play_card("p1", "t_clash_3_main", "p2")
+	_ok_if(played_reverse, "3 对 4：反向比拼攻击卡成功打出")
+	_ok_if(int(k2.state.players["p1"]["hp"]) == hp1b - 1, "3 对 4：低伤害攻击方承受 1 点差值（掉 %d）" % (hp1b - int(k2.state.players["p1"]["hp"])))
 	_ok_if(int(k2.state.players["p2"]["hp"]) == hp2b, "3 对 4：高伤害响应方不承受完整反击伤害")
 
 	# 4 对 3+1+1：只比较首段，后续两段照常造成伤害。
