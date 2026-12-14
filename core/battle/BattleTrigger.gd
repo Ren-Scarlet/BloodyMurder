@@ -15,7 +15,7 @@ const SUPPORTED_EVENTS: Array[String] = [
 	"shield_gained", "modifier_added", "resource_changed", "max_hp_changed", "charge_action",
 	"before_status", "status_applied", "status_removed", "status_expired",
 	"cards_discarded", "unit_moved", "unit_killed", "unit_revived",
-	"omen_applied", "global_effect", "card_sealed"
+	"card_sealed"
 ]
 
 
