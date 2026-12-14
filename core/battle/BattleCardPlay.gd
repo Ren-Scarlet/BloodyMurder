@@ -73,6 +73,7 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 	(unit["discard"] as Array).append(card_id)
 	state.log({"type": "PLAY_CARD", "player": pid, "card": card_id, "target": target_id})
 	kernel.note_card_played(pid, card, target_id)
+	kernel.close_charge_window(pid, "card")
 	if bool(kernel.keyword_policy(card, ctx, "delay", false)):
 		kernel.emit_event("card_played", ctx)
 		(unit.get("pending", []) as Array).append({
