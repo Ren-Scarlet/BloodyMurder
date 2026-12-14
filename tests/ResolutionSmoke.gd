@@ -421,6 +421,25 @@ func _test_follow_up_multi_target_and_chain() -> void:
 	k2.open_follow_up(source_record, "p1", ["p2"])
 	_ok_if((k2.state.players["p1"]["discard"] as Array).has("t_follow_effect_match"), "追打条件支持匹配实际效果类型")
 
+	# 目标身上的真实受击状态也会成为目标级追打触发。
+	_card("t_follow_state_match", {
+		"name": "测试受击状态追打", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": [],
+		"target": "self", "follow_up": ["prone"], "ops": []
+	})
+	var k_state = _battle({"p1": ["t_strike", "t_follow_state_match"]}, 5116)
+	k_state.state.players["p2"]["statuses"]["prone"] = 1
+	var state_prompts := 0
+	k_state.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		if str(prompt.get("kind", "")) == "FOLLOW_UP":
+			state_prompts += 1
+			callback.call({"index": 1})
+		else:
+			callback.call({"index": 0})
+	k_state.play_card("p1", "t_strike")
+	_ok_if(state_prompts == 1, "目标实际拥有倒地受击状态时触发对应追打条件")
+	_ok_if((k_state.state.players["p1"]["discard"] as Array).has("t_follow_state_match"), "受击状态匹配的追打卡立即打出")
+
 	# 先手没有候选时，临时先手交给对手；对手可连续追打，直到没有触发或达到深度上限。
 	_card("t_chain_attack", {
 		"name": "测试连锁追打", "cost": 0, "level": 1,
