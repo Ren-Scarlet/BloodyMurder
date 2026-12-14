@@ -73,10 +73,10 @@ func move_direction(state, pid: String, direction: Vector2i, steps: int) -> Dict
 	state.players[pid]["position"] = to_pos
 	return {"ok": true, "from": from_pos, "to": to_pos, "cost": path.size(), "path": path}
 
-func teleport(state, pid: String, to_pos: int) -> Dictionary:
+func teleport(state, pid: String, to_pos: int, allow_occupied: bool = false) -> Dictionary:
 	if state == null or not state.is_alive(pid):
 		return {"ok": false}
-	if not state.in_bounds(state.cell_of(to_pos)) or not state.is_cell_free(to_pos):
+	if not state.in_bounds(state.cell_of(to_pos)) or (not allow_occupied and not state.is_cell_free(to_pos)):
 		return {"ok": false}
 	var from_pos := int(state.players[pid].get("position", -1))
 	if from_pos == to_pos:
