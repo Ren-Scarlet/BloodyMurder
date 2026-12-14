@@ -26,6 +26,7 @@ var charges_per_turn: int = 1
 # moves_per_turn = 0 时关闭主动走位；大于 0 时作为总开关，不再限制走位次数。
 # 角色 move 字段是每回合移动点池；每次移动按曼哈顿距离扣除，可拆分多次使用。
 var moves_per_turn: int = 1
+var move_points_per_turn: int = 5
 var fill_deck_size: int = 30          # 没有自带卡组时，循环填充到多少张
 var max_rounds: int = 200             # 防死循环
 var win_by_team: bool = true          # true=按队伍最后存活；false=按击杀数
