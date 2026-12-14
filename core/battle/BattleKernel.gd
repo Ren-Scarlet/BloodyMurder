@@ -690,6 +690,10 @@ func current_card() -> Dictionary:
 func script_of(pid: String):
 	return _scripts.get(pid, null)
 
+func record_log(entry: Dictionary) -> void:
+	if state != null:
+		state.log(entry)
+
 func warn(msg: String) -> void:
 	_warnings.append(msg)
 	push_warning("[BattleKernel] " + msg)
