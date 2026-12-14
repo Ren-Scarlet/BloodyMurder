@@ -668,7 +668,12 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 					drag_direction = -drag_direction
 			if drag_direction == Vector2i.ZERO:
 				continue
-			var pair_intents: Array = movement.preview_drag_pair(kernel.state, pid, drag_target, drag_direction, steps)
+			var drag_steps := steps
+			if bool(kernel.keyword_policy(active_card, ctx, "ranged", false)):
+				var attack_range := int(active_card.get("range", 0))
+				var traveled := kernel.state.distance(int(unit.get("position", -1)), int(target_unit.get("position", -1)))
+				drag_steps = maxi(0, attack_range - traveled)
+			var pair_intents: Array = movement.preview_drag_pair(kernel.state, pid, drag_target, drag_direction, drag_steps)
 			if pair_intents.is_empty():
 				continue
 			if deferred:
