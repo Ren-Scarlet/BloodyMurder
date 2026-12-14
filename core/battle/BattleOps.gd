@@ -612,6 +612,8 @@ static func _set_aside_exclusive(kernel, op: Dictionary, ctx: Dictionary) -> voi
 static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	var mode := str(op.get("mode", "dash"))
 	var steps := maxi(0, int(op.get("distance", 1)))
+	var deferred := bool(ctx.get("defer_movement", false))
+	var participants: Array = ctx.get("movement_participants", [])
 	for tid in _ids(kernel, op, ctx, "self"):
 		var pid := str(tid)
 		if not kernel.state.players.has(pid):
@@ -622,17 +624,19 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 		if not is_teleport and (bool((kernel.control_of(pid) as Dictionary).get("no_move", false)) or bool(flags.get("move_locked", false))):
 			kernel.state.log({"type": "MOVE_BLOCKED", "player": pid, "reason": "control_or_intercept"})
 			continue
+		var movement := BattleMovementScript.new()
 		var result: Dictionary = {"ok": false}
 		if mode == "teleport" and op.has("cell"):
-			result = BattleMovementScript.new().teleport(kernel.state, pid, int(op["cell"]))
+			result = movement.preview_teleport(kernel.state, pid, int(op["cell"])) if deferred else movement.teleport(kernel.state, pid, int(op["cell"]))
 		elif mode == "jump":
 			var jump_target := _move_anchor(kernel, op, ctx, pid, mode)
 			if jump_target == "" or not kernel.state.players.has(jump_target):
 				continue
 			var jump_pos := int(kernel.state.players[jump_target].get("position", -1))
-			result = BattleMovementScript.new().teleport(kernel.state, pid, jump_pos, true)
+			result = movement.preview_teleport(kernel.state, pid, jump_pos, true) if deferred else movement.teleport(kernel.state, pid, jump_pos, true)
 		elif mode == "dash" and ctx.get("move_choice", {}) is Dictionary and (ctx.get("move_choice", {}) as Dictionary).has("to"):
-			result = BattleMovementScript.new().move_to_choice(kernel.state, pid, int((ctx["move_choice"] as Dictionary)["to"]), steps)
+			var choice_pos := int((ctx["move_choice"] as Dictionary)["to"])
+			result = movement.preview_choice(kernel.state, pid, choice_pos, steps, participants) if deferred else movement.move_to_choice(kernel.state, pid, choice_pos, steps)
 		else:
 			var anchor := _move_anchor(kernel, op, ctx, pid, mode)
 			if anchor == "" or not kernel.state.players.has(anchor):
@@ -646,8 +650,13 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 				continue
 			if mode == "dash" or mode == "push":
 				direction = -direction
-			result = BattleMovementScript.new().move_direction(kernel.state, pid, direction, steps)
+			result = movement.preview_direction(kernel.state, pid, direction, steps, participants) if deferred else movement.move_direction(kernel.state, pid, direction, steps)
 		if not bool(result.get("ok", false)):
+			continue
+		if deferred:
+			result["pid"] = pid
+			result["mode"] = mode
+			(ctx["movement_intents"] as Array).append(result)
 			continue
 		kernel.state.log({"type": "MOVE", "player": pid, "from": int(result["from"]), "to": int(result["to"]), "mode": mode})
 		kernel.emit_event("unit_moved", {
