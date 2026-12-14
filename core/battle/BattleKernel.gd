@@ -5,6 +5,7 @@ const BattleFlowController = preload("res://core/battle/BattleFlow.gd")
 const BattleActionController = preload("res://core/battle/BattleAction.gd")
 const BattleTriggerController = preload("res://core/battle/BattleTrigger.gd")
 const BattleFollowUpController = preload("res://core/battle/BattleFollowUp.gd")
+const BattleOutcomeController = preload("res://core/battle/BattleOutcome.gd")
 #
 # 战斗内核：动作流水线 + 事件派发 + 胜负判定。
 #
@@ -22,6 +23,7 @@ var _flow = null
 var _action = null
 var _trigger = null
 var _follow_up = null
+var _outcome = null
 
 var _scripts: Dictionary = {}     # unit_id -> CharacterScript
 var _card_stack: Array = []
@@ -41,6 +43,8 @@ func setup(p_content, p_rules: BattleRules = null) -> void:
 	_trigger.setup(self)
 	_follow_up = BattleFollowUpController.new()
 	_follow_up.setup(self)
+	_outcome = BattleOutcomeController.new()
+	_outcome.setup(self)
 
 # ---------------------------------------------------------------- 开局
 
@@ -864,65 +868,8 @@ func keyword_policy(card: Dictionary, ctx: Dictionary, key: String, default_valu
 
 
 func check_death(pid: String, killer_id: String = "", opts: Dictionary = {}) -> void:
-	if state == null or not state.players.has(pid):
-		return
-	var u: Dictionary = state.players[pid]
-	if not bool(u.get("alive", false)) or int(u.get("hp", 0)) > 0:
-		return
-	# 演出卡窗口：这个窗口内不会被击败
-	if bool((u.get("flags", {}) as Dictionary).get("unbeatable", false)):
-		u["hp"] = 0
-		state.log({"type": "UNBEATABLE", "player": pid})
-		return
-	# 词条可以先一步决定「这次死亡要不要真的判」：
-	#   无视毅力 → execute=true，直接死，不给自救机会
-	#   毅力     → 带 survive 标记的状态还有层数时，吃掉一层，血留在 0 但不被击败
-	# 内核不认识这两个词条名，只认 execute 开关与状态定义里的 survive 字段。
-	var dctx := {
-		"source_id": killer_id, "owner_id": pid, "target_id": pid,
-		"execute": bool(opts.get("execute", false)),
-		"card": current_card(), "active_card": current_card(),
-		"state": state
-	}
-	emit_event("before_death", dctx)
-	if not bool(dctx.get("execute", false)):
-		var shield_sid := _survive_charge(pid)
-		if shield_sid != "":
-			_consume_one_stack(pid, shield_sid)
-			u["hp"] = 0
-			state.log({"type": "RESOLVE_KEEP", "player": pid, "status": shield_sid})
-			return
-	u["alive"] = false
-	u["hp"] = 0
-	u["statuses"] = {}
-	u["modifiers"] = []
-	if killer_id != "" and state.players.has(killer_id) and killer_id != pid:
-		state.players[killer_id]["wins"] = int(state.players[killer_id].get("wins", 0)) + 1
-	state.log({"type": "UNIT_KILLED", "player": killer_id, "target": pid})
-	emit_event("unit_killed", {"source_id": killer_id, "owner_id": pid, "target_id": pid, "killer": killer_id, "victim": pid})
-	_check_win()
-
-# 带 survive 标记的状态（毅力）还剩几次救命：返回状态 id；没有则返回空串。
-func _survive_charge(pid: String) -> String:
-	if not state.players.has(pid):
-		return ""
-	var all: Dictionary = state.players[pid].get("statuses", {})
-	for sid in all.keys():
-		var def: Dictionary = content.get_status(str(sid))
-		if bool(def.get("survive", false)) and int((all[sid] as Dictionary).get("stacks", 0)) > 0:
-			return str(sid)
-	return ""
-
-
-func _consume_one_stack(pid: String, sid: String) -> void:
-	var all: Dictionary = state.players[pid].get("statuses", {})
-	if not all.has(sid):
-		return
-	var inst: Dictionary = all[sid]
-	inst["stacks"] = int(inst.get("stacks", 0)) - 1
-	if int(inst["stacks"]) <= 0:
-		all.erase(sid)
-	state.players[pid]["statuses"] = all
+	if _outcome != null:
+		_outcome.check_death(pid, killer_id, opts)
 
 
 # ---------------------------------------------------------------- 出牌时序查询
@@ -977,26 +924,9 @@ func check_win() -> void:
 	_check_win()
 
 func _check_win() -> void:
-	if _ended:
-		return
-	var alive: Array = state.alive_ids()
-	if alive.is_empty():
-		_finish(-1)
-		return
-	if rules.win_by_team:
-		var teams: Dictionary = {}
-		for pid in alive:
-			teams[state.team_of(str(pid))] = true
-		if teams.size() <= 1:
-			_finish(int(teams.keys()[0]))
-			return
-	else:
-		for pid in alive:
-			if int(state.players[str(pid)].get("wins", 0)) >= rules.kills_to_win:
-				_finish(state.team_of(str(pid)))
-				return
-	if state.round > rules.max_rounds:
-		_finish(-1)
+	if _outcome != null:
+		_outcome.check_win()
+
 
 func _finish(team: int) -> void:
 	if _ended:
