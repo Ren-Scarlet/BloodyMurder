@@ -883,6 +883,10 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 		tctx["suppress_hit_ops"] = true
 
 	var uid := str(r["uid"]) if has_reactor else ""
+	_resolve_rush_moves(tid, rcard, has_reactor, uid)
+	if not _reachable(tid):
+		state.log({"type": "DAMAGE_SKIPPED", "target": tid, "reason": "out_of_range_after_move"})
+		return
 	var can_clash := has_reactor and not bool(damage_ctx.get("cancelled", false)) and _can_compare_clash(rcard, uid)
 	var main_profile: Dictionary = {}
 	var response_profile: Dictionary = {}
@@ -922,6 +926,35 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 	else:
 		_exec_phase(rcard, rctx, PHASE_DAMAGE)
 	kernel.pop_resolving_card()
+
+
+func _resolve_rush_moves(tid: String, response_card: Dictionary, has_reactor: bool, response_owner: String) -> void:
+	var intents: Array = []
+	var participants: Array = [actor_id]
+	if has_reactor and response_owner != "":
+		participants.append(response_owner)
+	var actor_ctx := _fork_ctx(actor_id)
+	actor_ctx["target_id"] = tid
+	actor_ctx["defer_movement"] = true
+	actor_ctx["movement_intents"] = intents
+	actor_ctx["movement_participants"] = participants
+	for op in _ops_of_phase(card, PHASE_DAMAGE, actor_id):
+		if op is Dictionary and str(op.get("op", "")) == "move":
+			BattleOps.exec(kernel, op, actor_ctx)
+	if has_reactor and state.is_alive(response_owner):
+		var response_ctx := _fork_ctx(response_owner)
+		response_ctx["target_id"] = tid
+		response_ctx["card"] = response_card
+		response_ctx["active_card"] = response_card
+		response_ctx["active_card_owner"] = response_owner
+		response_ctx["defer_movement"] = true
+		response_ctx["movement_intents"] = intents
+		response_ctx["movement_participants"] = participants
+		for op in _ops_of_phase(response_card, PHASE_DAMAGE, response_owner):
+			if op is Dictionary and str(op.get("op", "")) == "move":
+				BattleOps.exec(kernel, op, response_ctx)
+	if not intents.is_empty():
+		_emit_movement_results(BattleMovementScript.new().resolve_simultaneous(state, intents))
 
 
 func _can_compare_clash(response_card: Dictionary, response_owner: String) -> bool:
@@ -1065,7 +1098,11 @@ func _do_after(it: Dictionary) -> void:
 func _exec_phase(card_def: Dictionary, base_ctx: Dictionary, phase: String) -> void:
 	base_ctx["state"] = state
 	base_ctx["api"] = kernel
-	for op in _ops_of_phase(card_def, phase):
+	var owner := str(base_ctx.get("owner_id", actor_id))
+	var rush := bool(kernel.keyword_policy(card_def, _fork_ctx(owner), "rush", false))
+	for op in _ops_of_phase(card_def, phase, owner):
+		if phase == PHASE_DAMAGE and rush and str(op.get("op", "")) == "move":
+			continue
 		BattleOps.exec(kernel, op, base_ctx)
 		if cancelled or not kernel.is_running():
 			return
