@@ -104,14 +104,17 @@ func start(players: Array, deck_pool: Array = [], p_seed: int = 0) -> bool:
 			_running = false
 			return false
 		var team_key := str(state.team_of(str(uid)))
-		if aid_owners.has(team_key):
-			warn("同队不能携带同名援助: " + aid_id)
+		var aid_name := str(aid_card.get("name", aid_id))
+		var uniqueness_key := team_key + ":" + aid_name
+		if aid_owners.has(uniqueness_key):
+			warn("同队不能携带同名援助: " + aid_name)
 			_running = false
 			return false
-		aid_owners[team_key] = true
-		state.team_aids[team_key] = {
+		aid_owners[uniqueness_key] = true
+		state.aids[str(uid)] = {
 			"card_id": aid_id,
 			"owner_id": str(uid),
+			"team": int(state.team_of(str(uid))),
 			"cooldown_remaining": 0
 		}
 	for uid in state.order:
@@ -241,10 +244,9 @@ func end_turn(pid: String) -> bool:
 func can_use_aid(pid: String) -> bool:
 	if state == null or not is_running() or not state.is_alive(pid):
 		return false
-	var team_key := str(state.team_of(pid))
-	if not state.team_aids.has(team_key):
+	if not state.aids.has(pid):
 		return false
-	var aid: Dictionary = state.team_aids[team_key]
+	var aid: Dictionary = state.aids[pid]
 	if str(aid.get("owner_id", "")) != pid:
 		return false
 	if int(aid.get("cooldown_remaining", 0)) > 0:
@@ -259,8 +261,7 @@ func can_use_aid(pid: String) -> bool:
 func use_aid(pid: String) -> bool:
 	if not can_use_aid(pid):
 		return false
-	var team_key := str(state.team_of(pid))
-	var aid: Dictionary = state.team_aids[team_key]
+	var aid: Dictionary = state.aids[pid]
 	var card_id := str(aid.get("card_id", ""))
 	var card: Dictionary = content.get_card(card_id).duplicate(true)
 	var ctx := {
@@ -281,566 +282,37 @@ func use_aid(pid: String) -> bool:
 	leave_resolution()
 	if not was_resolving:
 		state.phase = "ACTION"
-	aid = state.team_aids[team_key]
+	aid = state.aids[pid]
 	aid["cooldown_remaining"] = maxi(0, int(card.get("cooldown", card.get("cooldown_rounds", 0))))
-	state.team_aids[team_key] = aid
+	state.aids[pid] = aid
 	state.log({"type": "AID_USED", "player": pid, "team": state.team_of(pid), "card": card_id})
 	emit_event("aid_used", ctx)
 	changed.emit()
 	return true
 
-func modify_aid_cooldown(team: int, amount: int) -> int:
+func modify_aid_cooldown(team: int, amount: int, aid_id: String = "", mode: String = "reduce") -> int:
 	if state == null:
 		return 0
-	var team_key := str(team)
-	if not state.team_aids.has(team_key):
-		return 0
-	var aid: Dictionary = state.team_aids[team_key]
-	var before := int(aid.get("cooldown_remaining", 0))
-	aid["cooldown_remaining"] = maxi(0, before - amount)
-	state.team_aids[team_key] = aid
-	var changed_by := before - int(aid["cooldown_remaining"])
-	if changed_by != 0:
-		state.log({"type": "AID_COOLDOWN_CHANGED", "team": team, "amount": changed_by, "card": str(aid.get("card_id", ""))})
-	return changed_by
-
-func _tick_aid_cooldowns() -> void:
-	if state == null:
-		return
-	for team_key in state.team_aids.keys():
-		var aid: Dictionary = state.team_aids[team_key]
+	var total_changed := 0
+	for owner_id in state.aids.keys():
+		var aid: Dictionary = state.aids[str(owner_id)]
+		if int(aid.get("team", -1)) != team:
+			continue
+		if aid_id != "" and str(aid.get("card_id", "")) != aid_id:
+			continue
 		var before := int(aid.get("cooldown_remaining", 0))
-		if before > 0:
-			aid["cooldown_remaining"] = before - 1
-			state.team_aids[team_key] = aid
-			state.log({"type": "AID_COOLDOWN_TICK", "team": int(team_key), "remaining": before - 1})
+		var after := before
+		match mode:
+			"increase":
+				after = before + maxi(0, amount)
+			"set":
+				after = maxi(0, amount)
+			_:
+				after = maxi(0, before - maxi(0, amount))
+		aid["cooldown_remaining"] = after
+		state.aids[str(owner_id)] = aid
+		total_changed += absi(after - before)
+		if after != before:
+			state.log({"type": "AID_COOLDOWN_CHANGED", "player": str(owner_id), "team": team, "remaining": after, "card": str(aid.get("card_id", ""))})
+	return total_changed
 
-# ---------------------------------------------------------------- 主动走位
-
-# 本回合这个单位最多还能走几格；0 = 不能走。
-# UI 用它高亮可达格，和 move_unit 的判定共用同一处规则。
-func move_range_of(pid: String) -> int:
-	if state == null or not state.is_alive(pid) or rules.moves_per_turn <= 0:
-		return 0
-	var u: Dictionary = state.players.get(pid, {})
-	if u.is_empty() or bool(control_of(pid).get("no_move", false)):
-		return 0
-	# 集气占用了本回合的机动：只有主动走位被禁，卡牌里的位移仍然生效。
-	if rules.charge_blocks_move and int((u.get("limits", {}).get("turn", {}) as Dictionary).get("charged", 0)) > 0:
-		return 0
-	return maxi(0, int(u.get("move_remaining", u.get("move_points", 3))))
-
-func can_move_to(pid: String, to_pos: int) -> bool:
-	var reach := move_range_of(pid)
-	if reach <= 0:
-		return false
-	var u: Dictionary = state.players.get(pid, {})
-	var from_pos := int(u.get("position", -1))
-	if to_pos == from_pos:
-		return false
-	if not state.in_bounds(state.cell_of(to_pos)) or not state.is_cell_free(to_pos):
-		return false
-	return state.distance(from_pos, to_pos) <= reach
-
-# 棋盘上主动移动（不经过卡牌）。走位是行动，会消耗本回合的移动次数，但不动能量。
-func move_unit(pid: String, to_pos: int) -> bool:
-	if not _can_act(pid):
-		return false
-	if not can_move_to(pid, to_pos):
-		state.log({"type": "MOVE_REJECTED", "player": pid, "to": to_pos})
-		return false
-	var u: Dictionary = state.players[pid]
-	var from_pos := int(u.get("position", -1))
-	var cost := state.distance(from_pos, to_pos)
-	var remaining := int(u.get("move_remaining", u.get("move_points", 3)))
-	if cost <= 0 or cost > remaining:
-		return false
-	u["move_remaining"] = remaining - cost
-	u["position"] = to_pos
-	state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos, "cost": cost, "remaining": int(u["move_remaining"])})
-	emit_event("unit_moved", {
-		"source_id": pid, "owner_id": pid, "target_id": pid,
-		"from": from_pos, "to": to_pos
-	})
-	changed.emit()
-	return true
-
-# ---------------------------------------------------------------- 规则查询
-
-# 这张卡「此刻」会以什么形态结算（含派生/条件升级）。
-# UI 查询目标、显示费用都用它，保证和真正打出去时完全一致。
-func preview_card(pid: String, card_id: String) -> Dictionary:
-	if content == null:
-		return {}
-	var card: Dictionary = content.get_card(card_id)
-	if card.is_empty():
-		return {}
-	if state == null or not state.players.has(pid):
-		return card
-	return _derived_card(pid, card)
-
-# 查询某个选择器此刻的完整合法候选（给 UI 高亮用）
-func target_candidates(selector, ctx: Dictionary) -> Array:
-	if state == null or content == null:
-		return []
-	return BattleTarget.candidates(state, content, self, selector, ctx)
-
-# 这张卡是否需要玩家手动点一个目标。
-# 群体、自动选最近、随机目标都不需要点选；自己/友方增益也不需要。
-func needs_pick(card: Dictionary) -> bool:
-	return _card_rules.needs_pick(card)
-func pick_selector(card: Dictionary):
-	return _card_rules.pick_selector(card)
-func _selector_needs_pick(selector) -> bool:
-	return _card_rules.selector_needs_pick(selector)
-func _find_pick_selector(ops: Array, forward_distance: int):
-	return _card_rules.find_pick_selector(ops, forward_distance)
-func _next_alive(pid: String) -> Dictionary:
-	var idx := state.order.find(pid)
-	if idx < 0:
-		return {"id": "", "wrapped": false}
-	var n := state.order.size()
-	for off in range(1, n + 1):
-		var i := (idx + off) % n
-		var cand := str(state.order[i])
-		# 分身只是「可被选中的目标」，不占出手顺位
-		if state.is_alive(cand) and not state.is_clone(cand):
-			return {"id": cand, "wrapped": i <= idx}
-	return {"id": "", "wrapped": true}
-
-func _tick_unit(pid: String) -> void:
-	if not state.players.has(pid):
-		return
-	var u: Dictionary = state.players[pid]
-	var statuses: Dictionary = u.get("statuses", {})
-	for sid in statuses.keys():
-		var s: Dictionary = statuses[sid]
-		var dur := int(s.get("duration", 0))
-		if dur < 0:
-			continue                      # 负数 = 永久，直到被 remove_status 移除
-		dur -= 1
-		s["duration"] = dur
-		if dur <= 0:
-			statuses.erase(sid)
-			state.log({"type": "STATUS_END", "player": pid, "status": str(sid)})
-			emit_event("status_expired", {"source_id": pid, "owner_id": pid, "target_id": pid, "status": str(sid)})
-		else:
-			statuses[sid] = s
-	u["statuses"] = statuses
-	var kept: Array = []
-	for mod in u.get("modifiers", []):
-		var d := int(mod.get("duration_turns", 0))
-		if d < 0:
-			kept.append(mod)              # 负数 = 永久修正（光环 / 装备）
-			continue
-		d -= 1
-		if d > 0:
-			mod["duration_turns"] = d
-			kept.append(mod)
-	u["modifiers"] = kept
-
-# ---------------------------------------------------------------- 出牌
-
-func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: Dictionary = {}) -> bool:
-	return _card_play.play_card(pid, card_id, target_id, play_ctx) if _card_play != null else false
-func _can_play_now(pid: String, card: Dictionary, ctx: Dictionary, play_ctx: Dictionary) -> bool:
-	return _card_play.can_play_now(pid, card, ctx, play_ctx) if _card_play != null else false
-func _can_pay(pid: String, card: Dictionary, cost: int) -> bool:
-	return _card_rules.can_pay(pid, card, cost)
-func _pay_cost(pid: String, card: Dictionary, cost: int) -> void:
-	if _card_play != null:
-		_card_play.pay_cost(pid, card, cost)
-func _flush_pending(pid: String, base_ctx: Dictionary) -> void:
-	if _card_play != null:
-		_card_play.flush_pending(pid, base_ctx)
-func _uses_line(card: Dictionary) -> bool:
-	return _card_rules.uses_line(card)
-func _derived_card(pid: String, card: Dictionary) -> Dictionary:
-	return _card_rules.derived_card(pid, card)
-func _card_playable(pid: String, card: Dictionary) -> bool:
-	return _card_rules.card_playable(pid, card)
-func _is_exhaust(card: Dictionary) -> bool:
-	return _card_rules.is_exhaust(card)
-func cost_of(pid: String, card_or_id) -> int:
-	return _card_rules.cost_of(pid, card_or_id)
-func control_of(pid: String) -> Dictionary:
-	var out: Dictionary = {}
-	if state == null or content == null:
-		return out
-	var u: Dictionary = state.players.get(pid, {})
-	if u.is_empty():
-		return out
-	# 霸体 / 不动：不会被眩晕，也不受受击状态影响（由状态数据的 ignore_stun / ignore_hit_state 声明）
-	var immune_stun := _status_flag(pid, "ignore_stun")
-	for sid in (u.get("statuses", {}) as Dictionary).keys():
-		var def: Dictionary = content.get_status(str(sid))
-		var c := str(def.get("control", ""))
-		if c == "skip" and immune_stun:
-			continue
-		if c != "" and not out.has(c):
-			out[c] = true
-			out[c + "_reason"] = str(sid)
-	return out
-
-# 这个单位身上有没有某个「状态标志」（数据里 status 的任意布尔字段，如 ignore_stun / ignore_hit_state）
-func _status_flag(pid: String, flag: String) -> bool:
-	if state == null or content == null or not state.players.has(pid):
-		return false
-	for sid in (state.players[pid].get("statuses", {}) as Dictionary).keys():
-		var def: Dictionary = content.get_status(str(sid))
-		if bool(def.get(flag, false)):
-			return true
-	return false
-
-func status_flag(pid: String, flag: String) -> bool:
-	return _status_flag(pid, flag)
-
-# 行动者死亡但战斗未结束时，把回合交出去，避免卡死
-func _settle_after_action(pid: String) -> void:
-	if _resolving > 0 or _ended or state == null:
-		return
-	if state.phase != "ACTION":
-		return
-	if not state.is_alive(pid) and is_running():
-		end_turn(pid)
-
-func _card_needs_target(card: Dictionary) -> bool:
-	return _card_rules.card_needs_target(card)
-func _card_is_exclusive(pid: String, card: Dictionary) -> bool:
-	var u: Dictionary = state.players.get(pid, {})
-	var char_def: Dictionary = content.get_character(str(u.get("character_id", "")))
-	if (char_def.get("exclusive_cards", []) as Array).has(str(card.get("id", ""))):
-		return true
-	return (card.get("tags", []) as Array).has("专属")
-
-func mulligan(pid: String, indices: Array) -> int:
-	if state == null:
-		return 0
-	var count := state.mulligan(pid, indices)
-	if count > 0:
-		state.log({"type": "MULLIGAN", "player": pid, "count": count})
-		changed.emit()
-	return count
-
-# ---------------------------------------------------------------- 响局效果（天气 / 令咒）
-
-func apply_omens(omens: Array) -> void:
-	if state == null or content == null:
-		return
-	state.omens.clear()
-	for o in omens:
-		var id := str(o.get("id", o.get("name", ""))) if o is Dictionary else str(o)
-		if id == "":
-			continue
-		state.omens.append(id)
-		var def: Dictionary = content.get_omen(id)
-		if def.is_empty():
-			continue
-		state.log({"type": "OMEN", "player": state.current_player_id(), "text": id})
-		_run_global_hooks(def.get("hooks", []), "battle_start")
-		_run_global_hooks(def.get("hooks", []), "omen_applied")
-	changed.emit()
-
-func _run_weather_hooks(event: String) -> void:
-	if state == null or content == null:
-		return
-	var def: Dictionary = content.get_weather(state.weather)
-	if def.is_empty():
-		return
-	_run_global_hooks(def.get("hooks", []), event)
-
-func _run_global_hooks(hooks: Array, event: String) -> void:
-	if state == null or hooks.is_empty():
-		return
-	var owner := state.current_player_id()
-	for h in hooks:
-		if not (h is Dictionary):
-			continue
-		if str(h.get("on", "")) != event:
-			continue
-		var gctx := {"source_id": owner, "owner_id": owner, "state": state}
-		if h.has("when") and not check(h["when"], gctx):
-			continue
-		state.log({"type": "GLOBAL_EFFECT", "player": owner, "text": str(h.get("name", event))})
-		for op in h.get("do", []):
-			if op is Dictionary:
-				BattleOps.exec(self, op, gctx)
-
-# ---------------------------------------------------------------- 事件
-
-func emit_event(event: String, ctx: Dictionary) -> void:
-	if _trigger != null:
-		_trigger.emit_event(event, ctx)
-
-func _run_hook(entry: Dictionary, ctx: Dictionary) -> void:
-	if _trigger != null:
-		_trigger.run_hook(entry, ctx)
-
-func _consume_limit(uid: String, key: String, limits: Dictionary) -> bool:
-	return _trigger.consume_limit(uid, key, limits) if _trigger != null else false
-
-# ---------------------------------------------------------------- 查询 / 工具
-
-func resolve_targets(selector, ctx: Dictionary) -> Array:
-	if state == null:
-		return []
-	ctx["state"] = state
-	return BattleTarget.resolve(state, content, self, selector, ctx)
-
-func check(cond, ctx: Dictionary) -> bool:
-	if state == null:
-		return false
-	ctx["state"] = state
-	return BattleCondition.check(cond, ctx, state, content, self)
-
-# 记录「这张卡被打出」（主动打出与响应打出都算）。
-# 先制要看「本回合打出的第一张攻击卡」，就靠 limits.turn.attack_cards 这个计数。
-# begin_turn 里 limits.turn = {} 会把它清零，不需要额外重置。
-func note_card_played(pid: String, card: Dictionary, target_id: String = "") -> void:
-	if not state.players.has(pid):
-		return
-	var u: Dictionary = state.players[pid]
-	if not u.has("limits"):
-		u["limits"] = {"turn": {}, "round": {}, "battle": {}}
-	var t = u["limits"].get("turn", {})
-	if not (t is Dictionary):
-		t = {}
-	t["cards"] = int(t.get("cards", 0)) + 1
-	t["last_card"] = str(card.get("id", ""))
-	var played: Array = t.get("played", [])
-	if played.size() < 40:
-		played.append(str(card.get("id", "")))
-	t["played"] = played
-	if (card.get("tags", []) as Array).has("攻击"):
-		t["attack_cards"] = int(t.get("attack_cards", 0)) + 1
-		# 嘲讽：对嘲讽者打出攻击卡才算「应付」
-		_satisfy_taunt(pid, target_id)
-	u["limits"]["turn"] = t
-
-
-# 嘲讽：攻击卡指向「赋予我嘲讽的人」时，消耗一层「必须攻击」的计数
-func _satisfy_taunt(pid: String, target_id: String) -> void:
-	if target_id == "":
-		return
-	var mine: Dictionary = state.players[pid].get("statuses", {})
-	if not mine.has("taunt"):
-		return
-	var mi: Dictionary = mine["taunt"]
-	var giver := str(mi.get("source", ""))
-	if giver == "" or (giver != target_id and giver != state.players.get(target_id, {}).get("clone_owner", "")):
-		return
-	mi["stacks"] = int(mi.get("stacks", 1)) - 1
-	if int(mi["stacks"]) <= 0:
-		mine.erase("taunt")
-	state.players[pid]["statuses"] = mine
-	state.log({"type": "TAUNT_SATISFIED", "player": pid, "target": target_id})
-
-
-# 这张卡本次结算「实际带有哪些词条」= 卡面词条 + 由词条赋予的词条。
-# 例：先制 → 本回合第一张攻击卡获得「快速」。所以快速的效果（含响应限制）也一起生效。
-func effective_keywords(card: Dictionary, ctx: Dictionary) -> Array:
-	var out: Array = []
-	for k in (card.get("keywords", []) as Array):
-		if not out.has(str(k)):
-			out.append(str(k))
-	# 赋予可能连锁（A 给 B、B 给 C），最多展开 3 层
-	var guard := 0
-	while guard < 3:
-		guard += 1
-		var added := false
-		for kid in out.duplicate():
-			var kdef: Dictionary = content.get_keyword(str(kid))
-			for g in (kdef.get("grants", []) as Array):
-				if not (g is Dictionary):
-					continue
-				var gid := str((g as Dictionary).get("keyword", ""))
-				if gid == "" or out.has(gid):
-					continue
-				if (g as Dictionary).has("when") and not check((g as Dictionary)["when"], ctx):
-					continue
-				out.append(gid)
-				added = true
-		if not added:
-			break
-	return out
-
-
-# 词条策略：词条数据里的 "policy" 是一组开关，内核在固定检查点问一句「这张卡有没有这个策略」。
-# 例：{"no_response": true}（不可响应/追加打出/演出卡）
-#     {"no_trade": true}（霸体：不相杀，双方互承伤害）
-#     {"ignore_block": true}（贯穿：无法被抵挡）
-#     {"crit": true}（暴击：D6 出 6 则最终伤害 +1）
-# 加词条只写数据，不在内核里写词条名。
-func keyword_policy(card: Dictionary, ctx: Dictionary, key: String, default_value = false):
-	if card == null or (card as Dictionary).is_empty():
-		return default_value
-	var pctx: Dictionary = ctx.duplicate()
-	pctx["state"] = state
-	pctx["api"] = self
-	for kid in effective_keywords(card, pctx):
-		var kdef: Dictionary = content.get_keyword(str(kid))
-		var p = kdef.get("policy", null)
-		if p is Dictionary and (p as Dictionary).has(key):
-			return (p as Dictionary)[key]
-	return default_value
-
-
-func check_death(pid: String, killer_id: String = "", opts: Dictionary = {}) -> void:
-	if _outcome != null:
-		_outcome.check_death(pid, killer_id, opts)
-
-
-# ---------------------------------------------------------------- 出牌时序查询
-
-# 本回合打出的上一张卡（派生用）。响应打出也算，按词条原文「响应也是打出」。
-func last_card_of(pid: String) -> String:
-	if state == null or not state.players.has(pid):
-		return ""
-	var t = (state.players[pid].get("limits", {}) as Dictionary).get("turn", {})
-	if not (t is Dictionary):
-		return ""
-	return str((t as Dictionary).get("last_card", ""))
-
-
-# 本回合是否打出过某张卡（连携用）
-func played_this_turn(pid: String, card_id: String) -> bool:
-	if state == null or not state.players.has(pid):
-		return false
-	var t = (state.players[pid].get("limits", {}) as Dictionary).get("turn", {})
-	if not (t is Dictionary):
-		return false
-	return ((t as Dictionary).get("played", []) as Array).has(card_id)
-
-
-# 封印：把一张卡封在卡槽里（打出时失去所有效果），n 层用完解除
-func seal_card(pid: String, card_id: String, n: int = 1) -> void:
-	if state == null or not state.players.has(pid) or card_id == "":
-		return
-	var u: Dictionary = state.players[pid]
-	var sealed: Array = u.get("sealed_cards", [])
-	for _i in range(maxi(1, n)):
-		if not sealed.has(card_id):
-			sealed.append(card_id)
-	u["sealed_cards"] = sealed
-	state.log({"type": "SEAL", "player": pid, "card": card_id})
-	emit_event("card_sealed", {"source_id": pid, "owner_id": pid, "target_id": pid, "card_id": card_id, "state": state})
-
-
-# ---------------------------------------------------------------- 追打窗口
-
-# 追打询问与候选管理由 BattleFollowUp 负责；Kernel 只保留稳定门面。
-func open_follow_up(triggers: Array, actor_id: String, others: Array = []) -> bool:
-	return _follow_up.open_follow_up(triggers, actor_id, others) if _follow_up != null else false
-
-
-func continue_follow_up(triggers: Array, actor_id: String, others: Array = []) -> void:
-	if _follow_up != null:
-		_follow_up.continue_after_card(triggers, actor_id, others)
-
-
-func end_follow_up() -> void:
-	if _follow_up != null:
-		_follow_up.end_follow_up()
-
-
-func check_win() -> void:
-	_check_win()
-
-func _check_win() -> void:
-	if _outcome != null:
-		_outcome.check_win()
-
-
-func _finish(team: int) -> void:
-	if _ended:
-		return
-	_ended = true
-	_running = false
-	state.winner_team = team
-	state.log({"type": "GAME_OVER", "team": team})
-	battle_ended.emit(team)
-	changed.emit()
-
-# ---------------------------------------------------------------- 结算事务支持
-
-func enter_resolution() -> void:
-	_resolving += 1
-
-func leave_resolution() -> void:
-	_resolving = maxi(0, _resolving - 1)
-
-func push_resolving_card(c: Dictionary) -> void:
-	_card_stack.append(c)
-
-func pop_resolving_card() -> void:
-	if not _card_stack.is_empty():
-		_card_stack.pop_back()
-
-func settle_after(pid: String) -> void:
-	_settle_after_action(pid)
-
-func is_exclusive_card(pid: String, c: Dictionary) -> bool:
-	return _card_is_exclusive(pid, c)
-
-func is_exhaust_card(c: Dictionary) -> bool:
-	return _is_exhaust(c)
-
-func is_running() -> bool:
-	return _running and not _ended
-
-func current_card() -> Dictionary:
-	if _card_stack.is_empty():
-		return {}
-	return _card_stack.back()
-
-func script_of(pid: String):
-	return _scripts.get(pid, null)
-
-func record_log(entry: Dictionary) -> void:
-	if state != null:
-		state.log(entry)
-
-func warn(msg: String) -> void:
-	_warnings.append(msg)
-	push_warning("[BattleKernel] " + msg)
-
-func warnings() -> Array:
-	return _warnings.duplicate()
-
-func _can_act(pid: String) -> bool:
-	return _action.can_act(pid) if _action != null else false
-
-# ---------------------------------------------------------------- 提示 / 外部动作
-
-func ask(prompt: Dictionary, callback: Callable) -> void:
-	if prompt_handler.is_valid():
-		prompt_handler.call(prompt, callback)
-		return
-	# 无 UI 时自动决策，保证服务器与测试可以跑完
-	if str(prompt.get("type", "")) == "CHOOSE_OPTION":
-		callback.call({"index": 0})
-	else:
-		callback.call({"accepted": false})
-
-func submit(action: Dictionary) -> bool:
-	return _action.submit(action) if _action != null else false
-
-# ---------------------------------------------------------------- 存档 / 读档
-
-func load_state(data: Dictionary) -> void:
-	state = BattleState.new(int(data.get("rng_seed", 0)))
-	state.deserialize(data)
-	_scripts.clear()
-	_card_stack.clear()
-	_follow_up.reset()
-	_resolving = 0
-	if state.hand_limit <= 0:
-		state.hand_limit = rules.hand_limit
-	for pid in state.order:
-		var u: Dictionary = state.players[str(pid)]
-		var char_def: Dictionary = content.get_character(str(u.get("character_id", "")))
-		if not char_def.is_empty():
-			_init_script(str(pid), char_def)
-	_running = int(state.winner_team) < 0
-	_ended = not _running
-	changed.emit()
