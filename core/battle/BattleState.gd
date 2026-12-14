@@ -14,7 +14,7 @@ const GRID_COLS := 17
 const GRID_ROWS := 15
 
 var players: Dictionary = {}      # id -> 单位字典（兼容旧 UI 的命名）
-var team_aids: Dictionary = {}     # team -> {card_id, owner_id, cooldown_remaining}
+var aids: Dictionary = {}          # owner_id -> {card_id, team, owner_id, cooldown_remaining}
 var order: Array = []             # 出手顺序（id 数组），也是事件遍历顺序
 var round: int = 1
 var turn_index: int = 0
@@ -310,7 +310,7 @@ func serialize() -> Dictionary:
 	var cur_unit: Dictionary = players.get(cur, {})
 	return {
 		"players": players.duplicate(true),
-		"team_aids": team_aids.duplicate(true),
+		"aids": aids.duplicate(true),
 		"order": order.duplicate(),
 		"deck": (cur_unit.get("deck", []) as Array).duplicate(),
 		"discard": (cur_unit.get("discard", []) as Array).duplicate(),
@@ -333,7 +333,7 @@ func serialize() -> Dictionary:
 
 func deserialize(data: Dictionary) -> void:
 	players = (data.get("players", {}) as Dictionary).duplicate(true)
-	team_aids = (data.get("team_aids", {}) as Dictionary).duplicate(true)
+	aids = (data.get("aids", {}) as Dictionary).duplicate(true)
 	order.clear()
 	for pid in data.get("order", players.keys()):
 		order.append(str(pid))
