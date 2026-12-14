@@ -12,7 +12,7 @@ const DATA_DIR := "res://data"
 const KNOWN_OPS := [
 	"damage", "drain", "lose_hp", "heal", "revive", "modify_max_hp", "execute",
 	"shield", "gain_energy", "gain_resource", "add_modifier",
-	"apply_status", "remove_status", "draw", "discard", "set_aside_exclusive",
+	"apply_status", "remove_status", "draw", "discard", "set_aside_exclusive", "modify_aid_cooldown",
 	"move", "choose", "ask", "modify", "cancel", "log", "script", "sequence"
 ]
 
