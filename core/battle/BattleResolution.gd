@@ -746,7 +746,7 @@ func _do_move(it: Dictionary) -> void:
 	mctx["defer_movement"] = true
 	mctx["movement_intents"] = intents
 	mctx["movement_participants"] = participants
-	for op in _ops_of_phase(card, PHASE_MOVE):
+	for op in _ops_of_phase(card, PHASE_MOVE, actor_id):
 		BattleOps.exec(kernel, op, mctx)
 		if not kernel.is_running():
 			return
@@ -760,7 +760,7 @@ func _do_move(it: Dictionary) -> void:
 			rctx["defer_movement"] = true
 			rctx["movement_intents"] = intents
 			rctx["movement_participants"] = participants
-			for op in _ops_of_phase(reactor.get("card", {}), PHASE_MOVE):
+			for op in _ops_of_phase(reactor.get("card", {}), PHASE_MOVE, reactor_id):
 				BattleOps.exec(kernel, op, rctx)
 				if not kernel.is_running():
 					return
@@ -1019,10 +1019,17 @@ func _exec_phase(card_def: Dictionary, base_ctx: Dictionary, phase: String) -> v
 			return
 
 
-func _ops_of_phase(card_def: Dictionary, phase: String) -> Array:
+func _ops_of_phase(card_def: Dictionary, phase: String, owner_id: String = "") -> Array:
 	var out: Array = []
+	var keyword_owner := owner_id if owner_id != "" else actor_id
+	var rush := bool(kernel.keyword_policy(card_def, _fork_ctx(keyword_owner), "rush", false))
 	for op in card_def.get("ops", []):
-		if op is Dictionary and phase_of(op) == phase:
+		if not (op is Dictionary):
+			continue
+		var op_phase := phase_of(op)
+		if rush and str(op.get("op", "")) == "move" and not op.has("phase"):
+			op_phase = PHASE_DAMAGE
+		if op_phase == phase:
 			out.append(op)
 	return out
 
