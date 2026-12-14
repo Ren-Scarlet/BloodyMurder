@@ -56,7 +56,7 @@ func move_direction(state, pid: String, direction: Vector2i, steps: int) -> Dict
 	if direction == Vector2i.ZERO:
 		return {"ok": false}
 	var from_pos := int(state.players[pid].get("position", -1))
-	var current := state.cell_of(from_pos)
+	var current: Vector2i = state.cell_of(from_pos)
 	var path: Array[int] = []
 	for _i in range(maxi(0, steps)):
 		var next_cell: Vector2i = current + direction
