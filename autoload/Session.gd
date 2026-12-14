@@ -85,9 +85,6 @@ func all_ready() -> bool:
 		var deck: Array = decks[i]
 		var aid_id := get_aid(i)
 		if aid_id != "":
-			var aid_card := GameRegistry.get_card(aid_id) if Engine.has_singleton("GameRegistry") else {}
-			if not aid_card.is_empty() and str(aid_card.get("type", "")) != "aid":
-				return false
 			for j in range(i):
 				if int((seats[j] as Dictionary).get("team", -1)) == team and get_aid(j) == aid_id:
 					return false
