@@ -124,9 +124,9 @@ func _test_simultaneous_movement() -> void:
 		return
 	var state = kernel.state
 	var movement = MovementScript.new()
-	var p1_start := state.pos_of(Vector2i(4, 4))
-	var p2_start := state.pos_of(Vector2i(6, 4))
-	var contested := state.pos_of(Vector2i(5, 4))
+	var p1_start: int = state.pos_of(Vector2i(4, 4))
+	var p2_start: int = state.pos_of(Vector2i(6, 4))
+	var contested: int = state.pos_of(Vector2i(5, 4))
 	state.players["p1"]["position"] = p1_start
 	state.players["p2"]["position"] = p2_start
 	var clash_results: Array = movement.resolve_simultaneous(state, [
@@ -140,8 +140,8 @@ func _test_simultaneous_movement() -> void:
 	_ok(clash_cancelled, "双方争夺同一落点时同时取消")
 	_ok(int(state.players["p1"]["position"]) == p1_start and int(state.players["p2"]["position"]) == p2_start, "冲突不会留下先后顺序导致的占位")
 
-	var swap_a := state.pos_of(Vector2i(4, 4))
-	var swap_b := state.pos_of(Vector2i(5, 4))
+	var swap_a: int = state.pos_of(Vector2i(4, 4))
+	var swap_b: int = state.pos_of(Vector2i(5, 4))
 	state.players["p1"]["position"] = swap_a
 	state.players["p2"]["position"] = swap_b
 	var swap_results: Array = movement.resolve_simultaneous(state, [
@@ -155,8 +155,8 @@ func _test_simultaneous_movement() -> void:
 	_ok(swap_ok, "双方同时交换位置可以成功")
 	_ok(int(state.players["p1"]["position"]) == swap_b and int(state.players["p2"]["position"]) == swap_a, "交换后双方位置正确")
 
-	var runner_start := state.pos_of(Vector2i(3, 4))
-	var blocker_pos := state.pos_of(Vector2i(5, 4))
+	var runner_start: int = state.pos_of(Vector2i(3, 4))
+	var blocker_pos: int = state.pos_of(Vector2i(5, 4))
 	state.players["p1"]["position"] = runner_start
 	state.players["p2"]["position"] = blocker_pos
 	var stop_results: Array = movement.resolve_simultaneous(state, [
