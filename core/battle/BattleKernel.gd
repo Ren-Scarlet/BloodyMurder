@@ -7,6 +7,7 @@ const BattleTriggerController = preload("res://core/battle/BattleTrigger.gd")
 const BattleFollowUpController = preload("res://core/battle/BattleFollowUp.gd")
 const BattleOutcomeController = preload("res://core/battle/BattleOutcome.gd")
 const BattleCardRulesController = preload("res://core/battle/BattleCardRules.gd")
+const BattleCardPlayController = preload("res://core/battle/BattleCardPlay.gd")
 #
 # 战斗内核：动作流水线 + 事件派发 + 胜负判定。
 #
@@ -26,6 +27,7 @@ var _trigger = null
 var _follow_up = null
 var _outcome = null
 var _card_rules = null
+var _card_play = null
 
 var _scripts: Dictionary = {}     # unit_id -> CharacterScript
 var _card_stack: Array = []
@@ -49,6 +51,8 @@ func setup(p_content, p_rules: BattleRules = null) -> void:
 	_outcome.setup(self)
 	_card_rules = BattleCardRulesController.new()
 	_card_rules.setup(self)
+	_card_play = BattleCardPlayController.new()
+	_card_play.setup(self)
 
 # ---------------------------------------------------------------- 开局
 
@@ -337,167 +341,17 @@ func _tick_unit(pid: String) -> void:
 # ---------------------------------------------------------------- 出牌
 
 func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: Dictionary = {}) -> bool:
-	if state == null or not is_running() or not state.players.has(pid):
-		return false
-	var u: Dictionary = state.players[pid]
-	if not (u.get("hand", []) as Array).has(card_id):
-		return false
-	var card: Dictionary = content.get_card(card_id)
-	if card.is_empty():
-		warn("卡牌不存在: " + card_id)
-		return false
-	# 派生/条件形态：满足条件时换成派生版，只影响本次结算
-	card = _derived_card(pid, card)
-	var gate_ctx := {
-		"source_id": pid, "owner_id": pid, "target_id": target_id,
-		"card": card, "active_card": card, "active_card_owner": pid,
-		"follow_up": bool(play_ctx.get("follow_up", false)),
-		"state": state, "api": self
-	}
-	if not _can_play_now(pid, card, gate_ctx, play_ctx):
-		return false
-	if not _card_playable(pid, card):
-		return false
-	# 等级门槛：只能打出不高于自身等级的卡
-	var req_level := int(card.get("level", 1))
-	if int(u.get("level", 1)) < req_level:
-		state.log({"type": "PLAY_REJECTED", "player": pid, "card": card_id, "reason": "level"})
-		return false
-	var cost := cost_of(pid, card)
-	if not _can_pay(pid, card, cost):
-		state.log({"type": "PLAY_REJECTED", "player": pid, "card": card_id, "reason": "cost"})
-		return false
-
-	# 封印：打在被封印的卡槽上的卡牌失去所有卡牌效果（仍然要付费用、仍然算打出）
-	if (u.get("sealed_cards", []) as Array).has(card_id):
-		card = card.duplicate(true)
-		card["ops"] = []
-		card["sealed"] = true
-		state.log({"type": "CARD_SEALED", "player": pid, "card": card_id})
-
-	var ctx := {
-		"source_id": pid,
-		"owner_id": pid,
-		"target_id": target_id,
-		"card": card,
-		"active_card": card,
-		"active_card_owner": pid,
-		"derived": bool(card.get("derived", false)),
-		"follow_up": bool(play_ctx.get("follow_up", false)),
-		"state": state
-	}
-	# 目标预检只对「卡面自己声明了敌方目标」的卡做。
-	# 「先前进、再打相邻敌人」这类卡的目标写在子效果上，移动前还不成立，
-	# 交给结算事务在移动后重新判定。
-	var needs_target := _card_needs_target(card)
-	if needs_target:
-		var targets: Array = resolve_targets(card.get("target", "others"), ctx)
-		if targets.is_empty():
-			return false
-		# 远程攻击（选择器 line:true）允许「瞄准的是 B、实际撞到路径上的 C」，
-		# 所以不在这里用 B 是否出现在候选里来否决。
-		if target_id != "" and not targets.has(target_id) and not _uses_line(card):
-			return false
-		ctx["targets"] = targets
-	else:
-		ctx["targets"] = [target_id] if target_id != "" else []
-
-	if bool(card.get("once_per_turn", false)) and not _consume_limit(pid, "card:%s" % card_id, {"per_turn": 1}):
-		state.log({"type": "PLAY_REJECTED", "player": pid, "card": card_id, "reason": "once_per_turn"})
-		return false
-
-	if bool(play_ctx.get("special", false)):
-		_consume_limit(pid, "special_play", {"per_turn": 1})
-	_pay_cost(pid, card, cost)
-	(u["hand"] as Array).erase(card_id)
-	(u["discard"] as Array).append(card_id)
-	state.log({"type": "PLAY_CARD", "player": pid, "card": card_id, "target": target_id})
-	note_card_played(pid, card, target_id)
-
-	# 延迟：打出时不生效，挂起等下一个打牌时点与下一张卡一起结算
-	if bool(keyword_policy(card, ctx, "delay", false)):
-		emit_event("card_played", ctx)
-		(u.get("pending", []) as Array).append({
-			"card_id": card_id, "target_id": target_id, "card": card
-		})
-		state.log({"type": "CARD_DELAYED", "player": pid, "card": card_id})
-		changed.emit()
-		if bool(play_ctx.get("follow_up", false)):
-			end_follow_up()
-		return true
-
-	# 上一个「延迟」的卡在这个打牌时点先结算（与这张卡同时）
-	_flush_pending(pid, ctx)
-
-	# 结算事务：前置效果一次 → 顺位收集响应 → 逐目标一对一结算
-	ctx["played_card_id"] = card_id
-	var res := BattleResolution.new()
-	res.setup(self, pid, card, ctx)
-	res.run()
-	return true
-
-
-# 「此刻能不能打这张卡」：正常回合行动，或「特殊打出」的下一个窗口。
+	return _card_play.play_card(pid, card_id, target_id, play_ctx) if _card_play != null else false
 func _can_play_now(pid: String, card: Dictionary, ctx: Dictionary, play_ctx: Dictionary) -> bool:
-	if _can_act(pid):
-		return true
-	if bool(play_ctx.get("force", false)):
-		return state.is_alive(pid)
-	if not state.is_alive(pid) or state.phase == "RESOLVE":
-		return false
-	if not bool(keyword_policy(card, ctx, "special_play", false)):
-		return false
-	var w = card.get("special_when", null)
-	if w != null and not check(w, ctx):
-		return false
-	var t = (state.players[pid].get("limits", {}) as Dictionary).get("turn", {})
-	if t is Dictionary and int((t as Dictionary).get("special_play", 0)) >= 1:
-		return false
-	play_ctx["special"] = true
-	return true
-
-
-# 费用：能量 + 特殊资源（龙珠技这类）。特殊打出把能量费减半（向上取整）。
+	return _card_play.can_play_now(pid, card, ctx, play_ctx) if _card_play != null else false
 func _can_pay(pid: String, card: Dictionary, cost: int) -> bool:
 	return _card_rules.can_pay(pid, card, cost)
 func _pay_cost(pid: String, card: Dictionary, cost: int) -> void:
-	var u: Dictionary = state.players[pid]
-	u["energy"] = maxi(0, int(u.get("energy", 0)) - cost)
-	var cres = card.get("cost_resource", null)
-	if cres is Dictionary:
-		var res_map: Dictionary = u.get("resources", {})
-		for key in (cres as Dictionary).keys():
-			res_map[str(key)] = int(res_map.get(str(key), 0)) - int((cres as Dictionary)[key])
-		u["resources"] = res_map
-		state.log({"type": "RESOURCE_PAID", "player": pid, "resource": cres})
-
-
-# 延迟结算：把挂起的卡按存下的目标立刻结算（不进响应窗口）
+	if _card_play != null:
+		_card_play.pay_cost(pid, card, cost)
 func _flush_pending(pid: String, base_ctx: Dictionary) -> void:
-	var u: Dictionary = state.players[pid]
-	var list: Array = u.get("pending", [])
-	if list.is_empty():
-		return
-	var pending := list.duplicate()
-	list.clear()
-	u["pending"] = list
-	for p in pending:
-		var pcard: Dictionary = (p as Dictionary).get("card", {})
-		if pcard.is_empty():
-			continue
-		var pctx := base_ctx.duplicate(true)
-		pctx["target_id"] = str((p as Dictionary).get("target_id", ""))
-		pctx["card"] = pcard
-		pctx["active_card"] = pcard
-		pctx["owner_id"] = pid
-		pctx["source_id"] = pid
-		pctx["pending_resolve"] = true
-		state.log({"type": "CARD_DELAY_RESOLVE", "player": pid, "card": str((p as Dictionary).get("card_id", ""))})
-		var res := BattleResolution.new()
-		res.setup(self, pid, pcard, pctx)
-		res.run_immediate()
-
-# 选择器是不是「远程攻击」：卡面 target 上写了 line:true
+	if _card_play != null:
+		_card_play.flush_pending(pid, base_ctx)
 func _uses_line(card: Dictionary) -> bool:
 	return _card_rules.uses_line(card)
 func _derived_card(pid: String, card: Dictionary) -> Dictionary:
