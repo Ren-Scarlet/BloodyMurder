@@ -500,7 +500,9 @@ func _strike_targets() -> Array:
 			var wide: Dictionary = (sel as Dictionary).duplicate()
 			wide["range"] = int((sel as Dictionary).get("range", 0)) + extra
 			sel = wide
-		for t in kernel.target_candidates(sel, tctx):
+		# 这里要解析「本次实际选中的目标」，不能使用 UI 候选池；
+		# selected 的候选池会包含所有可选单位，导致未被选中的单位也进入结算队列。
+		for t in kernel.resolve_targets(sel, tctx):
 			if not out.has(str(t)):
 				out.append(str(t))
 	# 分身：先手打这个单位时，目标与分身一起结算
@@ -718,7 +720,7 @@ func _reachable(tid: String) -> bool:
 		var sel = op.get("target", "selected")
 		if sel is String and str(sel) in ["self", "source", "caster"]:
 			return true
-		if kernel.target_candidates(sel, tctx).has(tid):
+		if kernel.resolve_targets(sel, tctx).has(tid):
 			return true
 	return false
 
