@@ -310,6 +310,7 @@ func _test_damage_response_window() -> void:
 
 	# 位移型防御响应先移动受击目标，随后按卡牌本身射程重新判定，够不到则闪避成功。
 	var k3 = _battle({"p1": ["t_damage_segments"], "p2": ["t_damage_dodge"], "p3": [], "p4": []}, 5117)
+	k3.state.players["p3"]["position"] = k3.state.pos_of(Vector2i(9, 6))
 	k3.state.players["p2"]["energy"] = 10
 	var hp3 := int(k3.state.players["p2"]["hp"])
 	var p1_pos := int(k3.state.players["p1"]["position"])
