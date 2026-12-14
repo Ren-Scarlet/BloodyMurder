@@ -25,6 +25,9 @@ func on_play_card(main, card_id: String) -> void:
 	if RuleEngine.card_needs_pick(owner, card_id):
 		enter_target_pick(main, card_id)
 		return
+	if RuleEngine.card_needs_directional_move(owner, card_id):
+		enter_card_move_pick(main, card_id)
+		return
 	if not RuleEngine.play_card(owner, card_id, ""):
 		main._toast("此卡暂时无法打出")
 
@@ -47,6 +50,22 @@ func enter_target_pick(main, card_id: String) -> void:
 		main._pick_cells[pos] = str(tid)
 		main._highlight_cell(pos, "target")
 	main._phase_lbl.text = "选择目标　·　再点这张牌或空白处取消"
+	main._refresh_hand()
+
+
+func enter_card_move_pick(main, card_id: String) -> void:
+	var owner: String = main._current_owner()
+	var cells: Array = RuleEngine.card_move_cells(owner, card_id)
+	if cells.is_empty():
+		main._toast("当前没有合法的移动方向")
+		return
+	main._clear_highlights()
+	main._pick_mode = main.PICK_CARD_MOVE
+	main._pending_card = card_id
+	for pos in cells:
+		main._pick_cells[int(pos)] = true
+		main._highlight_cell(int(pos), "move")
+	main._phase_lbl.text = "选择移动方向与步数　·　绿色格代表可到达的终点"
 	main._refresh_hand()
 
 
@@ -93,6 +112,15 @@ func on_cell_clicked(main, idx: int) -> void:
 			clear_pick(main)
 			if not RuleEngine.move_unit(mover, idx):
 				main._toast("无法移动到这一格")
+		main.PICK_CARD_MOVE:
+			if not main._pick_cells.has(idx):
+				clear_pick(main)
+				return
+			var mover: String = main._current_owner()
+			var card_id: String = main._pending_card
+			clear_pick(main)
+			if not RuleEngine.play_card(mover, card_id, "", {"move_choice": {"to": idx}}):
+				main._toast("无法执行这次移动")
 		_:
 			var owner: String = main._current_owner()
 			if owner == "":
