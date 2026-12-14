@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_test_move_boundaries()
 	_test_charge_window_and_move_budget()
 	_test_simultaneous_movement()
+	_test_drag_and_jump()
 	print("--------------------------------")
 	print("通过 %d / %d" % [passed, passed + failed])
 	quit(0 if failed == 0 else 1)
@@ -165,3 +166,39 @@ func _test_simultaneous_movement() -> void:
 	])
 	_ok(bool(stop_results[0].get("applied", false)), "路径遇到未移动单位时保留可达部分")
 	_ok(int(state.players["p1"]["position"]) == state.pos_of(Vector2i(4, 4)), "移动在阻挡单位前停止，不穿过占位")
+
+func _test_drag_and_jump() -> void:
+	var db = ContentDBScript.new()
+	db.load_all()
+	var kernel = KernelScript.new()
+	kernel.setup(db, RulesScript.new())
+	var specs: Array = [
+		{"id":"p1","character_id":"61黑暗骑士","team":0,"name":"P1"},
+		{"id":"p2","character_id":"197断魂小丑","team":1,"name":"P2"}
+	]
+	_ok(kernel.start(specs, db.all_card_ids(), 7017), "拖拽与跳跃测试战局启动")
+	if kernel.state == null:
+		return
+	var state = kernel.state
+	var movement = MovementScript.new()
+	var source_start: int = state.pos_of(Vector2i(3, 4))
+	var target_start: int = state.pos_of(Vector2i(5, 4))
+	state.players["p1"]["position"] = source_start
+	state.players["p2"]["position"] = target_start
+	var pair: Array = movement.preview_drag_pair(state, "p1", "p2", Vector2i(1, 0), 2)
+	_ok(pair.size() == 2, "拖拽会同时为施放者与目标生成移动意图")
+	var results: Array = movement.resolve_simultaneous(state, pair)
+	var both_moved := results.size() == 2
+	for result in results:
+		if not bool(result.get("applied", false)):
+			both_moved = false
+	_ok(both_moved, "拖拽双方同步移动")
+	_ok(int(state.players["p1"]["position"]) == state.pos_of(Vector2i(5, 4)), "拖拽施放者到达终点")
+	_ok(int(state.players["p2"]["position"]) == state.pos_of(Vector2i(7, 4)), "拖拽目标同步到达终点")
+
+	var target_cell := int(state.players["p2"]["position"])
+	var ordinary_teleport := movement.teleport(state, "p1", target_cell)
+	_ok(not bool(ordinary_teleport.get("ok", false)), "普通瞬移不能落在被占据的格子")
+	var jump := movement.teleport(state, "p1", target_cell, true)
+	_ok(bool(jump.get("ok", false)), "跳跃允许落在目标所在格")
+	_ok(int(state.players["p1"]["position"]) == target_cell, "跳跃后与目标处于同一格")
