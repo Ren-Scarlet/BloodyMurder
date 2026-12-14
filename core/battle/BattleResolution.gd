@@ -782,6 +782,7 @@ func _do_move(it: Dictionary) -> void:
 		rctx["card"] = reactor.get("card", {})
 		rctx["active_card"] = reactor.get("card", {})
 		rctx["active_card_owner"] = reactor_id
+		rctx["is_reaction"] = true
 		rctx["defer_movement"] = true
 		rctx["movement_intents"] = intents
 		rctx["movement_participants"] = participants
@@ -952,6 +953,7 @@ func _resolve_rush_moves(tid: String, response_card: Dictionary, has_reactor: bo
 		response_ctx["card"] = response_card
 		response_ctx["active_card"] = response_card
 		response_ctx["active_card_owner"] = response_owner
+		response_ctx["is_reaction"] = true
 		response_ctx["defer_movement"] = true
 		response_ctx["movement_intents"] = intents
 		response_ctx["movement_participants"] = participants
@@ -959,7 +961,14 @@ func _resolve_rush_moves(tid: String, response_card: Dictionary, has_reactor: bo
 			if op is Dictionary and str(op.get("op", "")) == "move":
 				BattleOps.exec(kernel, op, response_ctx)
 	if not intents.is_empty():
-		_emit_movement_results(BattleMovementScript.new().resolve_simultaneous(state, intents))
+		var results: Array = BattleMovementScript.new().resolve_simultaneous(state, intents)
+		var attacker_moved := false
+		for result in results:
+			if bool(result.get("applied", false)) and str(result.get("pid", "")) == actor_id:
+				attacker_moved = true
+		_emit_movement_results(results)
+		if attacker_moved and has_reactor and bool(kernel.keyword_policy(response_card, _fork_ctx(response_owner), "evade", false)):
+			_resolve_evade(response_owner)
 
 
 func _can_compare_clash(response_card: Dictionary, response_owner: String) -> bool:
