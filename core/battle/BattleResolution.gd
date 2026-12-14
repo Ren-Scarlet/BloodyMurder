@@ -791,14 +791,31 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 	tctx["defer_death"] = true
 	if has_reactor and bool(kernel.keyword_policy(rcard, _fork_ctx(str(r["uid"])), "no_hit_effects", false)):
 		tctx["suppress_hit_ops"] = true
+
+	var uid := str(r["uid"]) if has_reactor else ""
+	var can_clash := has_reactor and not bool(damage_ctx.get("cancelled", false)) and _can_compare_clash(rcard, uid)
+	var main_profile: Dictionary = {}
+	var response_profile: Dictionary = {}
+	var clash_amounts: Dictionary = {}
+	if can_clash:
+		var rctx_preview := _fork_ctx(uid)
+		rctx_preview["target_id"] = tid
+		rctx_preview["defer_death"] = true
+		main_profile = _build_damage_profile(card, tctx, tid)
+		response_profile = _build_damage_profile(rcard, rctx_preview, actor_id)
+		can_clash = bool(main_profile.get("valid", false)) and bool(response_profile.get("valid", false))
+		if can_clash:
+			clash_amounts = _compare_clash_profiles(main_profile, response_profile)
+
 	if not bool(damage_ctx.get("cancelled", false)):
-		_exec_phase(card, tctx, PHASE_DAMAGE)
+		if can_clash:
+			var adjusted_main := _card_with_clash_profile(card, main_profile, clash_amounts["main"], tid)
+			_exec_phase(adjusted_main, tctx, PHASE_DAMAGE)
+		else:
+			_exec_phase(card, tctx, PHASE_DAMAGE)
 	if _should_stop() or not state.is_alive(actor_id):
 		return
-	if not has_reactor:
-		return
-	var uid := str(r["uid"])
-	if not state.is_alive(uid):
+	if not has_reactor or not state.is_alive(uid):
 		return
 	# 弹回：不进行相杀，由攻击方承受「被打出/响应出去的那张卡」的伤害
 	if bool(kernel.keyword_policy(rcard, _fork_ctx(uid), "reflect", false)) \
@@ -809,8 +826,114 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 	rctx["target_id"] = tid
 	rctx["defer_death"] = true
 	kernel.push_resolving_card(rcard)
-	_exec_phase(rcard, rctx, PHASE_DAMAGE)
+	if can_clash:
+		var adjusted_response := _card_with_clash_profile(rcard, response_profile, clash_amounts["response"], actor_id)
+		_exec_phase(adjusted_response, rctx, PHASE_DAMAGE)
+	else:
+		_exec_phase(rcard, rctx, PHASE_DAMAGE)
 	kernel.pop_resolving_card()
+
+
+func _can_compare_clash(response_card: Dictionary, response_owner: String) -> bool:
+	var main_is_attack := (card.get("tags", []) as Array).has("攻击") or str(card.get("type", "")) == "attack"
+	var response_is_attack := (response_card.get("tags", []) as Array).has("攻击") or str(response_card.get("type", "")) == "attack"
+	if not main_is_attack or not response_is_attack:
+		return false
+	# 霸体攻击不比较伤害：双方完整承受各自卡牌伤害。
+	if bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "no_trade", false)):
+		return false
+	if bool(kernel.keyword_policy(response_card, _fork_ctx(response_owner), "no_trade", false)):
+		return false
+	return true
+
+
+func _build_damage_profile(card_def: Dictionary, damage_ctx: Dictionary, target_id: String) -> Dictionary:
+	var ops: Array = card_def.get("ops", [])
+	var entries: Array = []
+	var values: Array = []
+	var is_multi := false
+	for op_index in range(ops.size()):
+		var op = ops[op_index]
+		if not (op is Dictionary) or phase_of(op) != PHASE_DAMAGE:
+			continue
+		if str(op.get("op", "")) != "damage":
+			return {"valid": false}
+		if op.has("when") and not kernel.check(op["when"], damage_ctx):
+			continue
+		if op.has("amount_ref") and not op.has("amount"):
+			return {"valid": false}
+		var targets: Array = BattleOps._ids(kernel, op, damage_ctx, "selected")
+		if not targets.has(target_id):
+			continue
+		var segment_values: Array = []
+		var is_segments := op.get("segments", null) is Array and not (op["segments"] as Array).is_empty()
+		if is_segments:
+			for value in op["segments"]:
+				segment_values.append(maxi(0, int(value)))
+			if segment_values.size() > 1:
+				is_multi = true
+		else:
+			segment_values.append(maxi(0, BattleOps._number(op, damage_ctx)))
+		if segment_values.size() > 1:
+			is_multi = true
+		entries.append({
+			"op_index": op_index,
+			"start": values.size(),
+			"count": segment_values.size(),
+			"is_segments": is_segments
+		})
+		values.append_array(segment_values)
+	return {"valid": not entries.is_empty(), "entries": entries, "values": values, "is_multi": is_multi}
+
+
+func _compare_clash_profiles(main_profile: Dictionary, response_profile: Dictionary) -> Dictionary:
+	var main_values: Array = (main_profile["values"] as Array).duplicate()
+	var response_values: Array = (response_profile["values"] as Array).duplicate()
+	var compare_count := mini(main_values.size(), response_values.size())
+	# 只有双方都是多段时才逐段比较；否则只比较首段，后续段照常命中。
+	if not (bool(main_profile.get("is_multi", false)) and bool(response_profile.get("is_multi", false))):
+		compare_count = mini(1, compare_count)
+	for i in range(compare_count):
+		var main_amount := int(main_values[i])
+		var response_amount := int(response_values[i])
+		if main_amount > response_amount:
+			main_values[i] = main_amount - response_amount
+			response_values[i] = 0
+		elif response_amount > main_amount:
+			main_values[i] = 0
+			response_values[i] = response_amount - main_amount
+		else:
+			main_values[i] = 0
+			response_values[i] = 0
+	return {"main": main_values, "response": response_values}
+
+
+func _card_with_clash_profile(card_def: Dictionary, profile: Dictionary, adjusted_values: Array, target_id: String) -> Dictionary:
+	var out: Dictionary = card_def.duplicate(true)
+	var ops: Array = out.get("ops", [])
+	var entry_by_index: Dictionary = {}
+	for entry in profile.get("entries", []):
+		entry_by_index[int((entry as Dictionary)["op_index"])] = entry
+	for op_index in range(ops.size()):
+		var op = ops[op_index]
+		if not (op is Dictionary) or phase_of(op) != PHASE_DAMAGE:
+			continue
+		if not entry_by_index.has(op_index):
+			op["target"] = []
+			continue
+		var entry: Dictionary = entry_by_index[op_index]
+		op["target"] = [target_id]
+		var start := int(entry["start"])
+		var count := int(entry["count"])
+		if bool(entry["is_segments"]):
+			var adjusted_segments: Array = []
+			for i in range(count):
+				adjusted_segments.append(int(adjusted_values[start + i]))
+			op["segments"] = adjusted_segments
+		else:
+			op["amount"] = int(adjusted_values[start])
+			op.erase("amount_ref")
+	return out
 
 
 # 弹回：只保留「词条与伤害」，不触发其他效果；仅目标可以响应被弹回的卡。
