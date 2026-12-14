@@ -773,6 +773,9 @@ func _do_move(it: Dictionary) -> void:
 	if reactor_id != "":
 		var rctx := _fork_ctx(reactor_id)
 		rctx["target_id"] = str(it.get("target_id", ""))
+		rctx["card"] = reactor.get("card", {})
+		rctx["active_card"] = reactor.get("card", {})
+		rctx["active_card_owner"] = reactor_id
 		rctx["defer_movement"] = true
 		rctx["movement_intents"] = intents
 		rctx["movement_participants"] = participants
