@@ -20,6 +20,7 @@ const TEST_DECK := [
 
 var seats: Array = []          # [{seat, name, character_id, team}]
 var decks: Dictionary = {}     # {seat_index: [card_id, ...]}
+var aids: Dictionary = {}       # {seat_index: aid_card_id}，援助不进入常规牌组
 var selected_omens: Array = []
 var start_positions: Dictionary = {}   # {player_id: grid_index}
 var quick_test: bool = false
@@ -27,6 +28,7 @@ var quick_test: bool = false
 func reset() -> void:
 	seats.clear()
 	decks.clear()
+	aids.clear()
 	selected_omens.clear()
 	start_positions.clear()
 	quick_test = false
@@ -59,6 +61,17 @@ func set_deck(seat_index: int, deck: Array) -> void:
 func get_deck(seat_index: int) -> Array:
 	return (decks.get(seat_index, []) as Array).duplicate(true)
 
+func set_aid(seat_index: int, card_id: String) -> void:
+	if seat_index < 0 or seat_index >= seats.size():
+		return
+	if card_id == "":
+		aids.erase(seat_index)
+	else:
+		aids[seat_index] = card_id
+
+func get_aid(seat_index: int) -> String:
+	return str(aids.get(seat_index, ""))
+
 func all_ready() -> bool:
 	if seats.size() != 4:
 		return false
@@ -70,6 +83,14 @@ func all_ready() -> bool:
 		if cid == "" or not decks.has(i) or team not in [0, 1]:
 			return false
 		var deck: Array = decks[i]
+		var aid_id := get_aid(i)
+		if aid_id != "":
+			var aid_card := GameRegistry.get_card(aid_id) if Engine.has_singleton("GameRegistry") else {}
+			if not aid_card.is_empty() and str(aid_card.get("type", "")) != "aid":
+				return false
+			for j in range(i):
+				if int((seats[j] as Dictionary).get("team", -1)) == team and get_aid(j) == aid_id:
+					return false
 		if deck.size() < MIN_DECK or deck.size() > MAX_DECK:
 			return false
 		var copies: Dictionary = {}
