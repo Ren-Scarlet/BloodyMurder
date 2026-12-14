@@ -38,7 +38,7 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 	if int(unit.get("level", 1)) < required_level:
 		state.log({"type": "PLAY_REJECTED", "player": pid, "card": card_id, "reason": "level"})
 		return false
-	var cost := kernel.cost_of(pid, card)
+	var cost: int = kernel.cost_of(pid, card)
 	if not kernel._can_pay(pid, card, cost):
 		state.log({"type": "PLAY_REJECTED", "player": pid, "card": card_id, "reason": "cost"})
 		return false
