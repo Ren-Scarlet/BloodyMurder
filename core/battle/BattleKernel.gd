@@ -8,6 +8,7 @@ const BattleFollowUpController = preload("res://core/battle/BattleFollowUp.gd")
 const BattleOutcomeController = preload("res://core/battle/BattleOutcome.gd")
 const BattleCardRulesController = preload("res://core/battle/BattleCardRules.gd")
 const BattleCardPlayController = preload("res://core/battle/BattleCardPlay.gd")
+const BattleMovementController = preload("res://core/battle/BattleMovement.gd")
 #
 # 战斗内核：唯一状态所有者、领域服务组装器与兼容 API 门面。
 #
@@ -81,6 +82,8 @@ func start(players: Array, deck_pool: Array = [], p_seed: int = 0) -> bool:
 			continue
 		var uid := str(spec.get("id", "p%d" % (state.order.size() + 1)))
 		state.add_player(uid, char_id, int(spec.get("team", 0)), str(spec.get("name", uid)), char_def)
+		state.players[uid]["move_points"] = maxi(0, rules.move_points_per_turn)
+		state.players[uid]["move_remaining"] = maxi(0, rules.move_points_per_turn)
 		if spec.has("position"):
 			state.players[uid]["position"] = int(spec["position"])
 		spec_map[uid] = spec
@@ -211,12 +214,16 @@ func charge(pid: String) -> bool:
 		return false
 	if rules.charges_per_turn <= 0:
 		return false
+	if not can_charge(pid):
+		state.log({"type": "CHARGE_REJECTED", "player": pid, "reason": "window_closed"})
+		return false
 	if not _consume_limit(pid, "charge", {"per_turn": maxi(1, rules.charges_per_turn)}):
 		state.log({"type": "CHARGE_REJECTED", "player": pid, "reason": "per_turn"})
 		return false
 	var gain := maxi(0, rules.charge_gain)
 	BattleOps.grant_energy(self, pid, gain, not rules.charge_capped)
 	var u: Dictionary = state.players[pid]
+	(u["limits"]["turn"] as Dictionary)["charge_window_open"] = false
 	if rules.charge_blocks_move:
 		(u["limits"]["turn"] as Dictionary)["charged"] = 1
 	state.log({"type": "CHARGE", "player": pid, "gain": gain})
@@ -233,8 +240,9 @@ func can_charge(pid: String) -> bool:
 	var u: Dictionary = state.players.get(pid, {})
 	if u.is_empty():
 		return false
-	var used := int((u.get("limits", {}).get("turn", {}) as Dictionary).get("charge", 0))
-	return used < rules.charges_per_turn
+	var turn_limits: Dictionary = u.get("limits", {}).get("turn", {})
+	var used := int(turn_limits.get("charge", 0))
+	return bool(turn_limits.get("charge_window_open", false)) and used < rules.charges_per_turn
 
 func end_turn(pid: String) -> bool:
 	return _flow.end_turn(pid) if _flow != null else false
@@ -261,6 +269,7 @@ func can_use_aid(pid: String) -> bool:
 func use_aid(pid: String) -> bool:
 	if not can_use_aid(pid):
 		return false
+	close_charge_window(pid, "aid")
 	var aid: Dictionary = state.aids[pid]
 	var card_id := str(aid.get("card_id", ""))
 	var card: Dictionary = content.get_card(card_id).duplicate(true)
@@ -340,39 +349,39 @@ func move_range_of(pid: String) -> int:
 	# 集气占用了本回合的机动：只有主动走位被禁，卡牌里的位移仍然生效。
 	if rules.charge_blocks_move and int((u.get("limits", {}).get("turn", {}) as Dictionary).get("charged", 0)) > 0:
 		return 0
-	return maxi(0, int(u.get("move_remaining", u.get("move_points", 3))))
+	return maxi(0, int(u.get("move_remaining", rules.move_points_per_turn)))
 
 func can_move_to(pid: String, to_pos: int) -> bool:
 	var reach := move_range_of(pid)
-	if reach <= 0:
+	if reach <= 0 or state == null:
 		return false
-	var u: Dictionary = state.players.get(pid, {})
-	var from_pos := int(u.get("position", -1))
-	if to_pos == from_pos:
-		return false
-	if not state.in_bounds(state.cell_of(to_pos)) or not state.is_cell_free(to_pos):
-		return false
-	return state.distance(from_pos, to_pos) <= reach
+	var paths: Dictionary = BattleMovementController.reachable_paths(state, pid, reach)
+	return paths.has(to_pos) and to_pos != int(state.players[pid].get("position", -1))
 
-# 棋盘上主动移动（不经过卡牌）。走位是行动，会消耗本回合的移动次数，但不动能量。
+# 任何实际行动都会关闭回合开始的集气决策窗口。
+func close_charge_window(pid: String, reason: String = "action") -> void:
+	if state == null or not state.players.has(pid):
+		return
+	var limits: Dictionary = state.players[pid].get("limits", {}).get("turn", {})
+	limits["charge_window_open"] = false
+	state.players[pid]["limits"]["turn"] = limits
+
+# 棋盘上主动移动（不经过卡牌）。通过统一路径规则计算消耗。
 func move_unit(pid: String, to_pos: int) -> bool:
 	if not _can_act(pid):
 		return false
-	if not can_move_to(pid, to_pos):
+	var remaining := move_range_of(pid)
+	var result: Dictionary = BattleMovementController.move_unit(state, pid, to_pos, remaining)
+	if not bool(result.get("ok", false)):
 		state.log({"type": "MOVE_REJECTED", "player": pid, "to": to_pos})
 		return false
+	close_charge_window(pid, "move")
 	var u: Dictionary = state.players[pid]
-	var from_pos := int(u.get("position", -1))
-	var cost := state.distance(from_pos, to_pos)
-	var remaining := int(u.get("move_remaining", u.get("move_points", 3)))
-	if cost <= 0 or cost > remaining:
-		return false
-	u["move_remaining"] = remaining - cost
-	u["position"] = to_pos
-	state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos, "cost": cost, "remaining": int(u["move_remaining"])})
+	u["move_remaining"] = maxi(0, remaining - int(result.get("cost", 0)))
+	state.log({"type": "MOVE", "player": pid, "from": int(result["from"]), "to": int(result["to"]), "cost": int(result["cost"]), "remaining": int(u["move_remaining"])})
 	emit_event("unit_moved", {
 		"source_id": pid, "owner_id": pid, "target_id": pid,
-		"from": from_pos, "to": to_pos
+		"from": int(result["from"]), "to": int(result["to"]), "path": result.get("path", [])
 	})
 	changed.emit()
 	return true
