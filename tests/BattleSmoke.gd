@@ -16,6 +16,25 @@ var failed := 0
 var failures: Array = []
 
 func _install_test_cards() -> void:
+	db.traits["test_marker"] = {
+		"id": "test_marker", "name": "测试标记", "desc": "回合开始获得标记。",
+		"hooks": [{
+			"on": "turn_start",
+			"do": [{"op": "gain_resource", "resource": "标记", "amount": 1, "target": "self"}]
+		}]
+	}
+	db.characters["test_trait_character"] = {
+		"id": "test_trait_character", "name": "测试角色",
+		"max_hp": 10, "level": 1, "energy_max": 4, "move": 3,
+		"resources": {"标记": 0}, "traits": ["test_marker"],
+		"exclusive_cards": ["template_strike"], "_script_path": "res://characters/_template/script.gd"
+	}
+	db.cards["template_strike"] = {
+		"id": "template_strike", "name": "测试专属攻击", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 3, "target": "selected"}]
+	}
 	db.cards["template_counter"] = {
 		"id": "template_counter", "name": "测试见切", "cost": 0, "level": 1,
 		"type": "ability", "tags": [], "keywords": [], "unplayable": true,
@@ -136,7 +155,7 @@ func _test_untargetable() -> void:
 	_assert(ok2, "状态过期后恢复可选中")
 
 func _test_trait_and_script() -> void:
-	var k = _battle("61黑暗骑士", "61黑暗骑士", ["template_strike"], 1004)
+	var k = _battle("test_trait_character", "test_trait_character", ["template_strike"], 1004)
 	var marks := int(k.state.players["p1"].get("resources", {}).get("标记", 0))
 	_assert(marks == 1, "数据特质在回合开始触发（标记=%d）" % marks)
 	var hp0 := int(k.state.players["p2"]["hp"])
