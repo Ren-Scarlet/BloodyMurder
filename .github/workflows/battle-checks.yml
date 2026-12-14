@@ -42,6 +42,9 @@ jobs:
       - name: Movement
         if: always()
         run: godot --headless --path . --script res://tests/MovementSmoke.gd
+      - name: Aid mechanics
+        if: always()
+        run: godot --headless --path . --script res://tests/AidSmoke.gd
       - name: UI selection and movement
         if: always()
         run: godot --headless --path . --script res://tests/UiPickSmoke.gd
