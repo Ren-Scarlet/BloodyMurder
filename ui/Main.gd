@@ -132,7 +132,7 @@ func _startup_procedure() -> void:
 		var p: Dictionary = RuleEngine.state.players[str(pid)]
 		Session.start_positions[str(pid)] = int(p.get("position", 0))
 
-	RuleEngine.state.log({
+	RuleEngine.record_log({
 		"type": "GAME_START", "player": "",
 		"omens": Session.selected_omens.map(func(o): return str((o as Dictionary).get("name", "")))
 	})
