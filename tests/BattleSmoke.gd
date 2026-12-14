@@ -30,7 +30,7 @@ func _install_test_cards() -> void:
 	}
 	db.cards["flash_assault_plus"] = {
 		"id": "flash_assault_plus", "name": "测试高阶卡", "cost": 0, "level": 2,
-		"type": "ability", "tags": [], "keywords:": [],
+		"type": "ability", "tags": [], "keywords": [],
 		"target": "self", "ops": []
 	}
 	db.cards["flash_assault"] = {
