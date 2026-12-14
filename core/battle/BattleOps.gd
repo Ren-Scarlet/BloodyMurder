@@ -617,6 +617,8 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			mode = "teleport"
 		elif bool(kernel.keyword_policy(active_card, ctx, "jump", false)):
 			mode = "jump"
+		elif bool(kernel.keyword_policy(active_card, ctx, "rush", false)):
+			mode = "forward"
 		elif bool(kernel.keyword_policy(active_card, ctx, "forward", false)):
 			mode = "forward"
 		elif bool(kernel.keyword_policy(active_card, ctx, "retreat", false)):
