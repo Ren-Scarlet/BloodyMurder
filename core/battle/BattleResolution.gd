@@ -753,8 +753,13 @@ func _do_move(it: Dictionary) -> void:
 			if not kernel.is_running():
 				return
 		var attacker_results: Array = BattleMovementScript.new().resolve_simultaneous(state, intents)
+		var attacker_moved := false
+		for result in attacker_results:
+			if bool(result.get("applied", false)) and str(result.get("pid", "")) == actor_id:
+				attacker_moved = true
 		_emit_movement_results(attacker_results)
-		_resolve_evade(reactor_id)
+		if attacker_moved:
+			_resolve_evade(reactor_id)
 		return
 
 	var participants: Array = [actor_id]
