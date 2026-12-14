@@ -616,23 +616,32 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 		var pid := str(tid)
 		if not kernel.state.players.has(pid):
 			continue
-		if bool((kernel.control_of(pid) as Dictionary).get("no_move", false)) and mode != "teleport":
-			kernel.state.log({"type": "MOVE_BLOCKED", "player": pid})
+		var unit: Dictionary = kernel.state.players[pid]
+		var flags: Dictionary = unit.get("flags", {})
+		var is_teleport := mode == "teleport"
+		if not is_teleport and (bool((kernel.control_of(pid) as Dictionary).get("no_move", false)) or bool(flags.get("move_locked", false))):
+			kernel.state.log({"type": "MOVE_BLOCKED", "player": pid, "reason": "control_or_intercept"})
 			continue
 		var result: Dictionary = {"ok": false}
 		if mode == "teleport" and op.has("cell"):
 			result = BattleMovementScript.new().teleport(kernel.state, pid, int(op["cell"]))
+		elif mode == "jump":
+			var jump_target := _move_anchor(kernel, op, ctx, pid, mode)
+			if jump_target == "" or not kernel.state.players.has(jump_target):
+				continue
+			var jump_pos := int(kernel.state.players[jump_target].get("position", -1))
+			result = BattleMovementScript.new().teleport(kernel.state, pid, jump_pos, true)
 		else:
 			var anchor := _move_anchor(kernel, op, ctx, pid, mode)
 			if anchor == "" or not kernel.state.players.has(anchor):
 				continue
-			var from_pos := int(kernel.state.players[pid].get("position", 0))
+			var from_pos := int(unit.get("position", 0))
 			var anchor_pos := int(kernel.state.players[anchor].get("position", from_pos))
 			var from_cell: Vector2i = kernel.state.cell_of(from_pos)
 			var anchor_cell: Vector2i = kernel.state.cell_of(anchor_pos)
 			var direction := Vector2i(signi(anchor_cell.x - from_cell.x), signi(anchor_cell.y - from_cell.y))
 			if direction == Vector2i.ZERO:
-				direction = Vector2i(1, 0)
+				continue
 			if mode == "dash" or mode == "push":
 				direction = -direction
 			result = BattleMovementScript.new().move_direction(kernel.state, pid, direction, steps)
