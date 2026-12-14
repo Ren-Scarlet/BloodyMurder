@@ -288,8 +288,8 @@ func _test_reaction_riposte() -> void:
 	var hp1 := int(k.state.players["p1"]["hp"])
 	var hp2 := int(k.state.players["p2"]["hp"])
 	k.play_card("p1", "basic_attack", "p2")
-	_assert(int(k.state.players["p1"]["hp"]) == hp1 - 2, "反击先对施放者造成 2 点伤害")
-	_assert(int(k.state.players["p2"]["hp"]) == hp2 - 3, "未取消的原卡仍然结算")
+	_assert(int(k.state.players["p1"]["hp"]) == hp1, "3 对 2：高伤害攻击方不承受完整反击伤害")
+	_assert(int(k.state.players["p2"]["hp"]) == hp2 - 1, "3 对 2：低伤害响应方只承受 1 点差值")
 
 func _test_control_status() -> void:
 	var k = _battle("61黑暗骑士", "197断魂小丑", ["basic_attack"], 3003)
@@ -661,11 +661,13 @@ func _test_initiative() -> void:
 		"ops": [{"op": "damage", "amount": 3, "target": {"side": "enemy", "range": 1, "select": "single"}}]
 	}
 
-	# 对照组：没有先制 → 双方伤害都落地，同归于尽
+	# 对照组：没有先制 → 3 对 2 比拼，低伤害方只承受差值 1
 	var k0 = _init_duel("t_slow_strike", 4201)
 	_assert(k0.play_card("p1", "t_slow_strike", "p2"), "普通斩打出成功")
-	_assert(not bool(k0.state.players["p2"]["alive"]), "普通斩打死了对手")
-	_assert(not bool(k0.state.players["p1"]["alive"]), "无先制时反击也落地，双方同归于尽")
+	_assert(bool(k0.state.players["p2"]["alive"]) and int(k0.state.players["p2"]["hp"]) == 1,
+		"普通斩 3 对反击 2，目标只承受 1 点差值")
+	_assert(bool(k0.state.players["p1"]["alive"]) and int(k0.state.players["p1"]["hp"]) == 2,
+		"高伤害攻击方不承受完整反击伤害")
 
 	# 先制：本回合第一张攻击卡 → 获得快速 → 范本反击（无快速）无法响应
 	# 注意：先制只是「获得快速」，不改相杀的判死顺序；这里 p1 存活是因为对手被禁止响应。
