@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_test_mutual_kill()
 	_test_follow_up_async()
 	_test_follow_up_cancel_and_unmatched()
+	_test_follow_up_multi_target_and_chain()
 	print("--------------------------------")
 	print("通过 %d / %d" % [passed, passed + failed])
 	quit(0 if failed == 0 else 1)
@@ -356,6 +357,110 @@ func _test_follow_up_cancel_and_unmatched() -> void:
 	if callbacks.size() > 1:
 		callbacks[1].call({"index": 0})
 	db.cards.erase("t_follow_up_cancel")
+
+
+func _test_follow_up_multi_target_and_chain() -> void:
+	_card("t_follow_multi", {
+		"name": "测试多目标追打", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": 5, "select": "single"},
+		"follow_up": ["effect:damage"],
+		"ops": [{"op": "damage", "amount": 1, "target": "selected"}]
+	})
+	var k = _battle({}, 5113)
+	k.state.players["p1"]["hand"] = ["t_follow_multi"]
+	var hp2 := int(k.state.players["p2"]["hp"])
+	var hp3 := int(k.state.players["p3"]["hp"])
+	var prompt_kinds: Array = []
+	k.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		var kind := str(prompt.get("kind", ""))
+		prompt_kinds.append(kind)
+		if kind == "FOLLOW_UP":
+			callback.call({"index": 1})
+		elif kind == "FOLLOW_UP_TARGET":
+			callback.call({"index": 2})
+		else:
+			callback.call({"index": 0})
+	var records := [
+		{"source_id": "p1", "target_id": "p2", "triggers": ["命中"], "effects": ["damage"], "card_id": "source_attack", "card_name": "来源攻击"},
+		{"source_id": "p1", "target_id": "p3", "triggers": ["命中"], "effects": ["damage"], "card_id": "source_attack", "card_name": "来源攻击"}
+	]
+	var opened: bool = k.open_follow_up(records, "p1", ["p2", "p3"])
+	_ok_if(opened and prompt_kinds.has("FOLLOW_UP_TARGET"), "多目标追打出现目标选择窗口")
+	_ok_if(int(k.state.players["p2"]["hp"]) == hp2, "多目标追打可以放弃第一个受击目标")
+	_ok_if(int(k.state.players["p3"]["hp"]) == hp3 - 1, "选择第二个受击目标后追打只命中该目标")
+	var selected_target := ""
+	for entry in k.state.action_log:
+		if str((entry as Dictionary).get("type", "")) == "FOLLOW_UP":
+			selected_target = str((entry as Dictionary).get("target", ""))
+	_ok_if(selected_target == "p3", "追打日志记录玩家实际选择的目标")
+	db.cards.erase("t_follow_multi")
+
+	# 卡牌来源与效果类型可作为追打条件，不局限于旧的「命中/位移」字符串。
+	_card("t_follow_card_match", {
+		"name": "测试卡牌触发追打", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": [],
+		"target": "self", "follow_up": ["card:source_attack"], "ops": []
+	})
+	_card("t_follow_effect_match", {
+		"name": "测试效果触发追打", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": [],
+		"target": "self", "follow_up": ["effect:damage"], "ops": []
+	})
+	var k2 = _battle({}, 5114)
+	k2.state.players["p1"]["hand"] = ["t_follow_card_match"]
+	k2.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		if str(prompt.get("kind", "")) == "FOLLOW_UP":
+			callback.call({"index": 1})
+		else:
+			callback.call({"index": 0})
+	var source_record := [{"source_id": "p1", "target_id": "p2", "triggers": [], "effects": ["damage"], "card_id": "source_attack", "card_name": "来源攻击"}]
+	k2.open_follow_up(source_record, "p1", ["p2"])
+	_ok_if((k2.state.players["p1"]["discard"] as Array).has("t_follow_card_match"), "追打条件支持匹配触发来源卡牌 ID")
+	k2.state.players["p1"]["hand"] = ["t_follow_effect_match"]
+	k2.open_follow_up(source_record, "p1", ["p2"])
+	_ok_if((k2.state.players["p1"]["discard"] as Array).has("t_follow_effect_match"), "追打条件支持匹配实际效果类型")
+
+	# 先手没有候选时，临时先手交给对手；对手可连续追打，直到没有触发或达到深度上限。
+	_card("t_chain_attack", {
+		"name": "测试连锁追打", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": 5, "select": "single"},
+		"follow_up": ["命中"],
+		"ops": [{"op": "damage", "amount": 1, "target": "selected"}]
+	})
+	var k3 = _battle({}, 5115)
+	var chain_hand: Array = []
+	for _i in range(10):
+		chain_hand.append("t_chain_attack")
+	k3.state.players["p1"]["hand"] = []
+	k3.state.players["p2"]["hand"] = chain_hand
+	var hp1 := int(k3.state.players["p1"]["hp"])
+	var prompted_players: Array = []
+	k3.prompt_handler = func(prompt: Dictionary, callback: Callable) -> void:
+		if str(prompt.get("kind", "")) == "FOLLOW_UP":
+			prompted_players.append(str(prompt.get("player_id", "")))
+			callback.call({"index": 1})
+		else:
+			callback.call({"index": 0})
+	var chain_record := [{"source_id": "p1", "target_id": "p2", "triggers": ["命中"], "effects": ["damage"], "card_id": "source_attack", "card_name": "来源攻击"}]
+	k3.open_follow_up(chain_record, "p1", ["p2"])
+	var follow_count := 0
+	var limit_count := 0
+	for entry in k3.state.action_log:
+		var entry_type := str((entry as Dictionary).get("type", ""))
+		if entry_type == "FOLLOW_UP":
+			follow_count += 1
+		elif entry_type == "FOLLOW_UP_CHAIN_LIMIT":
+			limit_count += 1
+	_ok_if(prompted_players.size() == 8 and prompted_players.all(func(pid): return str(pid) == "p2"),
+		"先手无候选时对手取得临时先手，并连续获得后续窗口")
+	_ok_if(follow_count == 8 and limit_count == 1, "追打连锁最多执行 8 次并有深度保护")
+	_ok_if((k3.state.players["p2"]["hand"] as Array).size() == 2, "达到连锁深度上限后剩余追打卡不被消耗")
+	_ok_if(int(k3.state.players["p1"]["hp"]) == hp1 - 8, "连锁中的 8 张追打卡均完成伤害结算")
+	db.cards.erase("t_chain_attack")
+	db.cards.erase("t_follow_card_match")
+	db.cards.erase("t_follow_effect_match")
 
 
 # ---------------------------------------------------------------- 断言
