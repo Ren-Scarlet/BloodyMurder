@@ -639,6 +639,8 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 		var drag_enabled := mode == "drag" or bool(kernel.keyword_policy(active_card, ctx, "drag", false))
 		if drag_enabled:
 			var drag_target := str(ctx.get("target_id", ""))
+			if drag_target == "" or drag_target == pid:
+				drag_target = str(ctx.get("caster_id", ""))
 			if drag_target == "" or drag_target == pid or not kernel.state.players.has(drag_target):
 				continue
 			var target_unit: Dictionary = kernel.state.players[drag_target]
