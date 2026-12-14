@@ -43,6 +43,13 @@ func _initialize() -> void:
 # ---------------------------------------------------------------- 测试卡
 
 func _install_cards() -> void:
+	_card("template_counter", {
+		"name": "测试见切", "cost": 1, "level": 1,
+		"type": "ability", "tags": ["响应", "防御"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "cancel", "reason": "test_counter"}]
+	})
 	_card("t_strike", {
 		"name": "测试突进", "cost": 1, "level": 1, "range": 0,
 		"type": "attack", "tags": ["攻击", "移动"], "keywords": [],
