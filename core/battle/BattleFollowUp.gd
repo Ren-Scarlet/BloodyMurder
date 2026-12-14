@@ -186,7 +186,7 @@ func _candidate_options(uid: String) -> Array:
 			conditions = [str(conditions)]
 		if not (conditions is Array) or conditions.is_empty():
 			continue
-		var needs_target := kernel.needs_pick(card)
+		var needs_target: bool = bool(kernel.needs_pick(card))
 		var targets: Array = []
 		for record in _records:
 			var matched := false
