@@ -55,13 +55,15 @@ func _test_permissions_and_cooldown() -> void:
 	_ok(k.use_aid("p2"), "特殊援助可在结算期间使用")
 	k.leave_resolution()
 	_ok(int(k.state.team_aids["1"]["cooldown_remaining"]) == 1, "援助使用后写入自身配置的 1 轮冷却")
-	_ok(k.use_aid("p1"), "携带者可在非自身回合之外的行动限制之外主动使用援助")
+	_ok(k.end_turn("p1"), "结束当前玩家回合")
+	_ok(k.state.current_player_id() == "p2" and k.can_use_aid("p1"), "非当前行动者的携带者仍可使用援助")
+	_ok(k.use_aid("p1"), "非当前行动者的携带者成功使用援助")
 	_ok(int(k.state.team_aids["0"]["cooldown_remaining"]) == 2, "另一张援助独立写入 2 轮冷却")
 	_ok(not k.can_use_aid("p1"), "冷却期间不能再次使用")
 	var op_ctx := {"source_id":"p1","owner_id":"p1","target_id":"p1","state":k.state}
 	BattleOps.exec(k, {"op":"modify_aid_cooldown","amount":1}, op_ctx)
 	_ok(int(k.state.team_aids["0"]["cooldown_remaining"]) == 1, "效果指令可直接减少本队援助 1 轮冷却")
-	for pid in ["p1", "p2", "p3", "p4"]:
+	for pid in ["p2", "p3", "p4"]:
 		_ok(k.end_turn(pid), "推进玩家 %s 的回合" % pid)
 	_ok(k.state.round == 2, "四名玩家完成行动后进入下一整轮")
 	_ok(int(k.state.team_aids["0"]["cooldown_remaining"]) == 0, "整轮结束后援助冷却减少 1")
