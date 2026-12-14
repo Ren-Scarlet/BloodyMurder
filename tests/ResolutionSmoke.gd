@@ -294,6 +294,19 @@ func _test_clash_damage_comparison() -> void:
 	_ok_if(int(k5.state.players["p2"]["hp"]) == hp2e - 4, "霸体攻击不相杀：目标承受完整 4 点伤害")
 	_ok_if(int(k5.state.players["p1"]["hp"]) == hp1e - 3, "霸体攻击不相杀：攻击者承受完整 3 点反击")
 
+	# 远程响应者不在原攻击范围内时，不把它错误加入相杀单元；原目标仍正常承受原攻击。
+	var k6 = _battle({"p1": ["t_strike"], "p2": [], "p3": ["t_riposte"], "p4": []}, 5125)
+	k6.state.players["p3"]["position"] = k6.state.pos_of(Vector2i(10, 5))
+	k6.state.players["p3"]["energy"] = 10
+	_respond = {"p2": false, "p3": true, "p4": false}
+	var hp2f := int(k6.state.players["p2"]["hp"])
+	var hp3f := int(k6.state.players["p3"]["hp"])
+	var hp1f := int(k6.state.players["p1"]["hp"])
+	k6.play_card("p1", "t_strike", "p2")
+	_ok_if(int(k6.state.players["p2"]["hp"]) < hp2f, "远程响应者不在攻击范围时，原目标仍承受攻击命中")
+	_ok_if(int(k6.state.players["p3"]["hp"]) == hp3f, "超出攻击范围的远程响应者不承受相杀伤害")
+	_ok_if(int(k6.state.players["p1"]["hp"]) == hp1f, "超出攻击范围的远程响应者不造成反击伤害")
+
 
 # ---------------------------------------------------------------- 2. 前置只一次
 
