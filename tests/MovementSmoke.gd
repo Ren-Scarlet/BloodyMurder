@@ -27,7 +27,7 @@ func _test_fixed_test_match() -> void:
 	db.load_all()
 	var valid := true
 	for seat in session.seats:
-		var deck: Array = session.get_deck(str(seat["character_id"]))
+		var deck: Array = session.get_deck(int(seat["seat"]))
 		if deck.size() != 18:
 			valid = false
 		for card_id in deck:
