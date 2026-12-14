@@ -886,10 +886,10 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 	var uid := str(r["uid"]) if has_reactor else ""
 	if not bool(damage_ctx.get("cancelled", false)):
 		_resolve_rush_moves(tid, rcard, has_reactor, uid)
-	if not _reachable(tid):
+	var main_in_range := _reachable(tid)
+	if not main_in_range:
 		state.log({"type": "DAMAGE_SKIPPED", "target": tid, "reason": "out_of_range_after_move"})
-		return
-	var can_clash := has_reactor and not bool(damage_ctx.get("cancelled", false)) and _can_compare_clash(rcard, uid)
+	var can_clash := has_reactor and main_in_range and not bool(damage_ctx.get("cancelled", false)) and _can_compare_clash(rcard, uid)
 	var main_profile: Dictionary = {}
 	var response_profile: Dictionary = {}
 	var clash_amounts: Dictionary = {}
@@ -903,7 +903,7 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 		if can_clash:
 			clash_amounts = _compare_clash_profiles(main_profile, response_profile)
 
-	if not bool(damage_ctx.get("cancelled", false)):
+	if not bool(damage_ctx.get("cancelled", false)) and main_in_range:
 		if can_clash:
 			var adjusted_main := _card_with_clash_profile(card, main_profile, clash_amounts["main"], tid)
 			_exec_phase(adjusted_main, tctx, PHASE_DAMAGE)
