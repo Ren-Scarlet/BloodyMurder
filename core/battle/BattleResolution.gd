@@ -35,7 +35,8 @@ var _no_response := false
 
 var _prev_phase := "ACTION"
 var _finished := false
-var _triggers: Array = []       # 本次结算产生的「追打」触发标记
+var _triggers: Array = []       # 兼容旧触发标记
+var _trigger_records: Array = [] # 按实际目标保存的卡牌/效果/受击状态事实
 var _locked: Array = []         # 被拦截锁住移动的单位（结算结束解除）
 
 
@@ -126,15 +127,21 @@ func _finish() -> void:
 	kernel.leave_resolution()
 	kernel.changed.emit()
 	kernel.settle_after(actor_id)
+	var others: Array = []
+	for r in reactors:
+		var reactor_id := str(r["uid"])
+		if not others.has(reactor_id):
+			others.append(reactor_id)
+	for item in items:
+		var target_id := str((item as Dictionary).get("target_id", ""))
+		if target_id != "" and target_id != actor_id and not others.has(target_id):
+			others.append(target_id)
 	if bool(ctx.get("follow_up", false)):
-		kernel.end_follow_up()
+		kernel.continue_follow_up(_trigger_records if not cancelled else [], actor_id, others)
 		return
-	# 追打窗口：卡牌结算后，双方里先手（本卡打出者）有优先权
-	if not cancelled and not _triggers.is_empty():
-		var others: Array = []
-		for r in reactors:
-			others.append(str(r["uid"]))
-		kernel.open_follow_up(_triggers, actor_id, others)
+	# 追打窗口：先手玩家优先；实际受击/位移目标与响应参战者共同构成参与者。
+	if not cancelled and not _trigger_records.is_empty():
+		kernel.open_follow_up(_trigger_records, actor_id, others)
 
 
 func _clear_locks() -> void:
@@ -632,25 +639,49 @@ func _was_damaged_since(tid: String, seq_before: int) -> bool:
 func _track_triggers(tid: String, pos_before: int, was_hit: bool) -> void:
 	if tid == "" or not state.players.has(tid):
 		return
-	var u: Dictionary = state.players[tid]
-	var moved := int(u.get("position", -1)) != pos_before
+	var unit: Dictionary = state.players[tid]
+	var moved := int(unit.get("position", -1)) != pos_before
+	var unit_triggers: Array = []
+	var effects: Array = []
 	if moved:
-		if not _triggers.has("位移"):
-			_triggers.append("位移")
+		unit_triggers.append_array(["位移", "move"])
+		for op in _ops_of_phase(card, PHASE_MOVE):
+			var op_name := str(op.get("op", ""))
+			if op_name != "" and not effects.has(op_name):
+				effects.append(op_name)
 	if was_hit:
-		if not _triggers.has("命中"):
-			_triggers.append("命中")
-		for sid in (u.get("statuses", {}) as Dictionary).keys():
-			var def: Dictionary = content.get_status(str(sid))
+		unit_triggers.append_array(["命中", "伤害", "damage"])
+		for op in _ops_of_phase(card, PHASE_DAMAGE):
+			var op_name := str(op.get("op", ""))
+			if op_name != "" and not effects.has(op_name):
+				effects.append(op_name)
+		for sid in (unit.get("statuses", {}) as Dictionary).keys():
+			var status_id := str(sid)
+			var def: Dictionary = content.get_status(status_id)
 			if bool(def.get("hit_state", false)):
-				if not _triggers.has(str(sid)):
-					_triggers.append(str(sid))
-				if not _triggers.has(str(def.get("name", sid))):
-					_triggers.append(str(def.get("name", sid)))
-				if not _triggers.has("受击状态"):
-					_triggers.append("受击状态")
-	if (moved or was_hit) and not _triggers.has(tid):
-		_triggers.append(tid)
+				var status_name := str(def.get("name", status_id))
+				unit_triggers.append_array([status_id, status_name, "受击状态"])
+	if moved or was_hit:
+		unit_triggers.append(tid)
+		var unique_triggers: Array = []
+		for trigger in unit_triggers:
+			if not unique_triggers.has(str(trigger)):
+				unique_triggers.append(str(trigger))
+		var unique_effects: Array = []
+		for effect in effects:
+			if not unique_effects.has(str(effect)):
+				unique_effects.append(str(effect))
+		var record := {
+			"target_id": tid,
+			"triggers": unique_triggers,
+			"effects": unique_effects,
+			"card_id": str(card.get("id", "")),
+			"card_name": str(card.get("name", ""))
+		}
+		_trigger_records.append(record)
+		for trigger in unique_triggers:
+			if not _triggers.has(str(trigger)):
+				_triggers.append(str(trigger))
 
 
 func _repeat_times() -> int:
