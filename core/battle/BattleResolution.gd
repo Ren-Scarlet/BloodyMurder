@@ -349,6 +349,12 @@ func _pay_reaction(r: Dictionary, rctx: Dictionary) -> void:
 	kernel.push_resolving_card(rcard)
 	_exec_phase(rcard, rctx, PHASE_EFFECT)
 	kernel.pop_resolving_card()
+	# 响应卡的取消效果必须回写到当前卡事务；rctx 是隔离上下文，不能只改副本。
+	if bool(rctx.get("cancelled", false)):
+		cancelled = true
+		cancel_reason = str(rctx.get("cancel_reason", ""))
+		ctx["cancelled"] = true
+		ctx["cancel_reason"] = cancel_reason
 	if bool(rcard.get("exhaust", false)) or (rcard.get("tags", []) as Array).has("消耗"):
 		(u.get("discard", []) as Array).erase(cid)
 		(u.get("set_aside", []) as Array).append(cid)
