@@ -111,6 +111,14 @@ func _test_charge_window_and_move_budget() -> void:
 	_ok(kernel.charge("p2"), "回合开始选择集气成功")
 	_ok(not kernel.can_charge("p2"), "集气后不能再次集气")
 	_ok(kernel.move_range_of("p2") == 0, "集气后本回合不能主动移动")
+	_ok(kernel.end_turn("p2"), "结束集气玩家回合")
+	kernel.state.players["p1"]["position"] = kernel.state.pos_of(Vector2i(5, 5))
+	kernel.state.players["p2"]["position"] = kernel.state.pos_of(Vector2i(6, 5))
+	kernel.state.players["p1"]["hand"] = ["basic_attack"]
+	kernel.state.players["p1"]["energy"] = 10
+	_ok(kernel.can_charge("p1"), "新回合开始时仍可先选择集气")
+	_ok(kernel.play_card("p1", "basic_attack", "p2"), "新回合可以先出牌")
+	_ok(not kernel.can_charge("p1"), "出牌后集气窗口关闭，不能事后集气")
 
 func _test_simultaneous_movement() -> void:
 	var db = ContentDBScript.new()
