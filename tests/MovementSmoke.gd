@@ -13,6 +13,7 @@ var failed := 0
 func _initialize() -> void:
 	_test_fixed_test_match()
 	_test_move_boundaries()
+	_test_charge_window_and_move_budget()
 	print("--------------------------------")
 	print("通过 %d / %d" % [passed, passed + failed])
 	quit(0 if failed == 0 else 1)
@@ -75,3 +76,34 @@ func _ok(condition: bool, message: String) -> void:
 	else:
 		failed += 1
 		print("  [失败] " + message)
+
+func _test_charge_window_and_move_budget() -> void:
+	var db = ContentDBScript.new()
+	db.load_all()
+	var rules = RulesScript.new()
+	var kernel = KernelScript.new()
+	kernel.setup(db, rules)
+	var specs: Array = [
+		{"id":"p1","character_id":"61黑暗骑士","team":0,"name":"P1"},
+		{"id":"p2","character_id":"197断魂小丑","team":1,"name":"P2"}
+	]
+	_ok(kernel.start(specs, db.all_card_ids(), 7015), "移动力与集气测试战局启动")
+	if kernel.state == null:
+		return
+	_ok(kernel.move_range_of("p1") == 5, "每回合固定获得 5 点移动力")
+	var origin := int(kernel.state.players["p1"]["position"])
+	var target := -1
+	for pos in range(kernel.state.cols * kernel.state.rows):
+		if kernel.can_move_to("p1", pos) and kernel.state.distance(origin, pos) == 3:
+			target = pos
+			break
+	_ok(target >= 0, "可选择 3 点移动距离的落点")
+	if target >= 0:
+		_ok(kernel.move_unit("p1", target), "选择落点后按实际路径消耗移动力")
+		_ok(kernel.move_range_of("p1") == 2, "移动 3 格后剩余 2 点移动力")
+		_ok(not kernel.can_charge("p1"), "移动后集气窗口关闭，不能补集气")
+	_ok(kernel.end_turn("p1"), "结束第一名玩家回合")
+	_ok(kernel.can_charge("p2"), "下一名玩家回合开始时可以选择集气")
+	_ok(kernel.charge("p2"), "回合开始选择集气成功")
+	_ok(not kernel.can_charge("p2"), "集气后不能再次集气")
+	_ok(kernel.move_range_of("p2") == 0, "集气后本回合不能主动移动")
