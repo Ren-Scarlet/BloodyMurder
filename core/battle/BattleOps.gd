@@ -1,7 +1,6 @@
 extends RefCounted
 class_name BattleOps
 
-const BattleMovementController = preload("res://core/battle/BattleMovement.gd")
 #
 # 原子效果库：所有卡牌 / 特质 / 状态最终都落到这些 op 上。
 #
@@ -620,7 +619,7 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			continue
 		var result: Dictionary = {"ok": false}
 		if mode == "teleport" and op.has("cell"):
-			result = BattleMovementController.teleport(kernel.state, pid, int(op["cell"]))
+			result = BattleMovement.teleport(kernel.state, pid, int(op["cell"]))
 		else:
 			var anchor := _move_anchor(kernel, op, ctx, pid, mode)
 			if anchor == "" or not kernel.state.players.has(anchor):
