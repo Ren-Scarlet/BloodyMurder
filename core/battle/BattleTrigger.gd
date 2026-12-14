@@ -6,6 +6,19 @@ class_name BattleTrigger
 
 var kernel = null
 
+const SUPPORTED_EVENTS: Array[String] = [
+	"battle_start", "round_start", "round_end", "turn_start", "turn_end",
+	"card_played", "card_resolved", "card_cancelled", "exclusive_card_played", "reaction_played",
+	"before_reaction", "before_unit", "before_target", "before_attack", "before_death",
+	"before_damage", "modify_damage", "after_damage", "hit", "hp_lost",
+	"before_heal", "modify_heal", "after_heal",
+	"shield_gained", "modifier_added", "resource_changed", "max_hp_changed", "charge_action",
+	"before_status", "status_applied", "status_removed", "status_expired",
+	"cards_discarded", "unit_moved", "unit_killed", "unit_revived",
+	"omen_applied", "global_effect", "card_sealed"
+]
+
+
 func setup(p_kernel) -> void:
 	kernel = p_kernel
 
