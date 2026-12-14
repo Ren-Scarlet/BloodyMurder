@@ -405,27 +405,28 @@ func _update_action_buttons() -> void:
 
 func _build_aid_buttons() -> void:
 	_aid_buttons.clear()
-	for team in [0, 1]:
+	for i in range(4):
+		var owner_id := "p%d" % (i + 1)
 		var button := Button.new()
-		button.position = Vector2(1080, 410 + int(team) * 72)
-		button.size = Vector2(188, 62)
+		button.position = Vector2(1080, 392 + i * 38)
+		button.size = Vector2(188, 34)
 		button.add_theme_font_size_override("font_size", 13)
 		button.add_theme_color_override("font_color", C_GOLD)
 		button.add_theme_stylebox_override("normal", _sb(Color(0.10, 0.13, 0.17, 0.94), C_GOLD_DIM, 2, 8))
 		button.add_theme_stylebox_override("hover", _sb(Color(0.17, 0.20, 0.24, 0.98), C_GOLD, 2, 8))
-		button.pressed.connect(_on_use_aid.bind(team))
+		button.pressed.connect(_on_use_aid.bind(owner_id))
 		add_child(button)
-		_aid_buttons[team] = button
+		_aid_buttons[owner_id] = button
 	_refresh_aid_buttons()
 
 func _refresh_aid_buttons() -> void:
 	if RuleEngine.state == null:
 		return
-	for team in [0, 1]:
-		var button: Button = _aid_buttons.get(team)
+	for owner_id in _aid_buttons.keys():
+		var button: Button = _aid_buttons.get(owner_id)
 		if button == null:
 			continue
-		var aid: Dictionary = RuleEngine.state.team_aids.get(str(team), {})
+		var aid: Dictionary = RuleEngine.state.aids.get(str(owner_id), {})
 		button.visible = not aid.is_empty()
 		if aid.is_empty():
 			continue
@@ -437,11 +438,9 @@ func _refresh_aid_buttons() -> void:
 		button.text = "%s · %s\\n%s" % [owner_name, str(card.get("name", card_id)), "冷却 %d 轮" % cd if cd > 0 else "可用"]
 		button.disabled = not RuleEngine.can_use_aid(owner_id)
 
-func _on_use_aid(team: int) -> void:
-	if not RuleEngine.state.team_aids.has(str(team)):
+func _on_use_aid(owner_id: String) -> void:
+	if not RuleEngine.state.aids.has(owner_id):
 		return
-	var aid: Dictionary = RuleEngine.state.team_aids[str(team)]
-	var owner_id := str(aid.get("owner_id", ""))
 	if not RuleEngine.use_aid(owner_id):
 		_toast("当前无法使用这张援助")
 	_refresh_aid_buttons()
