@@ -387,7 +387,7 @@ func _battle(decks: Dictionary, seed: int):
 	var specs: Array = []
 	for uid in ["p1", "p2", "p3", "p4"]:
 		specs.append({
-			"id": uid, "character_id": "gojo_example",
+			"id": uid, "character_id": "61黑暗骑士",
 			"team": 0 if uid in ["p1", "p4"] else 1,
 			"name": uid.to_upper(),
 			"deck": (decks.get(uid, []) as Array)
