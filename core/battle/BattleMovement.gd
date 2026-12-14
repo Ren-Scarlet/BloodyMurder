@@ -191,13 +191,20 @@ func preview_teleport(state, pid: String, to_pos: int, allow_occupied: bool = fa
 
 func resolve_simultaneous(state, intents: Array) -> Array:
 	var by_unit: Dictionary = {}
+	var cancelled_units: Dictionary = {}
 	for intent in intents:
 		if not (intent is Dictionary) or not bool(intent.get("ok", false)):
 			continue
 		var pid := str(intent.get("pid", ""))
-		if pid == "" or not state.is_alive(pid):
+		if pid == "" or not state.is_alive(pid) or cancelled_units.has(pid):
 			continue
 		if int(state.players[pid].get("position", -1)) != int(intent.get("from", -2)):
+			continue
+		if by_unit.has(pid):
+			# 同一单位在同一结算窗口收到多个独立位移命令时，避免后执行者覆盖先执行者。
+			# 该单位本次位移取消，避免产生顺序优势。
+			by_unit.erase(pid)
+			cancelled_units[pid] = true
 			continue
 		by_unit[pid] = intent.duplicate(true)
 
