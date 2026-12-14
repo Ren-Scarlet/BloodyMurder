@@ -92,6 +92,28 @@ func start(players: Array, deck_pool: Array = [], p_seed: int = 0) -> bool:
 		return false
 
 	_assign_positions(spec_map)
+	var aid_owners: Dictionary = {}
+	for uid in state.order:
+		var spec: Dictionary = spec_map.get(str(uid), {})
+		var aid_id := str(spec.get("aid", ""))
+		if aid_id == "":
+			continue
+		var aid_card: Dictionary = content.get_card(aid_id)
+		if aid_card.is_empty() or str(aid_card.get("type", "")) != "aid":
+			warn("援助卡不存在或类型错误: " + aid_id)
+			_running = false
+			return false
+		var team_key := str(state.team_of(str(uid)))
+		if aid_owners.has(team_key):
+			warn("同队不能携带同名援助: " + aid_id)
+			_running = false
+			return false
+		aid_owners[team_key] = true
+		state.team_aids[team_key] = {
+			"card_id": aid_id,
+			"owner_id": str(uid),
+			"cooldown_remaining": 0
+		}
 	for uid in state.order:
 		_build_deck(str(uid), spec_map.get(str(uid), {}).get("deck", []), deck_pool)
 	for uid in state.order:
@@ -213,6 +235,83 @@ func can_charge(pid: String) -> bool:
 
 func end_turn(pid: String) -> bool:
 	return _flow.end_turn(pid) if _flow != null else false
+
+# ---------------------------------------------------------------- 援助
+# 援助不进入手牌；只有构筑携带者本人可以使用，冷却状态按队伍实例共享保存。
+func can_use_aid(pid: String) -> bool:
+	if state == null or not is_running() or not state.is_alive(pid):
+		return false
+	var team_key := str(state.team_of(pid))
+	if not state.team_aids.has(team_key):
+		return false
+	var aid: Dictionary = state.team_aids[team_key]
+	if str(aid.get("owner_id", "")) != pid:
+		return false
+	if int(aid.get("cooldown_remaining", 0)) > 0:
+		return false
+	var card: Dictionary = content.get_card(str(aid.get("card_id", "")))
+	if card.is_empty() or str(card.get("type", "")) != "aid":
+		return false
+	if _resolving > 0 and not bool(card.get("allow_during_resolution", false)):
+		return false
+	return true
+
+func use_aid(pid: String) -> bool:
+	if not can_use_aid(pid):
+		return false
+	var team_key := str(state.team_of(pid))
+	var aid: Dictionary = state.team_aids[team_key]
+	var card_id := str(aid.get("card_id", ""))
+	var card: Dictionary = content.get_card(card_id).duplicate(true)
+	var ctx := {
+		"source_id": pid, "owner_id": pid, "target_id": pid,
+		"targets": [pid], "card": card, "active_card": card,
+		"active_card_owner": pid, "state": state, "api": self,
+		"aid": true
+	}
+	var was_resolving := _resolving > 0
+	enter_resolution()
+	for op in card.get("ops", []):
+		if op is Dictionary:
+			BattleOps.exec(self, op, ctx)
+		if bool(ctx.get("cancelled", false)) or not is_running():
+			break
+	leave_resolution()
+	if not was_resolving:
+		state.phase = "ACTION"
+	aid = state.team_aids[team_key]
+	aid["cooldown_remaining"] = maxi(0, int(card.get("cooldown", card.get("cooldown_rounds", 0))))
+	state.team_aids[team_key] = aid
+	state.log({"type": "AID_USED", "player": pid, "team": state.team_of(pid), "card": card_id})
+	emit_event("aid_used", ctx)
+	changed.emit()
+	return true
+
+func modify_aid_cooldown(team: int, amount: int) -> int:
+	if state == null:
+		return 0
+	var team_key := str(team)
+	if not state.team_aids.has(team_key):
+		return 0
+	var aid: Dictionary = state.team_aids[team_key]
+	var before := int(aid.get("cooldown_remaining", 0))
+	aid["cooldown_remaining"] = maxi(0, before - amount)
+	state.team_aids[team_key] = aid
+	var changed_by := before - int(aid["cooldown_remaining"])
+	if changed_by != 0:
+		state.log({"type": "AID_COOLDOWN_CHANGED", "team": team, "amount": changed_by, "card": str(aid.get("card_id", ""))})
+	return changed_by
+
+func _tick_aid_cooldowns() -> void:
+	if state == null:
+		return
+	for team_key in state.team_aids.keys():
+		var aid: Dictionary = state.team_aids[team_key]
+		var before := int(aid.get("cooldown_remaining", 0))
+		if before > 0:
+			aid["cooldown_remaining"] = before - 1
+			state.team_aids[team_key] = aid
+			state.log({"type": "AID_COOLDOWN_TICK", "team": int(team_key), "remaining": before - 1})
 
 # ---------------------------------------------------------------- 主动走位
 
