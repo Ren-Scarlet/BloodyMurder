@@ -110,10 +110,11 @@ func _run(main) -> void:
 		break
 	_check(dest >= 0, "存在一个可用的落点")
 	if dest >= 0:
+		var move_cost: int = st.distance(int(p1["position"]), dest)
 		main._on_cell_clicked(dest)
 		_check(main._pick_mode == main.PICK_NONE, "走位后退出走位态")
 		_check(int(st.players["p1"]["position"]) == dest, "角色已移动到目标格")
-		_check(engine.move_range_of("p1") == 0, "本回合移动次数已用尽")
+		_check(engine.move_range_of("p1") == 5 - move_cost, "移动力按实际路径消耗，剩余 %d 点" % (5 - move_cost))
 
 	# ---- 取消：重置站位（走位后可能已离开射程），进入选目标态再按取消
 	p1["position"] = st.pos_of(Vector2i(2, 4))
