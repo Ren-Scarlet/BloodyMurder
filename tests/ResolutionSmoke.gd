@@ -32,6 +32,8 @@ func _initialize() -> void:
 	_test_front_effects_once()
 	_test_push_breaks_range()
 	_test_evade_rechecks_range()
+	_test_drag_and_jump_keywords()
+	_test_intercept_and_teleport()
 	_test_ally_strike_blocked()
 	_test_counter_cancels_before_effects()
 	_test_damage_response_window()
@@ -71,6 +73,44 @@ func _install_cards() -> void:
 		"target": "self", "unplayable": true,
 		"ops": [{"op": "damage", "amount": 2, "target": "caster"}],
 		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1}
+	})
+	_card("t_drag", {
+		"name": "测试拖拽", "cost": 1, "level": 1, "range": 4,
+		"type": "attack", "tags": ["攻击", "移动"], "keywords": ["拖拽"],
+		"target": {"side": "enemy", "range": 4, "select": "single"},
+		"ops": [
+			{"op": "move", "mode": "forward", "distance": 2},
+			{"op": "damage", "amount": 1, "target": {"side": "enemy", "range": 4, "select": "single"}}
+		]
+	})
+	_card("t_jump", {
+		"name": "测试跳跃", "cost": 1, "level": 1, "range": 4,
+		"type": "attack", "tags": ["攻击", "移动"], "keywords": ["跳跃"],
+		"target": {"side": "enemy", "range": 4, "select": "single"},
+		"ops": [
+			{"op": "move", "distance": 1},
+			{"op": "damage", "amount": 1, "target": {"side": "enemy", "range": 1, "select": "single"}}
+		]
+	})
+	_card("t_intercept", {
+		"name": "测试拦截", "cost": 1, "level": 1, "range": 4,
+		"type": "attack", "tags": ["攻击"], "keywords": ["拦截"],
+		"target": {"side": "enemy", "range": 4, "select": "single"},
+		"ops": [{"op": "damage", "amount": 1, "target": "selected"}]
+	})
+	_card("t_move_response", {
+		"name": "测试移动响应", "cost": 1, "level": 1,
+		"type": "ability", "tags": ["响应", "攻击"], "keywords": [],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "move", "mode": "dash", "distance": 2}]
+	})
+	_card("t_teleport_response", {
+		"name": "测试瞬移响应", "cost": 1, "level": 1,
+		"type": "ability", "tags": ["响应", "攻击"], "keywords": ["瞬移"],
+		"target": "self", "unplayable": true,
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 1},
+		"ops": [{"op": "move", "cell": 162}]
 	})
 	_card("t_evade", {
 		"name": "测试闪避", "cost": 1, "level": 1,
@@ -667,3 +707,35 @@ func _test_evade_rechecks_range() -> void:
 			_ok_if(int(k.state.players["p2"]["hp"]) == hp_before, "离开攻击范围后成功闪避并避免伤害")
 		else:
 			_ok_if(int(k.state.players["p2"]["hp"]) == hp_before - 3, "仍在攻击范围内时闪避失败并承受伤害")
+
+func _test_drag_and_jump_keywords() -> void:
+	_respond = {"p2": false, "p3": false, "p4": false}
+	var drag = _battle({"p1": ["t_drag"], "p2": ["basic_attack"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5109)
+	drag.state.players["p3"]["position"] = drag.state.pos_of(Vector2i(12, 5))
+	drag.state.players["p4"]["position"] = drag.state.pos_of(Vector2i(4, 8))
+	_ok_if(drag.play_card("p1", "t_drag", "p2"), "拖拽卡打出成功")
+	_ok_if(int(drag.state.players["p1"]["position"]) == drag.state.pos_of(Vector2i(7, 5)), "拖拽施放者移动至终点")
+	_ok_if(int(drag.state.players["p2"]["position"]) == drag.state.pos_of(Vector2i(9, 5)), "拖拽目标与施放者同步移动")
+
+	var jump = _battle({"p1": ["t_jump"], "p2": ["basic_attack"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5110)
+	jump.state.players["p3"]["position"] = jump.state.pos_of(Vector2i(12, 5))
+	jump.state.players["p4"]["position"] = jump.state.pos_of(Vector2i(4, 8))
+	_ok_if(jump.play_card("p1", "t_jump", "p2"), "跳跃卡打出成功")
+	_ok_if(int(jump.state.players["p1"]["position"]) == int(jump.state.players["p2"]["position"]), "跳跃落在目标所在格")
+
+
+func _test_intercept_and_teleport() -> void:
+	_respond = {"p2": true, "p3": false, "p4": false}
+	var blocked = _battle({"p1": ["t_intercept"], "p2": ["t_move_response"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5111)
+	var p2_before := int(blocked.state.players["p2"]["position"])
+	_ok_if(blocked.play_card("p1", "t_intercept", "p2"), "拦截卡打出成功")
+	_ok_if(int(blocked.state.players["p2"]["position"]) == p2_before, "拦截阻止目标执行普通位移")
+	_ok_if(not bool(blocked.state.players["p2"].get("flags", {}).get("move_locked", false)), "结算结束后解除拦截锁")
+
+	var teleport = _battle({"p1": ["t_intercept"], "p2": ["t_teleport_response"], "p3": ["basic_attack"], "p4": ["basic_attack"]}, 5112)
+	teleport.state.players["p3"]["position"] = teleport.state.pos_of(Vector2i(12, 5))
+	var teleport_dest: int = teleport.state.pos_of(Vector2i(9, 5))
+	# 测试卡将落点写为固定格 162；将其对应到当前棋盘的预设可用落点。
+	teleport.state.players["p2"]["position"] = teleport.state.pos_of(Vector2i(7, 5))
+	_ok_if(teleport.play_card("p1", "t_intercept", "p2"), "拦截场景中的瞬移响应成功")
+	_ok_if(int(teleport.state.players["p2"]["position"]) == 162, "瞬移可以无视拦截并到达指定格")
