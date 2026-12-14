@@ -64,6 +64,7 @@ var _logged: int = 0
 const PICK_NONE := 0
 const PICK_TARGET := 1
 const PICK_MOVE := 2
+const PICK_CARD_MOVE := 3
 var _pick_mode: int = PICK_NONE
 var _pending_card: String = ""
 var _pick_cells: Dictionary = {}     # 格索引 -> true（目标模式里值为单位 id）
