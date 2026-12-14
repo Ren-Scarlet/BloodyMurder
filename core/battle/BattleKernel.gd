@@ -1146,7 +1146,6 @@ func load_state(data: Dictionary) -> void:
 	state.deserialize(data)
 	_scripts.clear()
 	_card_stack.clear()
-	_reaction_depth = 0
 	_follow_up_depth = 0
 	_resolving = 0
 	if state.hand_limit <= 0:
