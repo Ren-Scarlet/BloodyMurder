@@ -763,6 +763,11 @@ func _reachable(tid: String) -> bool:
 		var sel = op.get("target", "selected")
 		if sel is String and str(sel) in ["self", "source", "caster"]:
 			return true
+		# selected 效果继承卡牌本身的目标规则；否则防御响应位移后仍会无视卡牌射程。
+		if sel is String and str(sel) in ["selected", "target"]:
+			var card_selector = card.get("target", "self")
+			if card_selector is Dictionary or str(card_selector) not in ["self", ""]:
+				sel = card_selector
 		var reachable_targets: Array = kernel.resolve_targets(sel, tctx)
 		if reachable_targets.has(tid):
 			return true
