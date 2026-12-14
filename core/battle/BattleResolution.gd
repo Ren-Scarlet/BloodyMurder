@@ -1,5 +1,7 @@
 extends RefCounted
 class_name BattleResolution
+
+const BattleMovementScript = preload("res://core/battle/BattleMovement.gd")
 #
 # 一次出牌的结算事务：把「打出一张卡」展开成「对多个对手依次一对一结算」。
 # 规格见 docs/结算流程.md。这里只做流程编排，所有原子效果仍走 BattleOps。
@@ -730,23 +732,55 @@ func _apply_intercept(tid: String) -> void:
 
 
 func _do_move(it: Dictionary) -> void:
+	var intents: Array = []
+	var participants: Array = [actor_id]
+	var reactor: Dictionary = it.get("reactor", {})
+	var reactor_id := ""
+	if not reactor.is_empty():
+		reactor_id = str(reactor.get("uid", ""))
+		if reactor_id != "" and state.is_alive(reactor_id):
+			participants.append(reactor_id)
+
 	var mctx := _fork_ctx(actor_id)
-	mctx["target_id"] = str(it["target_id"])
+	mctx["target_id"] = str(it.get("target_id", ""))
+	mctx["defer_movement"] = true
+	mctx["movement_intents"] = intents
+	mctx["movement_participants"] = participants
 	for op in _ops_of_phase(card, PHASE_MOVE):
 		BattleOps.exec(kernel, op, mctx)
 		if not kernel.is_running():
 			return
-	var r = it.get("reactor", {})
-	if r is Dictionary and not (r as Dictionary).is_empty():
-		var uid := str(r["uid"])
-		if not state.is_alive(uid):
-			return
-		var rctx := _fork_ctx(uid)
-		rctx["target_id"] = str(it["target_id"])
-		for op in _ops_of_phase(r["card"], PHASE_MOVE):
-			BattleOps.exec(kernel, op, rctx)
-			if not kernel.is_running():
-				return
+
+	if reactor_id != "":
+		if not state.is_alive(reactor_id):
+			reactor_id = ""
+		else:
+			var rctx := _fork_ctx(reactor_id)
+			rctx["target_id"] = str(it.get("target_id", ""))
+			rctx["defer_movement"] = true
+			rctx["movement_intents"] = intents
+			rctx["movement_participants"] = participants
+			for op in _ops_of_phase(reactor.get("card", {}), PHASE_MOVE):
+				BattleOps.exec(kernel, op, rctx)
+				if not kernel.is_running():
+					return
+
+	if intents.is_empty():
+		return
+	var results: Array = BattleMovementScript.new().resolve_simultaneous(state, intents)
+	for result in results:
+		if not bool(result.get("applied", false)):
+			state.log({"type": "MOVE_CONFLICT", "player": str(result.get("pid", "")), "to": int(result.get("to", -1))})
+			continue
+		var pid := str(result.get("pid", ""))
+		var from_pos := int(result.get("from", -1))
+		var to_pos := int(result.get("to", -1))
+		state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos, "mode": str(result.get("mode", "")), "simultaneous": true})
+		kernel.emit_event("unit_moved", {
+			"source_id": pid, "owner_id": pid, "target_id": pid,
+			"from": from_pos, "to": to_pos,
+			"path": result.get("path", []), "state": state
+		})
 
 
 func _reachable(tid: String) -> bool:
