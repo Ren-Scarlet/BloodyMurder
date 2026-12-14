@@ -4,6 +4,7 @@ class_name BattleKernel
 const BattleFlowController = preload("res://core/battle/BattleFlow.gd")
 const BattleActionController = preload("res://core/battle/BattleAction.gd")
 const BattleTriggerController = preload("res://core/battle/BattleTrigger.gd")
+const BattleFollowUpController = preload("res://core/battle/BattleFollowUp.gd")
 #
 # 战斗内核：动作流水线 + 事件派发 + 胜负判定。
 #
@@ -20,6 +21,7 @@ var prompt_handler: Callable = Callable()
 var _flow = null
 var _action = null
 var _trigger = null
+var _follow_up = null
 
 var _scripts: Dictionary = {}     # unit_id -> CharacterScript
 var _card_stack: Array = []
@@ -37,6 +39,8 @@ func setup(p_content, p_rules: BattleRules = null) -> void:
 	_action.setup(self)
 	_trigger = BattleTriggerController.new()
 	_trigger.setup(self)
+	_follow_up = BattleFollowUpController.new()
+	_follow_up.setup(self)
 
 # ---------------------------------------------------------------- 开局
 
@@ -50,7 +54,7 @@ func start(players: Array, deck_pool: Array = [], p_seed: int = 0) -> bool:
 	_running = true
 	_ended = false
 	_warnings.clear()
-	_follow_up_depth = 0
+	_follow_up.reset()
 	_resolving = 0
 	state.hand_limit = rules.hand_limit
 
@@ -959,89 +963,14 @@ func seal_card(pid: String, card_id: String, n: int = 1) -> void:
 
 # ---------------------------------------------------------------- 追打窗口
 
-# 追打：卡牌结算后，手牌里满足「-追打【…】」的卡要立即打出。
-# 触发条件是本次结算产生的事实（受击状态 / 位移），由结算事务收集后传进来。
-# 一次结算只开一次窗口；先手（结算发起者）拥有优先权，放弃后让给对手。
-var _follow_up_depth := 0
-
+# 追打询问与候选管理由 BattleFollowUp 负责；Kernel 只保留稳定门面。
 func open_follow_up(triggers: Array, actor_id: String, others: Array = []) -> bool:
-	if state == null or triggers.is_empty() or _follow_up_depth > 0 or _ended:
-		return false
-	var order: Array = [actor_id]
-	for o in others:
-		if str(o) != actor_id and not order.has(str(o)):
-			order.append(str(o))
-	var prioritized: Array = []
-	for uid in order:
-		if _status_flag(str(uid), "follow_up_priority"):
-			prioritized.append(str(uid))
-	for uid in order:
-		if not prioritized.has(str(uid)):
-			prioritized.append(str(uid))
-	_follow_up_depth = 1
-	_ask_follow_up_at(prioritized, 0, triggers.duplicate(), actor_id)
-	return true
-
-
-func _ask_follow_up_at(order: Array, index: int, triggers: Array, actor_id: String) -> void:
-	if state == null or _ended or index >= order.size():
-		_follow_up_depth = 0
-		return
-	var uid := str(order[index])
-	if not state.is_alive(uid):
-		_ask_follow_up_at(order, index + 1, triggers, actor_id)
-		return
-	var card_id := _follow_up_candidate(uid, triggers)
-	if card_id == "":
-		_ask_follow_up_at(order, index + 1, triggers, actor_id)
-		return
-	var prompt := {
-		"type": "CHOOSE_OPTION",
-		"kind": "FOLLOW_UP",
-		"player_id": uid,
-		"text": "可以追打，是否立即打出「%s」？" % str(content.get_card(card_id).get("name", card_id)),
-		"triggers": triggers,
-		"options": [
-			{"label": "不追打"},
-			{"label": "追打", "card_id": card_id}
-		]
-	}
-	ask(prompt, func(choice: Dictionary) -> void:
-		if int(choice.get("index", 0)) == 1:
-			state.log({"type": "FOLLOW_UP", "player": uid, "card": card_id})
-			var played := play_card(uid, card_id, _follow_up_target(uid, triggers), {"follow_up": true, "force": true})
-			if played:
-				return
-		_ask_follow_up_at(order, index + 1, triggers, actor_id)
-	)
-
-
-func _follow_up_candidate(uid: String, triggers: Array) -> String:
-	if not state.players.has(uid):
-		return ""
-	var u: Dictionary = state.players[uid]
-	for cid in (u.get("hand", []) as Array):
-		var c: Dictionary = content.get_card(str(cid))
-		if c.is_empty():
-			continue
-		var need: Array = c.get("follow_up", [])
-		if need.is_empty():
-			continue
-		for t in need:
-			if triggers.has(str(t)):
-				return str(cid)
-	return ""
-
-
-func _follow_up_target(uid: String, triggers: Array) -> String:
-	for t in triggers:
-		if state.players.has(str(t)) and str(t) != uid and state.is_alive(str(t)):
-			return str(t)
-	return ""
+	return _follow_up.open_follow_up(triggers, actor_id, others) if _follow_up != null else false
 
 
 func end_follow_up() -> void:
-	_follow_up_depth = 0
+	if _follow_up != null:
+		_follow_up.end_follow_up()
 
 
 func check_win() -> void:
@@ -1146,7 +1075,7 @@ func load_state(data: Dictionary) -> void:
 	state.deserialize(data)
 	_scripts.clear()
 	_card_stack.clear()
-	_follow_up_depth = 0
+	_follow_up.reset()
 	_resolving = 0
 	if state.hand_limit <= 0:
 		state.hand_limit = rules.hand_limit
