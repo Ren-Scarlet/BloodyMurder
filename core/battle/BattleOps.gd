@@ -637,25 +637,25 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			if bool((kernel.control_of(drag_target) as Dictionary).get("no_move", false)) or bool(target_flags.get("move_locked", false)):
 				kernel.state.log({"type": "MOVE_BLOCKED", "player": drag_target, "reason": "drag_target_locked"})
 				continue
-			var direction := Vector2i.ZERO
+			var drag_direction := Vector2i.ZERO
 			var choice: Dictionary = ctx.get("move_choice", {})
 			if mode == "dash" and choice.has("to"):
 				var choice_cell: Vector2i = kernel.state.cell_of(int(choice["to"]))
 				var origin_cell: Vector2i = kernel.state.cell_of(int(unit.get("position", -1)))
 				var delta: Vector2i = choice_cell - origin_cell
 				if delta.x == 0 or delta.y == 0:
-					direction = Vector2i(signi(delta.x), signi(delta.y))
+					drag_direction = Vector2i(signi(delta.x), signi(delta.y))
 			else:
 				var anchor_pos := int(target_unit.get("position", -1))
 				var origin_pos := int(unit.get("position", -1))
-				var anchor_cell: Vector2i = kernel.state.cell_of(anchor_pos)
-				var origin_cell: Vector2i = kernel.state.cell_of(origin_pos)
-				direction = Vector2i(signi(anchor_cell.x - origin_cell.x), signi(anchor_cell.y - origin_cell.y))
+				var drag_anchor_cell: Vector2i = kernel.state.cell_of(anchor_pos)
+				var drag_origin_cell: Vector2i = kernel.state.cell_of(origin_pos)
+				drag_direction = Vector2i(signi(drag_anchor_cell.x - drag_origin_cell.x), signi(drag_anchor_cell.y - drag_origin_cell.y))
 				if mode == "dash" or mode == "push" or mode == "backward":
-					direction = -direction
-			if direction == Vector2i.ZERO:
+					drag_direction = -drag_direction
+			if drag_direction == Vector2i.ZERO:
 				continue
-			var pair_intents: Array = movement.preview_drag_pair(kernel.state, pid, drag_target, direction, steps)
+			var pair_intents: Array = movement.preview_drag_pair(kernel.state, pid, drag_target, drag_direction, steps)
 			if pair_intents.is_empty():
 				continue
 			if deferred:
