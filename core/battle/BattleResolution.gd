@@ -733,14 +733,33 @@ func _apply_intercept(tid: String) -> void:
 
 func _do_move(it: Dictionary) -> void:
 	var intents: Array = []
-	var participants: Array = [actor_id]
 	var reactor: Dictionary = it.get("reactor", {})
 	var reactor_id := ""
 	if not reactor.is_empty():
 		reactor_id = str(reactor.get("uid", ""))
-		if reactor_id != "" and state.is_alive(reactor_id):
-			participants.append(reactor_id)
+		if reactor_id != "" and not state.is_alive(reactor_id):
+			reactor_id = ""
 
+	# 闪避必须在攻击者完成移动后判定是否仍处于攻击范围，因此作为特殊的后置移动处理。
+	var has_evade := reactor_id != "" and bool(kernel.keyword_policy(reactor.get("card", {}), _fork_ctx(reactor_id), "evade", false))
+	if has_evade:
+		var attacker_ctx := _fork_ctx(actor_id)
+		attacker_ctx["target_id"] = str(it.get("target_id", ""))
+		attacker_ctx["defer_movement"] = true
+		attacker_ctx["movement_intents"] = intents
+		attacker_ctx["movement_participants"] = [actor_id]
+		for op in _ops_of_phase(card, PHASE_MOVE, actor_id):
+			BattleOps.exec(kernel, op, attacker_ctx)
+			if not kernel.is_running():
+				return
+		var attacker_results: Array = BattleMovementScript.new().resolve_simultaneous(state, intents)
+		_emit_movement_results(attacker_results)
+		_resolve_evade(reactor_id)
+		return
+
+	var participants: Array = [actor_id]
+	if reactor_id != "":
+		participants.append(reactor_id)
 	var mctx := _fork_ctx(actor_id)
 	mctx["target_id"] = str(it.get("target_id", ""))
 	mctx["defer_movement"] = true
@@ -752,22 +771,22 @@ func _do_move(it: Dictionary) -> void:
 			return
 
 	if reactor_id != "":
-		if not state.is_alive(reactor_id):
-			reactor_id = ""
-		else:
-			var rctx := _fork_ctx(reactor_id)
-			rctx["target_id"] = str(it.get("target_id", ""))
-			rctx["defer_movement"] = true
-			rctx["movement_intents"] = intents
-			rctx["movement_participants"] = participants
-			for op in _ops_of_phase(reactor.get("card", {}), PHASE_MOVE, reactor_id):
-				BattleOps.exec(kernel, op, rctx)
-				if not kernel.is_running():
-					return
+		var rctx := _fork_ctx(reactor_id)
+		rctx["target_id"] = str(it.get("target_id", ""))
+		rctx["defer_movement"] = true
+		rctx["movement_intents"] = intents
+		rctx["movement_participants"] = participants
+		for op in _ops_of_phase(reactor.get("card", {}), PHASE_MOVE, reactor_id):
+			BattleOps.exec(kernel, op, rctx)
+			if not kernel.is_running():
+				return
 
 	if intents.is_empty():
 		return
-	var results: Array = BattleMovementScript.new().resolve_simultaneous(state, intents)
+	_emit_movement_results(BattleMovementScript.new().resolve_simultaneous(state, intents))
+
+
+func _emit_movement_results(results: Array) -> void:
 	for result in results:
 		if not bool(result.get("applied", false)):
 			state.log({"type": "MOVE_CONFLICT", "player": str(result.get("pid", "")), "to": int(result.get("to", -1))})
@@ -781,6 +800,35 @@ func _do_move(it: Dictionary) -> void:
 			"from": from_pos, "to": to_pos,
 			"path": result.get("path", []), "state": state
 		})
+
+
+func _resolve_evade(reactor_id: String) -> void:
+	if not state.is_alive(reactor_id) or not _reachable(reactor_id):
+		return
+	var unit: Dictionary = state.players[reactor_id]
+	var flags: Dictionary = unit.get("flags", {})
+	if bool((kernel.control_of(reactor_id) as Dictionary).get("no_move", false)) or bool(flags.get("move_locked", false)):
+		state.log({"type": "DODGE_BLOCKED", "player": reactor_id})
+		return
+	var roll := state.rng_range(1, 6)
+	var steps := int(floor(float(roll) / 2.0))
+	state.log({"type": "DODGE_ROLL", "player": reactor_id, "roll": roll, "steps": steps})
+	if steps > 0:
+		var attacker_pos := int(state.players[actor_id].get("position", -1))
+		var reactor_pos := int(unit.get("position", -1))
+		var attacker_cell: Vector2i = state.cell_of(attacker_pos)
+		var reactor_cell: Vector2i = state.cell_of(reactor_pos)
+		var direction := reactor_cell - attacker_cell
+		var result: Dictionary = BattleMovementScript.new().move_direction(state, reactor_id, direction, steps)
+		if bool(result.get("ok", false)):
+			state.log({"type": "MOVE", "player": reactor_id, "from": int(result["from"]), "to": int(result["to"]), "mode": "evade"})
+			kernel.emit_event("unit_moved", {
+				"source_id": reactor_id, "owner_id": reactor_id, "target_id": reactor_id,
+				"from": int(result["from"]), "to": int(result["to"]),
+				"path": result.get("path", []), "state": state
+			})
+	var success := not _reachable(reactor_id)
+	state.log({"type": "DODGE_RESULT", "player": reactor_id, "success": success})
 
 
 func _reachable(tid: String) -> bool:
