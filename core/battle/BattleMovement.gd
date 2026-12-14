@@ -18,7 +18,7 @@ static func reachable_paths(state, pid: String, budget: int) -> Dictionary:
 	var directions: Array[Vector2i] = [Vector2i(0, -1), Vector2i(1, 0), Vector2i(0, 1), Vector2i(-1, 0)]
 	var head := 0
 	while head < queue.size():
-		var current := queue[head]
+		var current: int = queue[head]
 		head += 1
 		var path: Array = result[current]
 		if path.size() >= budget:
@@ -28,7 +28,7 @@ static func reachable_paths(state, pid: String, budget: int) -> Dictionary:
 			var next_cell: Vector2i = cell + direction
 			if not state.in_bounds(next_cell):
 				continue
-			var next_pos := state.pos_of(next_cell)
+			var next_pos: int = state.pos_of(next_cell)
 			if result.has(next_pos) or not state.is_cell_free(next_pos):
 				continue
 			var next_path: Array = path.duplicate()
@@ -59,10 +59,10 @@ static func move_direction(state, pid: String, direction: Vector2i, steps: int) 
 	var current := state.cell_of(from_pos)
 	var path: Array[int] = []
 	for _i in range(maxi(0, steps)):
-		var next_cell := current + direction
+		var next_cell: Vector2i = current + direction
 		if not state.in_bounds(next_cell):
 			break
-		var next_pos := state.pos_of(next_cell)
+		var next_pos: int = state.pos_of(next_cell)
 		if not state.is_cell_free(next_pos):
 			break
 		path.append(next_pos)
