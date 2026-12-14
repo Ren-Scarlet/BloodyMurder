@@ -8,7 +8,6 @@ const BattleFollowUpController = preload("res://core/battle/BattleFollowUp.gd")
 const BattleOutcomeController = preload("res://core/battle/BattleOutcome.gd")
 const BattleCardRulesController = preload("res://core/battle/BattleCardRules.gd")
 const BattleCardPlayController = preload("res://core/battle/BattleCardPlay.gd")
-const BattleMovementController = preload("res://core/battle/BattleMovement.gd")
 #
 # 战斗内核：唯一状态所有者、领域服务组装器与兼容 API 门面。
 #
@@ -355,7 +354,7 @@ func can_move_to(pid: String, to_pos: int) -> bool:
 	var reach := move_range_of(pid)
 	if reach <= 0 or state == null:
 		return false
-	var paths: Dictionary = BattleMovementController.reachable_paths(state, pid, reach)
+	var paths: Dictionary = BattleMovement.reachable_paths(state, pid, reach)
 	return paths.has(to_pos) and to_pos != int(state.players[pid].get("position", -1))
 
 # 任何实际行动都会关闭回合开始的集气决策窗口。
