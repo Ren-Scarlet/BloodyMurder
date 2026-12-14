@@ -34,10 +34,10 @@ func reset() -> void:
 func start_test_match() -> void:
 	reset()
 	quick_test = true
-	add_seat("gojo_example", 0, "测试玩家 1")
-	add_seat("black_witch_example", 1, "测试玩家 2")
-	add_seat("gojo_example", 0, "测试玩家 3")
-	add_seat("black_witch_example", 1, "测试玩家 4")
+	add_seat("61黑暗骑士", 0, "测试玩家 1")
+	add_seat("197断魂小丑", 1, "测试玩家 2")
+	add_seat("61黑暗骑士", 0, "测试玩家 3")
+	add_seat("197断魂小丑", 1, "测试玩家 4")
 	set_deck(0, TEST_DECK)
 	set_deck(1, TEST_DECK)
 	set_deck(2, TEST_DECK)
