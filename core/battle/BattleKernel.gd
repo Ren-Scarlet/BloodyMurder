@@ -9,7 +9,7 @@ const BattleOutcomeController = preload("res://core/battle/BattleOutcome.gd")
 const BattleCardRulesController = preload("res://core/battle/BattleCardRules.gd")
 const BattleCardPlayController = preload("res://core/battle/BattleCardPlay.gd")
 #
-# 战斗内核：动作流水线 + 事件派发 + 胜负判定。
+# 战斗内核：唯一状态所有者、领域服务组装器与兼容 API 门面。
 #
 # 刻意不引用任何 autoload，方便无头测试和服务器复用。
 # 表现层通过 setup / start / submit 驱动它，通过 state.serialize() 读它。
