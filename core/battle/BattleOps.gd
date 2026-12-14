@@ -1,6 +1,8 @@
 extends RefCounted
 class_name BattleOps
 
+const BattleMovementScript = preload("res://core/battle/BattleMovement.gd")
+
 #
 # 原子效果库：所有卡牌 / 特质 / 状态最终都落到这些 op 上。
 #
@@ -619,7 +621,7 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			continue
 		var result: Dictionary = {"ok": false}
 		if mode == "teleport" and op.has("cell"):
-			result = BattleMovement.teleport(kernel.state, pid, int(op["cell"]))
+			result = BattleMovementScript.new().teleport(kernel.state, pid, int(op["cell"]))
 		else:
 			var anchor := _move_anchor(kernel, op, ctx, pid, mode)
 			if anchor == "" or not kernel.state.players.has(anchor):
@@ -633,7 +635,7 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 				direction = Vector2i(1, 0)
 			if mode == "dash" or mode == "push":
 				direction = -direction
-			result = BattleMovement.move_direction(kernel.state, pid, direction, steps)
+			result = BattleMovementScript.new().move_direction(kernel.state, pid, direction, steps)
 		if not bool(result.get("ok", false)):
 			continue
 		kernel.state.log({"type": "MOVE", "player": pid, "from": int(result["from"]), "to": int(result["to"]), "mode": mode})
