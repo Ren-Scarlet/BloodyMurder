@@ -657,8 +657,8 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			else:
 				var drag_anchor_pos := int(target_unit.get("position", -1))
 				var drag_origin_pos := int(unit.get("position", -1))
-				var drag_anchor_cell: Vector2i = kernel.state.cell_of(anchor_pos)
-				var drag_origin_cell: Vector2i = kernel.state.cell_of(origin_pos)
+				var drag_anchor_cell: Vector2i = kernel.state.cell_of(drag_anchor_pos)
+				var drag_origin_cell: Vector2i = kernel.state.cell_of(drag_origin_pos)
 				drag_direction = Vector2i(signi(drag_anchor_cell.x - drag_origin_cell.x), signi(drag_anchor_cell.y - drag_origin_cell.y))
 				if mode == "dash" or mode == "push" or mode == "backward":
 					drag_direction = -drag_direction
