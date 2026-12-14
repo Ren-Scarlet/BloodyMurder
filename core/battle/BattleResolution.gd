@@ -813,7 +813,7 @@ func _resolve_evade(reactor_id: String) -> void:
 	if bool((kernel.control_of(reactor_id) as Dictionary).get("no_move", false)) or bool(flags.get("move_locked", false)):
 		state.log({"type": "DODGE_BLOCKED", "player": reactor_id})
 		return
-	var roll := state.rng_range(1, 6)
+	var roll: int = state.rng_range(1, 6)
 	var steps := int(floor(float(roll) / 2.0))
 	state.log({"type": "DODGE_ROLL", "player": reactor_id, "roll": roll, "steps": steps})
 	if steps > 0:
