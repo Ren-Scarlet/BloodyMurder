@@ -631,6 +631,8 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 				continue
 			var jump_pos := int(kernel.state.players[jump_target].get("position", -1))
 			result = BattleMovementScript.new().teleport(kernel.state, pid, jump_pos, true)
+		elif mode == "dash" and ctx.get("move_choice", {}) is Dictionary and (ctx.get("move_choice", {}) as Dictionary).has("to"):
+			result = BattleMovementScript.new().move_to_choice(kernel.state, pid, int((ctx["move_choice"] as Dictionary)["to"]), steps)
 		else:
 			var anchor := _move_anchor(kernel, op, ctx, pid, mode)
 			if anchor == "" or not kernel.state.players.has(anchor):
