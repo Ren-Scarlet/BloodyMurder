@@ -1,5 +1,7 @@
 extends RefCounted
 class_name BattleOps
+
+const BattleMovementController = preload("res://core/battle/BattleMovement.gd")
 #
 # 原子效果库：所有卡牌 / 特质 / 状态最终都落到这些 op 上。
 #
@@ -608,52 +610,40 @@ static func _set_aside_exclusive(kernel, op: Dictionary, ctx: Dictionary) -> voi
 
 static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	var mode := str(op.get("mode", "dash"))
-	var distance := int(op.get("distance", 1))
+	var steps := maxi(0, int(op.get("distance", 1)))
 	for tid in _ids(kernel, op, ctx, "self"):
 		var pid := str(tid)
 		if not kernel.state.players.has(pid):
 			continue
-		# 定身 / 禁锢：不能移动
-		if bool((kernel.control_of(pid) as Dictionary).get("no_move", false)):
+		if bool((kernel.control_of(pid) as Dictionary).get("no_move", false)) and mode != "teleport":
 			kernel.state.log({"type": "MOVE_BLOCKED", "player": pid})
 			continue
-		var u: Dictionary = kernel.state.players[pid]
-		var from_pos := int(u.get("position", 0))
-		var to_pos := from_pos
+		var result: Dictionary = {"ok": false}
 		if mode == "teleport" and op.has("cell"):
-			to_pos = int(op["cell"])
+			result = BattleMovementController.teleport(kernel.state, pid, int(op["cell"]))
 		else:
 			var anchor := _move_anchor(kernel, op, ctx, pid, mode)
-			if anchor != "" and kernel.state.players.has(anchor):
-				var anchor_pos: int = int(kernel.state.players[anchor].get("position", from_pos))
-				var from_cell: Vector2i = kernel.state.cell_of(from_pos)
-				var to_cell: Vector2i = kernel.state.cell_of(anchor_pos)
-				var dir := Vector2i(signi(to_cell.x - from_cell.x), signi(to_cell.y - from_cell.y))
-				if dir == Vector2i.ZERO:
-					dir = Vector2i(1, 0)
-				# dash / push 远离锚点，pull / toward 靠近锚点
-				if mode == "dash" or mode == "push":
-					dir = -dir
-				var steps := 0
-				var cur: Vector2i = from_cell
-				while steps < distance:
-					cur += dir
-					if not kernel.state.in_bounds(cur):
-						break
-					var cand: int = kernel.state.pos_of(cur)
-					if kernel.state.is_cell_free(cand):
-						to_pos = cand
-						steps += 1
-					else:
-						break
-		if to_pos == from_pos:
+			if anchor == "" or not kernel.state.players.has(anchor):
+				continue
+			var from_pos := int(kernel.state.players[pid].get("position", 0))
+			var anchor_pos := int(kernel.state.players[anchor].get("position", from_pos))
+			var from_cell: Vector2i = kernel.state.cell_of(from_pos)
+			var anchor_cell: Vector2i = kernel.state.cell_of(anchor_pos)
+			var direction := Vector2i(signi(anchor_cell.x - from_cell.x), signi(anchor_cell.y - from_cell.y))
+			if direction == Vector2i.ZERO:
+				direction = Vector2i(1, 0)
+			if mode == "dash" or mode == "push":
+				direction = -direction
+			result = BattleMovementController.move_direction(kernel.state, pid, direction, steps)
+		if not bool(result.get("ok", false)):
 			continue
-		to_pos = kernel.state.nearest_free_cell(from_pos, to_pos)
-		if to_pos == from_pos:
-			continue
-		u["position"] = to_pos
-		kernel.state.log({"type": "MOVE", "player": pid, "from": from_pos, "to": to_pos})
-		kernel.emit_event("unit_moved", {"source_id": pid, "owner_id": pid, "target_id": pid, "from": from_pos, "to": to_pos, "state": kernel.state})
+		kernel.state.log({"type": "MOVE", "player": pid, "from": int(result["from"]), "to": int(result["to"]), "mode": mode})
+		kernel.emit_event("unit_moved", {
+			"source_id": pid, "owner_id": pid, "target_id": pid,
+			"from": int(result["from"]), "to": int(result["to"]),
+			"path": result.get("path", []), "state": kernel.state
+		})
+
 
 static func _move_anchor(kernel, op: Dictionary, ctx: Dictionary, pid: String, mode: String) -> String:
 	var state = kernel.state
