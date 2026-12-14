@@ -230,11 +230,13 @@ func resolve_simultaneous(state, intents: Array) -> Array:
 		var intent: Dictionary = by_unit[str(pid)]
 		if bool(intent.get("allow_occupied", false)):
 			continue
-		for pos_value in intent.get("path", []):
-			var pos := int(pos_value)
-			if not path_owners.has(pos):
-				path_owners[pos] = []
-			(path_owners[pos] as Array).append(str(pid))
+		var path: Array = intent.get("path", [])
+		for step in range(path.size()):
+			var pos := int(path[step])
+			var step_key := "%d:%d" % [step, pos]
+			if not path_owners.has(step_key):
+				path_owners[step_key] = []
+			(path_owners[step_key] as Array).append(str(pid))
 	for owners in path_owners.values():
 		if (owners as Array).size() > 1:
 			for pid in owners:
@@ -282,3 +284,25 @@ func resolve_simultaneous(state, intents: Array) -> Array:
 		result["applied"] = valid.has(str(pid))
 		results.append(result)
 	return results
+
+func preview_drag_pair(state, source_id: String, target_id: String, direction: Vector2i, steps: int) -> Array:
+	var out: Array = []
+	if state == null or source_id == target_id or not state.is_alive(source_id) or not state.is_alive(target_id):
+		return out
+	var pass_through: Array = [source_id, target_id]
+	var source_result := preview_direction(state, source_id, direction, steps, pass_through)
+	var target_result := preview_direction(state, target_id, direction, steps, pass_through)
+	if not bool(source_result.get("ok", false)) or not bool(target_result.get("ok", false)):
+		return out
+	var count := mini(steps, mini(int(source_result.get("cost", 0)), int(target_result.get("cost", 0))))
+	if count <= 0:
+		return out
+	for result in [source_result, target_result]:
+		var path: Array = result["path"].slice(0, count)
+		result["path"] = path
+		result["to"] = int(path.back())
+		result["cost"] = count
+	out.append({"pid": source_id, "ok": true, "from": source_result["from"], "to": source_result["to"], "path": source_result["path"], "cost": count})
+	out.append({"pid": target_id, "ok": true, "from": target_result["from"], "to": target_result["to"], "path": target_result["path"], "cost": count})
+	return out
+
