@@ -196,6 +196,12 @@ func energy_regen_of(player_id: String) -> int:
 		return 0
 	return kernel.energy_regen_for(player_id)
 
+func can_use_aid(player_id: String) -> bool:
+	return kernel != null and kernel.can_use_aid(player_id)
+
+func use_aid(player_id: String) -> bool:
+	return kernel != null and kernel.use_aid(player_id)
+
 func end_turn(player_id: String) -> void:
 	if kernel == null:
 		return
