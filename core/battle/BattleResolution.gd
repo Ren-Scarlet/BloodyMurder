@@ -443,11 +443,11 @@ func _build_items() -> void:
 	for t in _strike_targets():
 		want[str(t)] = {"target_id": str(t), "reactor": {}}
 	for r in reactors:
-		# 只有「用攻击卡反击」的响应者才被卷入伤害；
-		# 打能力/防御卡的人只是自保或援助，不进结算队列。
-		if not _is_attack_reaction(r):
-			continue
+		# 攻击响应者参与相杀；带闪避词条的响应者也要进入目标结算，以便在攻击者移动后判定闪避。
 		var uid := str(r["uid"])
+		var evade_response := bool(kernel.keyword_policy(r.get("card", {}), _fork_ctx(uid), "evade", false))
+		if not _is_attack_reaction(r) and not evade_response:
+			continue
 		if want.has(uid):
 			want[uid]["reactor"] = r
 		else:
