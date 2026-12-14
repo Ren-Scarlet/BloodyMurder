@@ -25,6 +25,8 @@ var _count_lbl: Label
 var _player_lbl: Label
 var _done_btn: Button
 var _toast_lbl: Label
+var _aid_lbl: Label
+var _aid_card: String = ""
 
 func _ready() -> void:
 	_load_pool()
@@ -89,7 +91,7 @@ func _build_ui() -> void:
 	type_bar.position = Vector2(16, 46)
 	type_bar.add_theme_constant_override("separation", 6)
 	left.add_child(type_bar)
-	var type_specs: Array = [["全部",""],["攻击","attack"],["防御","defense"],["能力","ability"],["特殊","special"]]
+	var type_specs: Array = [["全部",""],["攻击","attack"],["防御","defense"],["能力","ability"],["特殊","special"],["援助","aid"]]
 	for spec in type_specs:
 		var b := Button.new()
 		b.text = str(spec[0])
@@ -121,9 +123,15 @@ func _build_ui() -> void:
 	_count_lbl.add_theme_color_override("font_color", C_TEXT)
 	right.add_child(_count_lbl)
 
+	_aid_lbl = Label.new()
+	_aid_lbl.position = Vector2(16, 34)
+	_aid_lbl.size = Vector2(408, 24)
+	_aid_lbl.add_theme_color_override("font_color", C_GOLD)
+	right.add_child(_aid_lbl)
+
 	var deck_scroll := ScrollContainer.new()
-	deck_scroll.position = Vector2(16, 46)
-	deck_scroll.size = Vector2(408, 410)
+	deck_scroll.position = Vector2(16, 66)
+	deck_scroll.size = Vector2(408, 390)
 	right.add_child(deck_scroll)
 	_deck_list = VBoxContainer.new()
 	_deck_list.add_theme_constant_override("separation", 4)
@@ -213,12 +221,13 @@ func _pool_row(card: Dictionary) -> Control:
 	meta.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	row.add_child(meta)
 
-	row.pressed.connect(_add_card.bind(cid))
+	row.pressed.connect(_on_pool_card.bind(cid))
 	return row
 
 func _rebuild_deck() -> void:
 	for c in _deck_list.get_children():
 		c.queue_free()
+	_aid_lbl.text = "援助：%s（点击卡池中的其他援助可更换）" % str(_find_card(_aid_card).get("name", "未携带")) if _aid_card != "" else "援助：未携带（从卡池选择一张援助）"
 	var total := 0
 	for cid in _deck.keys():
 		total += int(_deck[cid])
@@ -276,7 +285,29 @@ func _deck_count() -> int:
 		total += int(_deck[cid])
 	return total
 
+func _on_pool_card(cid: String) -> void:
+	var card := _find_card(cid)
+	if str(card.get("type", "")) == "aid":
+		_select_aid(cid)
+		return
+	_add_card(cid)
+
+func _select_aid(cid: String) -> void:
+	var team := int((Session.seats[_cur_seat] as Dictionary).get("team", -1))
+	for i in range(Session.seats.size()):
+		if i == _cur_seat:
+			continue
+		var other_team := int((Session.seats[i] as Dictionary).get("team", -2))
+		if other_team == team and Session.get_aid(i) == cid:
+			_toast("同队已有玩家携带这张援助")
+			return
+	_aid_card = cid
+	_rebuild_deck()
+
 func _add_card(cid: String) -> void:
+	if str(_find_card(cid).get("type", "")) == "aid":
+		_select_aid(cid)
+		return
 	if _deck_count() >= Session.MAX_DECK:
 		_toast("卡组已满 %d 张" % Session.MAX_DECK)
 		return
@@ -302,6 +333,7 @@ func _toast(msg: String) -> void:
 
 func _load_seat_deck() -> void:
 	_deck.clear()
+	_aid_card = Session.get_aid(_cur_seat)
 	for card_id in Session.get_deck(_cur_seat):
 		_deck[str(card_id)] = int(_deck.get(str(card_id), 0)) + 1
 
@@ -311,6 +343,7 @@ func _save_seat_deck() -> void:
 		for _i in range(int(_deck[card_id])):
 			arr.append(str(card_id))
 	Session.set_deck(_cur_seat, arr)
+	Session.set_aid(_cur_seat, _aid_card)
 
 func _refresh_header() -> void:
 	var seat: Dictionary = Session.seats[_cur_seat] as Dictionary
