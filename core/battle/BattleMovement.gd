@@ -306,3 +306,68 @@ func preview_drag_pair(state, source_id: String, target_id: String, direction: V
 	out.append({"pid": target_id, "ok": true, "from": target_result["from"], "to": target_result["to"], "path": target_result["path"], "cost": count})
 	return out
 
+func preview_toward(state, pid: String, target_id: String, steps: int) -> Dictionary:
+	if state == null or not state.is_alive(pid) or not state.is_alive(target_id) or pid == target_id or steps <= 0:
+		return {"ok": false}
+	var from_pos := int(state.players[pid].get("position", -1))
+	var target_pos := int(state.players[target_id].get("position", -1))
+	var initial_distance: int = state.distance(from_pos, target_pos)
+	if initial_distance <= 0:
+		return {"ok": false}
+	var paths := reachable_paths(state, pid, steps)
+	var best_pos := from_pos
+	var best_distance := initial_distance
+	var best_path: Array = []
+	for pos_value in paths.keys():
+		var pos := int(pos_value)
+		if pos == from_pos:
+			continue
+		var distance: int = state.distance(pos, target_pos)
+		var path: Array = paths[pos]
+		if distance < best_distance or (distance == best_distance and not best_path.is_empty() and path.size() < best_path.size()):
+			best_pos = pos
+			best_distance = distance
+			best_path = path
+	if best_pos == from_pos or best_path.is_empty():
+		return {"ok": false}
+	return {"ok": true, "from": from_pos, "to": best_pos, "cost": best_path.size(), "path": best_path}
+
+
+func preview_away(state, pid: String, target_id: String, steps: int) -> Dictionary:
+	if state == null or not state.is_alive(pid) or not state.is_alive(target_id) or pid == target_id or steps <= 0:
+		return {"ok": false}
+	var from_pos := int(state.players[pid].get("position", -1))
+	var target_pos := int(state.players[target_id].get("position", -1))
+	var initial_distance: int = state.distance(from_pos, target_pos)
+	var paths := reachable_paths(state, pid, steps)
+	var best_pos := from_pos
+	var best_distance := initial_distance
+	var best_path: Array = []
+	for pos_value in paths.keys():
+		var pos := int(pos_value)
+		if pos == from_pos:
+			continue
+		var distance: int = state.distance(pos, target_pos)
+		var path: Array = paths[pos]
+		if distance > best_distance or (distance == best_distance and not best_path.is_empty() and path.size() < best_path.size()):
+			best_pos = pos
+			best_distance = distance
+			best_path = path
+	if best_pos == from_pos or best_path.is_empty():
+		return {"ok": false}
+	return {"ok": true, "from": from_pos, "to": best_pos, "cost": best_path.size(), "path": best_path}
+
+
+func move_toward(state, pid: String, target_id: String, steps: int) -> Dictionary:
+	var result := preview_toward(state, pid, target_id, steps)
+	if bool(result.get("ok", false)):
+		state.players[pid]["position"] = int(result["to"])
+	return result
+
+
+func move_away(state, pid: String, target_id: String, steps: int) -> Dictionary:
+	var result := preview_away(state, pid, target_id, steps)
+	if bool(result.get("ok", false)):
+		state.players[pid]["position"] = int(result["to"])
+	return result
+
