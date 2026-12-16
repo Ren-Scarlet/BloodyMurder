@@ -328,11 +328,12 @@
  "演出卡": {
   "name": "演出卡",
   "desc": "无法响应，所有玩家无法使用即时效果，该窗口不会被击败。结算后可以翻第二页正常打出；后手打出演出卡响应敌方攻击时，在执行演出卡效果后翻页与目标结算。",
-  "impl": "pipe",
+  "impl": "done",
   "policy": {
    "no_response": true,
    "cannot_be_defeated": true,
-   "no_instant_effects": true
+   "no_instant_effects": true,
+   "flip_page": true
   }
  },
  "跳跃": {
