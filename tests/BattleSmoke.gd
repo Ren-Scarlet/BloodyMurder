@@ -106,6 +106,7 @@ func _initialize() -> void:
 	_test_dragon_ball_skill()
 	_test_grab_bypasses_armor()
 	_test_rising_dragon_response_effects()
+	_test_performance_card_window()
 	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
@@ -429,6 +430,45 @@ func _test_rising_dragon_response_effects() -> void:
 		if str(entry.get("type", "")) == "HIT_EFFECTS_SUPPRESSED":
 			suppressed_first = true
 	_assert(not suppressed_first, "升龙先手命中时保留正常命中时效果")
+
+
+func _test_performance_card_window() -> void:
+	db.cards["test_performance"] = {
+		"id": "test_performance", "name": "测试演出卡", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": ["演出卡"],
+		"target": "self",
+		"ops": [
+			{"op": "damage", "amount": 1, "target": "self"},
+			{"op": "heal", "amount": 1, "target": "self"}
+		]
+	}
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3055)
+	k.state.players["p1"]["hand"] = ["test_performance"]
+	k.state.players["p1"]["energy"] = 20
+	k.state.players["p1"]["hp"] = 1
+	_assert(k.play_card("p1", "test_performance"), "演出卡可以正常打出")
+	_assert(bool(k.state.players["p1"]["alive"]), "演出卡窗口内归零不会立即击败角色")
+	_assert(int(k.state.players["p1"]["hp"]) == 1, "演出卡窗口内可以继续执行后续自救效果")
+	_assert(not k.no_instant_effects_active(), "演出卡结算结束后即时效果限制正确解除")
+	_assert(not k.is_temporarily_undefeatable("p1"), "演出卡结算结束后防败状态正确解除")
+
+	db.cards["test_instant"] = {
+		"id": "test_instant", "name": "测试即时效果", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": ["即时效果"],
+		"target": "self", "ops": []
+	}
+	var k2 = _battle("61黑暗骑士", "197断魂小丑", [], 3056)
+	var instant_card: Dictionary = db.get_card("test_instant")
+	var instant_ctx := {"source_id": "p2", "owner_id": "p2", "card": instant_card, "active_card": instant_card, "state": k2.state}
+	k2.state.phase = "RESOLVE"
+	k2.enter_resolution()
+	k2.push_no_instant_effects()
+	_assert(not k2._card_play.can_play_now("p2", instant_card, instant_ctx, {"force": true}), "演出卡窗口禁止所有玩家使用即时效果")
+	k2.pop_no_instant_effects()
+	_assert(k2._card_play.can_play_now("p2", instant_card, instant_ctx, {"force": true}), "演出卡窗口结束后恢复即时效果权限")
+	k2.leave_resolution()
+	db.cards.erase("test_performance")
+	db.cards.erase("test_instant")
 
 
 func _test_resolve_status() -> void:
