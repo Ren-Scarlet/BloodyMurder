@@ -57,9 +57,14 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 	}
 	if play_ctx.has("move_choice"):
 		ctx["move_choice"] = play_ctx["move_choice"]
-	if kernel._card_needs_target(card):
-		var targets: Array = kernel.resolve_targets(card.get("target", "others"), ctx)
+	var pick_selector = kernel.pick_selector(card)
+	var needs_manual_pick := pick_selector != null
+	if kernel._card_needs_target(card) or needs_manual_pick:
+		var selector = pick_selector if needs_manual_pick else card.get("target", "others")
+		var targets: Array = kernel.resolve_targets(selector, ctx)
 		if targets.is_empty():
+			return false
+		if needs_manual_pick and target_id == "":
 			return false
 		if target_id != "" and not targets.has(target_id) and not kernel._uses_line(card):
 			return false
