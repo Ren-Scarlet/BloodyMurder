@@ -927,6 +927,9 @@ static func _modifier_total(state, pid: String, stat: String, card: Dictionary =
 		return 0
 	var flat := 0
 	for mod in state.players[pid].get("modifiers", []):
+		# 有限次数修正只在当前卡的快照中生效，不能作为全局常驻值重复套用。
+		if mod.has("remaining_uses"):
+			continue
 		if str(mod.get("stat", "")) == stat and str(mod.get("mode", "add")) != "mul":
 			flat += int(mod.get("value", 0))
 	var snapshot: Dictionary = card.get("_modifier_snapshot", {})
@@ -942,7 +945,8 @@ static func _apply_modifiers(state, pid: String, stat: String, value: int, card:
 	var flat := 0
 	var pct := 1.0
 	for mod in state.players[pid].get("modifiers", []):
-		if str(mod.get("stat", "")) != stat:
+		# 有限次数修正已经快照到当前卡；留在玩家身上的部分只负责等待后续合格卡牌。
+		if mod.has("remaining_uses") or str(mod.get("stat", "")) != stat:
 			continue
 		if str(mod.get("mode", "add")) == "mul":
 			pct *= float(mod.get("value", 1))
