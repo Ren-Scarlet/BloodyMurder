@@ -103,6 +103,7 @@ func _initialize() -> void:
 	_test_control_status()
 	_test_super_armor()
 	_test_hit_state_immunity_keywords()
+	_test_dragon_ball_skill()
 	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
@@ -346,6 +347,27 @@ func _test_hit_state_immunity_keywords() -> void:
 	_assert(Ops.apply_status(k, "p1", "stun", 1, 1, "p2"), "没有霸体效果时眩晕正常生效")
 	_assert(bool(k.state.players["p1"]["statuses"].has("stun")), "未免疫的眩晕被正常记录")
 	Ops.remove_status(k, "p1", "stun")
+
+
+func _test_dragon_ball_skill() -> void:
+	db.cards["test_dragon_ball_skill"] = {
+		"id": "test_dragon_ball_skill", "name": "测试龙珠技", "cost": 0, "level": 1,
+		"type": "ability", "tags": ["特殊"], "keywords": ["龙珠技"],
+		"target": "self", "ops": []
+	}
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3051)
+	k.state.players["p1"]["hand"] = ["test_dragon_ball_skill"]
+	k.state.players["p1"]["resources"]["dragon_ball"] = 6
+	_assert(not k.play_card("p1", "test_dragon_ball_skill"), "不足 7 颗龙珠时不能打出龙珠技")
+	_assert((k.state.players["p1"]["hand"] as Array).has("test_dragon_ball_skill"), "资源不足时卡牌仍留在手牌")
+	_assert(int(k.state.players["p1"]["resources"]["dragon_ball"]) == 6, "资源不足时不会扣除龙珠")
+
+	k.state.players["p1"]["resources"]["dragon_ball"] = 7
+	_assert(k.play_card("p1", "test_dragon_ball_skill"), "拥有 7 颗龙珠时可以打出龙珠技")
+	_assert(int(k.state.players["p1"]["resources"]["dragon_ball"]) == 0, "打出时准确消耗 7 颗龙珠")
+	_assert((k.state.players["p1"]["removed"] as Array).has("test_dragon_ball_skill"), "龙珠技使用后进入移除区")
+	_assert(not (k.state.players["p1"]["discard"] as Array).has("test_dragon_ball_skill"), "龙珠技不会进入弃牌堆")
+	db.cards.erase("test_dragon_ball_skill")
 
 
 func _test_resolve_status() -> void:

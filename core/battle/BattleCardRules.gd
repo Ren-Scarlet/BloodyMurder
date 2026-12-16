@@ -110,16 +110,24 @@ func derived_card(pid: String, card: Dictionary) -> Dictionary:
 			out["condition_met"] = true
 	return out
 
+func resource_cost_of(card: Dictionary) -> Dictionary:
+	var raw_cost = card.get("cost_resource", {})
+	var resource_cost: Dictionary = raw_cost.duplicate(true) if raw_cost is Dictionary else {}
+	var dragon_ball_cost := int(kernel.keyword_policy(card, {}, "dragon_ball_cost", 0))
+	if dragon_ball_cost > 0:
+		resource_cost["dragon_ball"] = maxi(int(resource_cost.get("dragon_ball", 0)), dragon_ball_cost)
+	return resource_cost
+
+
 func can_pay(pid: String, card: Dictionary, cost: int) -> bool:
 	var unit: Dictionary = kernel.state.players[pid]
 	if int(unit.get("energy", 0)) < cost:
 		return false
-	var resource_cost = card.get("cost_resource", null)
-	if resource_cost is Dictionary:
-		var resources: Dictionary = unit.get("resources", {})
-		for key in resource_cost.keys():
-			if int(resources.get(str(key), 0)) < int(resource_cost[key]):
-				return false
+	var resource_cost := resource_cost_of(card)
+	var resources: Dictionary = unit.get("resources", {})
+	for key in resource_cost.keys():
+		if int(resources.get(str(key), 0)) < int(resource_cost[key]):
+			return false
 	return true
 
 func card_playable(pid: String, card: Dictionary) -> bool:
