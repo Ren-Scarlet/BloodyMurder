@@ -566,9 +566,9 @@ static func _apply_status(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	var stacks := int(op.get("stacks", 1))
 	var duration := int(op.get("duration_turns", 1))
 	for tid in _ids(kernel, op, ctx, "self"):
-		apply_status(kernel, str(tid), sid, stacks, duration, str(ctx.get("source_id", "")))
+		apply_status(kernel, str(tid), sid, stacks, duration, str(ctx.get("source_id", "")), ctx)
 
-static func apply_status(kernel, pid: String, status_id: String, stacks: int, duration_turns: int, source_id: String) -> bool:
+static func apply_status(kernel, pid: String, status_id: String, stacks: int, duration_turns: int, source_id: String, ctx: Dictionary = {}) -> bool:
 	var state = kernel.state
 	if status_id == "" or not state.players.has(pid):
 		return false
@@ -576,10 +576,20 @@ static func apply_status(kernel, pid: String, status_id: String, stacks: int, du
 	if def.is_empty():
 		kernel.warn("未定义状态: " + status_id)
 		return false
-	# 霸体 / 不动类状态免疫所有标记为 hit_state 的受击状态。
-	if bool(def.get("hit_state", false)) and kernel.status_flag(pid, "ignore_hit_state"):
-		state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_hit_state"})
-		return false
+	var active_card: Dictionary = ctx.get("active_card", ctx.get("card", {}))
+	var active_owner := str(ctx.get("active_card_owner", ctx.get("owner_id", "")))
+	var card_owns_target := not active_card.is_empty() and active_owner == pid
+	# 状态型霸体/不动由 status flag 提供；卡牌型霸体/不动在本卡结算期间提供同样免疫。
+	if bool(def.get("hit_state", false)):
+		var card_ignores_hit_state := card_owns_target and bool(kernel.keyword_policy(active_card, ctx, "ignore_hit_state", false))
+		if kernel.status_flag(pid, "ignore_hit_state") or card_ignores_hit_state:
+			state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_hit_state"})
+			return false
+	if str(def.get("control", "")) == "skip":
+		var card_ignores_stun := card_owns_target and bool(kernel.keyword_policy(active_card, ctx, "immune_stun", false))
+		if kernel.status_flag(pid, "ignore_stun") or card_ignores_stun:
+			state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_stun"})
+			return false
 	var ectx := {
 		"source_id": source_id,
 		"owner_id": pid,
