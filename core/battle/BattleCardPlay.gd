@@ -84,7 +84,13 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 	BattleOpsScript.snapshot_card_modifiers(kernel, pid, card)
 	pay_cost(pid, card, cost)
 	(unit["hand"] as Array).erase(card_id)
-	(unit["discard"] as Array).append(card_id)
+	if bool(kernel.keyword_policy(card, ctx, "remove_from_game", false)):
+		var removed: Array = unit.get("removed", [])
+		removed.append(card_id)
+		unit["removed"] = removed
+		state.log({"type": "CARD_REMOVED", "player": pid, "card": card_id})
+	else:
+		(unit["discard"] as Array).append(card_id)
 	state.log({"type": "PLAY_CARD", "player": pid, "card": card_id, "target": target_id})
 	var played_targets: Array = ctx.get("targets", [])
 	kernel.note_card_played(pid, card, target_id, played_targets)
@@ -127,8 +133,8 @@ func can_play_now(pid: String, card: Dictionary, ctx: Dictionary, play_ctx: Dict
 func pay_cost(pid: String, card: Dictionary, cost: int) -> void:
 	var unit: Dictionary = kernel.state.players[pid]
 	unit["energy"] = maxi(0, int(unit.get("energy", 0)) - cost)
-	var resource_cost = card.get("cost_resource", null)
-	if resource_cost is Dictionary:
+	var resource_cost := kernel.resource_cost_of(card)
+	if not resource_cost.is_empty():
 		var resources: Dictionary = unit.get("resources", {})
 		for key in resource_cost.keys():
 			resources[str(key)] = int(resources.get(str(key), 0)) - int(resource_cost[key])
