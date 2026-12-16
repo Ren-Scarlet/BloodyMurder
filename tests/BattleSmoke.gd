@@ -109,6 +109,7 @@ func _initialize() -> void:
 	_test_cost_and_keywords()
 	_test_dead_current_advance()
 	_test_permanent_modifier()
+	_test_count_based_modifiers()
 	_test_fuzz_reactions()
 	_test_card_level_and_derive()
 	_test_pick_and_move()
@@ -466,6 +467,83 @@ func _test_permanent_modifier() -> void:
 	k.end_turn("p2")
 	_assert(int(k.state.players["p2"]["hp"]) == base - 4, "换回合后永久修正仍在")
 	_assert((k.state.players["p1"]["modifiers"] as Array).size() == 1, "永久修正没有被回合结算清掉")
+func _test_count_based_modifiers() -> void:
+	db.cards["test_normal_attack"] = {
+		"id": "test_normal_attack", "name": "测试普通攻击", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 3, "target": "selected"}]
+	}
+	db.cards["test_exclusive_multi"] = {
+		"id": "test_exclusive_multi", "name": "测试专属多段攻击", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击", "专属"], "keywords": ["多段/多次伤害"],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "segments": [2, 1, 1], "target": "selected"}]
+	}
+	db.cards["test_exclusive_attack"] = {
+		"id": "test_exclusive_attack", "name": "测试专属攻击", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击", "专属"], "keywords": [],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 3, "target": "selected"}]
+	}
+	db.cards["test_defense_card"] = {
+		"id": "test_defense_card", "name": "测试防御卡", "cost": 0, "level": 1,
+		"type": "ability", "tags": ["防御"], "keywords": [],
+		"target": "self", "ops": [{"op": "shield", "amount": 3, "target": "self"}]
+	}
+	db.cards["test_crit_attack"] = {
+		"id": "test_crit_attack", "name": "测试无暴击攻击", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 1, "target": "selected"}]
+	}
+
+	# 次数按「符合条件的卡牌打出」消耗，不按伤害段或命中次数消耗。
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3040)
+	k.state.players["p1"]["hand"] = ["test_normal_attack", "test_exclusive_multi", "test_exclusive_attack", "test_exclusive_attack"]
+	k.state.players["p1"]["energy"] = 20
+	Ops.add_modifier(k, "p1", "damage_dealt", "add", 1, -1, "p1", 2, [], "attack", true)
+	var hp0 := int(k.state.players["p2"]["hp"])
+	_assert(k.play_card("p1", "test_normal_attack", "p2"), "普通攻击可以打出")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 3, "专属攻击强化不会被普通攻击消耗")
+	_assert(k.play_card("p1", "test_exclusive_multi", "p2"), "专属多段攻击可以打出")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 8, "多段卡只在首段获得一次 +1，且只消耗一次")
+	_assert(k.play_card("p1", "test_exclusive_attack", "p2"), "第二张专属攻击可以打出")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 12, "第二次符合条件的卡牌仍获得 +1")
+	_assert(k.play_card("p1", "test_exclusive_attack", "p2"), "第三张专属攻击可以打出")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 15, "次数耗尽后不再获得伤害加成")
+	_assert((k.state.players["p1"]["modifiers"] as Array).is_empty(), "有限次数修正耗尽后自动移除")
+
+	# 防御降低只作用于带「防御」标签的卡，并在打出时消耗一次。
+	var k2 = _battle("61黑暗骑士", "197断魂小丑", [], 3041)
+	k2.state.players["p1"]["hand"] = ["test_defense_card", "test_defense_card"]
+	k2.state.players["p1"]["energy"] = 20
+	Ops.add_modifier(k2, "p1", "shield_gained", "add", -1, -1, "p1", 1, ["防御"])
+	_assert(k2.play_card("p1", "test_defense_card"), "带防御标签的卡可以打出")
+	_assert(int(k2.state.players["p1"]["shield"]) == 2, "防御降低使首次获得的 3 点护盾变为 2")
+	_assert(k2.play_card("p1", "test_defense_card"), "第二张防御卡可以打出")
+	_assert(int(k2.state.players["p1"]["shield"]) == 5, "防御降低只消耗一次，后续防御卡恢复原值")
+
+	# 多个暴击率提升合并为同一次 D6 结果修正，不额外投骰。
+	var k3 = _battle("61黑暗骑士", "197断魂小丑", [], 3042)
+	k3.state.players["p1"]["hand"] = ["test_crit_attack"]
+	k3.state.players["p1"]["energy"] = 20
+	Ops.add_modifier(k3, "p1", "crit_roll_bonus", "add", 3, -1, "p1", 1, ["攻击"], "attack")
+	Ops.add_modifier(k3, "p1", "crit_roll_bonus", "add", 3, -1, "p1", 1, ["攻击"], "attack")
+	var hp3 := int(k3.state.players["p2"]["hp"])
+	_assert(k3.play_card("p1", "test_crit_attack", "p2"), "没有暴击词条的攻击卡也可以获得暴击判定")
+	_assert(int(k3.state.players["p2"]["hp"]) == hp3 - 2, "两层暴击率提升叠加到一次判定并触发暴击")
+	var crit_count := 0
+	for log_entry in k3.state.action_log:
+		if str(log_entry.get("type", "")) == "CRIT":
+			crit_count += 1
+	_assert(crit_count == 1, "多层暴击率提升只进行一次 D6 判定")
+	_assert((k3.state.players["p1"]["modifiers"] as Array).is_empty(), "两层有限次数暴击修正随同一张攻击卡消耗")
+
+	for card_id in ["test_normal_attack", "test_exclusive_multi", "test_exclusive_attack", "test_defense_card", "test_crit_attack"]:
+		db.cards.erase(card_id)
+
+
 
 func _test_fuzz_reactions() -> void:
 	var k := BattleKernel.new()
