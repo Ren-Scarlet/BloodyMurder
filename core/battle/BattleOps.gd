@@ -584,7 +584,7 @@ static func apply_status(kernel, pid: String, status_id: String, stacks: int, du
 	# 抓取的 ignore_armor 会越过目标的霸体/不动免疫。
 	if bool(def.get("hit_state", false)):
 		var card_ignores_hit_state := card_owns_target and bool(kernel.keyword_policy(active_card, ctx, "ignore_hit_state", false))
-		var target_ignores_hit_state := kernel.status_flag(pid, "ignore_hit_state") or card_ignores_hit_state
+		var target_ignores_hit_state: bool = bool(kernel.status_flag(pid, "ignore_hit_state")) or card_ignores_hit_state
 		if target_ignores_hit_state and not source_ignores_armor:
 			state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_hit_state"})
 			return false
