@@ -112,6 +112,7 @@ func _initialize() -> void:
 	_test_count_based_modifiers()
 	_test_fuzz_reactions()
 	_test_card_level_and_derive()
+	_test_card_memory_conditions()
 	_test_pick_and_move()
 	_test_energy_and_charge()
 	_test_weather_per_round()
@@ -640,6 +641,76 @@ func _test_card_level_and_derive() -> void:
 	_assert(int(p2["hp"]) == hp0 - 3, "闪击命中造成 3 点伤害")
 	_assert((p1["hand"] as Array).size() == hand0, "派生「闪击战术」命中时抽 1 张")
 	_assert(str(db.get_keyword("先制").get("impl", "")) == "done", "先制词条已接通（本回合第一张攻击卡获得快速）")
+
+func _test_card_memory_conditions() -> void:
+	db.cards["memory_source"] = {
+		"id": "memory_source", "name": "记忆起点", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 1, "target": "selected"}]
+	}
+	db.cards["memory_plain"] = {
+		"id": "memory_plain", "name": "普通后续卡", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": [],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 1, "target": "selected"}]
+	}
+	db.cards["memory_derive"] = {
+		"id": "memory_derive", "name": "派生攻击", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": ["派生"],
+		"target": {"side": "enemy", "range": -1, "select": "single"},
+		"ops": [{"op": "damage", "amount": 1, "target": "selected"}],
+		"derive": {
+			"name": "记忆派生攻击",
+			"when": {"type": "last_card_is", "card_name": "记忆起点"},
+			"add_ops": [{"op": "damage", "amount": 2, "target": "selected"}]
+		}
+	}
+	db.cards["memory_chain"] = {
+		"id": "memory_chain", "name": "连携护盾", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": ["连携"],
+		"target": "self", "ops": [],
+		"conditionals": [{
+			"when": {"type": "played_this_turn", "card_name": "记忆起点"},
+			"do": [{"op": "shield", "amount": 2, "target": "self"}]
+		}]
+	}
+
+	# 派生只检查上一张卡；打出指定卡后立刻获得派生形态。
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3043)
+	k.state.players["p1"]["hand"] = ["memory_source", "memory_derive"]
+	k.state.players["p1"]["energy"] = 20
+	k.state.players["p2"]["hp"] = 100
+	k.state.players["p2"]["max_hp"] = 100
+	_assert(not bool(k.preview_card("p1", "memory_derive").get("derived", false)), "未打出前置卡时派生条件不成立")
+	_assert(k.play_card("p1", "memory_source", "p2"), "派生前置卡可以打出")
+	_assert(str(k.last_card_of("p1")) == "memory_source", "内核记录本回合上一张卡")
+	var derived_preview: Dictionary = k.preview_card("p1", "memory_derive")
+	_assert(bool(derived_preview.get("derived", false)), "上一张卡名匹配时派生形态生效")
+	var hp0 := int(k.state.players["p2"]["hp"])
+	_assert(k.play_card("p1", "memory_derive", "p2"), "派生卡可以打出")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 3, "派生效果附加的伤害随卡牌结算")
+
+	# 连携检查本回合曾经打出过的卡；即使中间打出其他卡也仍成立。
+	var k2 = _battle("61黑暗骑士", "197断魂小丑", [], 3044)
+	k2.state.players["p1"]["hand"] = ["memory_source", "memory_plain", "memory_chain"]
+	k2.state.players["p1"]["energy"] = 20
+	_assert(k2.play_card("p1", "memory_source", "p2"), "连携前置卡可以打出")
+	_assert(k2.play_card("p1", "memory_plain", "p2"), "中间卡可以打出")
+	var chain_preview: Dictionary = k2.preview_card("p1", "memory_chain")
+	_assert(bool(chain_preview.get("condition_met", false)), "本回合曾打出指定卡时连携条件仍成立")
+	_assert(k2.play_card("p1", "memory_chain"), "连携卡可以打出")
+	_assert(int(k2.state.players["p1"]["shield"]) == 2, "连携效果成功追加护盾")
+
+	# 回合切换后清空本回合记忆，避免跨回合误触发。
+	k2.end_turn("p1")
+	k2.end_turn("p2")
+	_assert(str(k2.last_card_of("p1")) == "", "新回合清空上一张卡记忆")
+	_assert(not k2.played_this_turn("p1", "memory_source"), "新回合清空已打出卡牌记录")
+
+	for card_id in ["memory_source", "memory_plain", "memory_derive", "memory_chain"]:
+		db.cards.erase(card_id)
+
 
 func _test_pick_and_move() -> void:
 	# ---------------- 目标点选：是否需要手选 + 候选是否按射程过滤
