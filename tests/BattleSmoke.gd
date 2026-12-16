@@ -503,9 +503,11 @@ func _test_count_based_modifiers() -> void:
 	k.state.players["p1"]["hand"] = ["test_normal_attack", "test_exclusive_multi", "test_exclusive_attack", "test_exclusive_attack"]
 	k.state.players["p1"]["energy"] = 20
 	Ops.add_modifier(k, "p1", "damage_dealt", "add", 1, -1, "p1", 2, [], "attack", true)
+	k.state.players["p2"]["hp"] = 100
+	k.state.players["p2"]["max_hp"] = 100
 	var hp0 := int(k.state.players["p2"]["hp"])
 	_assert(k.play_card("p1", "test_normal_attack", "p2"), "普通攻击可以打出")
-	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 3, "专属攻击强化不会被普通攻击消耗")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 3, "专属攻击强化不会被普通攻击消耗（实际伤害 %d）" % (hp0 - int(k.state.players["p2"]["hp"])))
 	_assert(k.play_card("p1", "test_exclusive_multi", "p2"), "专属多段攻击可以打出")
 	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 8, "多段卡只在首段获得一次 +1，且只消耗一次")
 	_assert(k.play_card("p1", "test_exclusive_attack", "p2"), "第二张专属攻击可以打出")
