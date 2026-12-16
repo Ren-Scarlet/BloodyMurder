@@ -497,6 +497,8 @@ func _can_pay(pid: String, card: Dictionary, cost: int) -> bool:
 func _pay_cost(pid: String, card: Dictionary, cost: int) -> void:
 	if _card_play != null:
 		_card_play.pay_cost(pid, card, cost)
+func resource_cost_of(card: Dictionary) -> Dictionary:
+	return _card_rules.resource_cost_of(card) if _card_rules != null else (card.get("cost_resource", {}) as Dictionary).duplicate(true)
 func _flush_pending(pid: String, base_ctx: Dictionary) -> void:
 	if _card_play != null:
 		_card_play.flush_pending(pid, base_ctx)
