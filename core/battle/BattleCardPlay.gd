@@ -57,18 +57,19 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 	}
 	if play_ctx.has("move_choice"):
 		ctx["move_choice"] = play_ctx["move_choice"]
-	var pick_selector = kernel.pick_selector(card)
-	var needs_manual_pick := pick_selector != null
-	var needs_card_target: bool = kernel._card_needs_target(card)
-	var needs_explicit_operation_pick := needs_manual_pick and not kernel._selector_needs_pick(card.get("target", "self"))
-	if needs_card_target or needs_manual_pick:
-		var selector = pick_selector if needs_manual_pick else card.get("target", "others")
-		var targets: Array = kernel.resolve_targets(selector, ctx)
-		if targets.is_empty():
+	var move_anchor_selector: Variant = null
+	for op in card.get("ops", []):
+		if op is Dictionary and str(op.get("op", "")) == "move" and op.has("anchor_selector"):
+			move_anchor_selector = op.get("anchor_selector")
+			break
+	if move_anchor_selector != null:
+		var anchor_targets: Array = kernel.resolve_targets(move_anchor_selector, ctx)
+		if target_id == "" or not anchor_targets.has(target_id):
 			return false
-		# 保留既有卡牌目标的自动/批量结算语义；只有卡牌目标为 self、
-		# 由子效果或移动锚点额外要求点选时，才强制传入 target_id。
-		if needs_explicit_operation_pick and target_id == "":
+		ctx["targets"] = anchor_targets
+	elif kernel._card_needs_target(card):
+		var targets: Array = kernel.resolve_targets(card.get("target", "others"), ctx)
+		if targets.is_empty():
 			return false
 		if target_id != "" and not targets.has(target_id) and not kernel._uses_line(card):
 			return false
