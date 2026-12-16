@@ -35,6 +35,8 @@ var cancelled := false
 var _actor_rush_movement_done := false
 var cancel_reason := ""
 var _no_response := false
+var _window_unbeatable := false
+var _window_no_instant_effects := false
 
 var _prev_phase := "ACTION"
 var _finished := false
@@ -61,6 +63,7 @@ func run() -> void:
 	state.phase = "RESOLVE"
 	kernel.enter_resolution()
 	kernel.push_resolving_card(card)
+	_begin_card_window(actor_id, card)
 	kernel.emit_event("card_played", ctx)
 	if kernel.is_exclusive_card(actor_id, card):
 		kernel.emit_event("exclusive_card_played", ctx)
@@ -95,6 +98,7 @@ func run_immediate() -> void:
 	_prev_phase = state.phase
 	kernel.enter_resolution()
 	kernel.push_resolving_card(card)
+	_begin_card_window(actor_id, card)
 	var it := {"target_id": str(ctx.get("target_id", "")), "reactor": {}}
 	_exec_phase(card, _fork_ctx(actor_id), PHASE_EFFECT)
 	if not _should_stop():
@@ -105,7 +109,30 @@ func run_immediate() -> void:
 		_do_after(it)
 	kernel.pop_resolving_card()
 	kernel.leave_resolution()
+	_end_card_window(actor_id)
 	kernel.changed.emit()
+
+
+func _begin_card_window(pid: String, active_card: Dictionary) -> void:
+	var window_ctx := _fork_ctx(pid)
+	window_ctx["card"] = active_card
+	window_ctx["active_card"] = active_card
+	window_ctx["active_card_owner"] = pid
+	if bool(kernel.keyword_policy(active_card, window_ctx, "cannot_be_defeated", false)):
+		kernel.push_undefeatable(pid)
+		_window_unbeatable = true
+	if bool(kernel.keyword_policy(active_card, window_ctx, "no_instant_effects", false)):
+		kernel.push_no_instant_effects()
+		_window_no_instant_effects = true
+
+
+func _end_card_window(pid: String) -> void:
+	if _window_no_instant_effects:
+		kernel.pop_no_instant_effects()
+		_window_no_instant_effects = false
+	if _window_unbeatable:
+		kernel.pop_undefeatable(pid)
+		_window_unbeatable = false
 
 
 func _finish() -> void:
@@ -128,6 +155,7 @@ func _finish() -> void:
 		state.phase = _prev_phase if _prev_phase != "RESOLVE" else "ACTION"
 	kernel.pop_resolving_card()
 	kernel.leave_resolution()
+	_end_card_window(actor_id)
 	kernel.changed.emit()
 	kernel.settle_after(actor_id)
 	var others: Array = []
@@ -953,6 +981,12 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 	var rctx := _fork_ctx(uid)
 	rctx["target_id"] = tid
 	rctx["reacting"] = true
+	var response_unbeatable := bool(kernel.keyword_policy(rcard, rctx, "cannot_be_defeated", false))
+	var response_no_instant := bool(kernel.keyword_policy(rcard, rctx, "no_instant_effects", false))
+	if response_unbeatable:
+		kernel.push_undefeatable(uid)
+	if response_no_instant:
+		kernel.push_no_instant_effects()
 	# 响应卡自身带无视毅力时，同样在其伤害段归零后立即判死。
 	rctx["defer_death"] = not bool(kernel.keyword_policy(rcard, _fork_ctx(uid), "pierce_resolve", false))
 	kernel.push_resolving_card(rcard)
@@ -962,6 +996,10 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 	else:
 		_exec_phase(rcard, rctx, PHASE_DAMAGE)
 	kernel.pop_resolving_card()
+	if response_no_instant:
+		kernel.pop_no_instant_effects()
+	if response_unbeatable:
+		kernel.pop_undefeatable(uid)
 
 
 func _resolve_rush_moves(tid: String, response_card: Dictionary, has_reactor: bool, response_owner: String) -> void:
