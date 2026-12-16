@@ -16,6 +16,11 @@ func check_death(pid: String, killer_id: String = "", opts: Dictionary = {}) -> 
 	var unit: Dictionary = state.players[pid]
 	if not bool(unit.get("alive", false)) or int(unit.get("hp", 0)) > 0:
 		return
+	if kernel.is_temporarily_undefeatable(pid):
+		unit["hp"] = 0
+		kernel.defer_death(pid, killer_id, opts)
+		state.log({"type": "DEATH_DEFERRED", "player": pid, "killer": killer_id})
+		return
 	if bool((unit.get("flags", {}) as Dictionary).get("unbeatable", false)):
 		unit["hp"] = 0
 		state.log({"type": "UNBEATABLE", "player": pid})
