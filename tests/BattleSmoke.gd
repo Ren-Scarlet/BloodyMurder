@@ -377,7 +377,7 @@ func _test_grab_bypasses_armor() -> void:
 		"type": "attack", "tags": ["攻击"], "keywords": ["抓取"],
 		"target": {"side": "enemy", "range": 3, "select": "single"},
 		"ops": [
-			{"op": "apply_status", "status": "launch", "stacks": 1, "duration_turns": 1, "target": "selected"},
+			{"op": "apply_status", "status": "knockup", "stacks": 1, "duration_turns": 1, "target": "selected"},
 			{"op": "damage", "amount": 1, "target": "selected"}
 		]
 	}
@@ -392,7 +392,7 @@ func _test_grab_bypasses_armor() -> void:
 	_assert(k.status_flag("p2", "ignore_hit_state") and k.status_flag("p2", "ignore_intercept"), "测试目标确实拥有霸体免疫")
 	var hp0 := int(k.state.players["p2"]["hp"])
 	_assert(k.play_card("p1", "test_grab", "p2"), "抓取攻击可以打出")
-	_assert(bool(k.state.players["p2"]["statuses"].has("launch")), "抓取无视霸体并成功施加击飞状态")
+	_assert(bool(k.state.players["p2"]["statuses"].has("knockup")), "抓取无视霸体并成功施加击飞状态")
 	var intercepted := false
 	for entry in k.state.action_log:
 		if str(entry.get("type", "")) == "INTERCEPT" and str(entry.get("target", "")) == "p2":
