@@ -83,6 +83,31 @@ static func check(cond, ctx: Dictionary, state, content = null, kernel = null) -
 		"card_tag":
 			var card: Dictionary = ctx.get("card", {})
 			return (card.get("tags", []) as Array).has(str(c.get("tag", "")))
+		"last_card_is":
+			if kernel == null:
+				return false
+			var who_last := str(ctx.get("owner_id", ctx.get("source_id", "")))
+			var expected_last := _card_reference(c)
+			if who_last == "" or expected_last == "":
+				return false
+			var actual_last := str(kernel.last_card_of(who_last))
+			var last_matches := _card_id_or_name_matches(content, actual_last, expected_last)
+			return last_matches != bool(c.get("negate", false))
+		"played_this_turn":
+			if kernel == null:
+				return false
+			var who_played := str(ctx.get("owner_id", ctx.get("source_id", "")))
+			var expected_played := _card_reference(c)
+			if who_played == "" or expected_played == "":
+				return false
+			var played_matches := bool(kernel.played_this_turn(who_played, expected_played))
+			if not played_matches and state != null and state.players.has(who_played):
+				var turn_limits: Dictionary = (state.players[who_played].get("limits", {}) as Dictionary).get("turn", {})
+				for played_id in turn_limits.get("played", []):
+					if _card_id_or_name_matches(content, str(played_id), expected_played):
+						played_matches = true
+						break
+			return played_matches != bool(c.get("negate", false))
 		"card_policy":
 			# 卡牌词条声明的策略开关（no_response / instant / ignore_block / crit ...）
 			if kernel == null:
@@ -137,6 +162,21 @@ static func check(cond, ctx: Dictionary, state, content = null, kernel = null) -
 			return not u7.is_empty() and (u7.get("traits", []) as Array).has(str(c.get("trait", "")))
 		_:
 			return true
+
+static func _card_reference(cond: Dictionary) -> String:
+	return str(cond.get("card_id", cond.get("card_name", cond.get("card", cond.get("value", "")))))
+
+
+static func _card_id_or_name_matches(content, actual_id: String, expected: String) -> bool:
+	if actual_id == "" or expected == "":
+		return false
+	if actual_id == expected:
+		return true
+	if content == null:
+		return false
+	var definition: Dictionary = content.get_card(actual_id)
+	return str(definition.get("name", "")) == expected
+
 
 static func _unit(ctx: Dictionary, of: String) -> Dictionary:
 	var state = ctx.get("state", null)
