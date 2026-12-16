@@ -909,7 +909,8 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 		rcard = r["card"]
 	var tctx := _fork_ctx(actor_id)
 	tctx["target_id"] = tid
-	tctx["defer_death"] = true
+	# 无视毅力不参与相杀的延迟判死：目标在任一伤害段归零时立即判死。
+	tctx["defer_death"] = not bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "pierce_resolve", false))
 	if has_reactor and bool(kernel.keyword_policy(rcard, _fork_ctx(str(r["uid"])), "no_hit_effects", false)):
 		tctx["suppress_hit_ops"] = true
 
@@ -950,7 +951,8 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 		return
 	var rctx := _fork_ctx(uid)
 	rctx["target_id"] = tid
-	rctx["defer_death"] = true
+	# 响应卡自身带无视毅力时，同样在其伤害段归零后立即判死。
+	rctx["defer_death"] = not bool(kernel.keyword_policy(rcard, _fork_ctx(uid), "pierce_resolve", false))
 	kernel.push_resolving_card(rcard)
 	if can_clash:
 		var adjusted_response := _card_with_clash_profile(rcard, response_profile, clash_amounts["response"], actor_id)
