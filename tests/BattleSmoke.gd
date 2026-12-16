@@ -343,13 +343,49 @@ func _test_taunt() -> void:
 	], db.all_card_ids(), 3006)
 	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(8, 7))
 	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(9, 7))
-	k.state.players["p3"]["position"] = k.state.pos_of(Vector2i(15, 7))
-	Ops.apply_status(k, "p3", "taunt", 1, 2, "p3")
-	var picked: Array = k.resolve_targets({"side": "enemy", "select": "nearest"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
-	_assert(picked == ["p3"], "存在嘲讽时只能选嘲讽目标（实际 %s）" % str(picked))
-	Ops.remove_status(k, "p3", "taunt")
-	var picked2: Array = k.resolve_targets({"side": "enemy", "select": "nearest"}, {"source_id": "p1", "owner_id": "p1", "state": k.state})
-	_assert(picked2 == ["p2"], "没有嘲讽时回到最近目标（实际 %s）" % str(picked2))
+	k.state.players["p3"]["position"] = k.state.pos_of(Vector2i(10, 7))
+	var p1: Dictionary = k.state.players["p1"]
+	p1["hand"] = ["template_strike", "template_strike"]
+	p1["energy"] = 9
+	k.state.players["p2"]["hand"] = []
+	k.state.players["p3"]["hand"] = []
+	var attack: Dictionary = db.cards["template_strike"]
+	var selector := {"side": "enemy", "range": -1, "select": "single"}
+	Ops.apply_status(k, "p1", "taunt", 1, 2, "p2")
+	Ops.apply_status(k, "p1", "taunt", 1, 2, "p2")
+	_assert(int(p1["statuses"]["taunt"]["stacks"]) == 2, "嘲讽可以叠加到2层")
+
+	var attack_ctx := {"source_id": "p1", "owner_id": "p1", "card": attack, "state": k.state}
+	var picked: Array = k.resolve_targets(selector, attack_ctx)
+	_assert(picked == ["p2"], "自己回合主动攻击只能选择嘲讽来源（实际 %s）" % str(picked))
+	var wrong_ctx := attack_ctx.duplicate()
+	wrong_ctx["target_id"] = "p3"
+	_assert(k.resolve_targets(selector, wrong_ctx).is_empty(), "显式指定其他敌人也会被嘲讽规则拦截")
+	_assert(not k.play_card("p1", "template_strike", "p3"), "不能绕过嘲讽主动攻击其他敌人")
+	_assert(int(p1["statuses"]["taunt"]["stacks"]) == 2, "无效攻击不会消耗嘲讽层数")
+
+	_assert(k.play_card("p1", "template_strike", "p2"), "攻击嘲讽来源可以正常打出")
+	_assert(int(p1["statuses"]["taunt"]["stacks"]) == 1, "攻击嘲讽来源后层数2减少为1")
+	_assert(k.play_card("p1", "template_strike", "p2"), "第二张攻击卡仍可攻击嘲讽来源")
+	_assert(not p1["statuses"].has("taunt"), "嘲讽层数归零后移除状态")
+
+	# 非攻击卡不受嘲讽限制。
+	db.cards["taunt_test_utility"] = {
+		"id": "taunt_test_utility", "name": "嘲讽测试辅助卡", "cost": 0, "level": 1,
+		"type": "ability", "tags": ["能力"], "keywords": [],
+		"target": {"side": "enemy", "range": -1, "select": "single"}, "ops": []
+	}
+	Ops.apply_status(k, "p1", "taunt", 1, 2, "p2")
+	var utility_ctx := {"source_id": "p1", "owner_id": "p1", "card": db.cards["taunt_test_utility"], "target_id": "p3", "state": k.state}
+	_assert(k.resolve_targets(selector, utility_ctx) == ["p3"], "非攻击卡仍可选择其他敌人")
+
+	# 非自己回合的响应不受攻击目标限制，也不会消耗嘲讽。
+	k.state.turn_index = k.state.order.find("p3")
+	var response_ctx := {"source_id": "p1", "owner_id": "p1", "card": attack, "state": k.state}
+	var response_targets: Array = k.resolve_targets({"side": "enemy", "range": -1, "select": "all"}, response_ctx)
+	_assert(response_targets.has("p2") and response_targets.has("p3"), "非自己回合的攻击响应不受嘲讽目标限制")
+	k.note_card_played("p1", attack, "p2")
+	_assert(int(p1["statuses"]["taunt"]["stacks"]) == 1, "响应不会消耗嘲讽层数")
 
 func _test_damage_extensions() -> void:
 	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3007)

@@ -117,10 +117,10 @@
   "taunt": {
     "id": "taunt",
     "name": "嘲讽",
-    "desc": "存在嘲讽单位时，敌方只能把它作为目标。",
+    "desc": "持有者在自己的回合打出攻击卡时，只能选择施加嘲讽的敌方单位；每打出一张攻击卡命中该来源，嘲讽减少1层。响应和其他行动不受限制。",
     "taunt": true,
-    "stack_mode": "refresh",
-    "max_stacks": 1,
+    "stack_mode": "add",
+    "max_stacks": 99,
     "hooks": []
   },
   "stun": {

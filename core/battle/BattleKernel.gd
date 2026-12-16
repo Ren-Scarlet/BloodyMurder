@@ -637,7 +637,7 @@ func check(cond, ctx: Dictionary) -> bool:
 # 记录「这张卡被打出」（主动打出与响应打出都算）。
 # 先制要看「本回合打出的第一张攻击卡」，就靠 limits.turn.attack_cards 这个计数。
 # begin_turn 里 limits.turn = {} 会把它清零，不需要额外重置。
-func note_card_played(pid: String, card: Dictionary, target_id: String = "") -> void:
+func note_card_played(pid: String, card: Dictionary, target_id: String = "", target_ids: Array = []) -> void:
 	if not state.players.has(pid):
 		return
 	var u: Dictionary = state.players[pid]
@@ -654,27 +654,39 @@ func note_card_played(pid: String, card: Dictionary, target_id: String = "") -> 
 	t["played"] = played
 	if (card.get("tags", []) as Array).has("攻击"):
 		t["attack_cards"] = int(t.get("attack_cards", 0)) + 1
-		# 嘲讽：对嘲讽者打出攻击卡才算「应付」
-		_satisfy_taunt(pid, target_id)
+		# 只有自己回合主动打出的攻击卡，实际命中嘲讽来源时才消耗一层。
+		_satisfy_taunt(pid, target_id, target_ids)
 	u["limits"]["turn"] = t
 
 
-# 嘲讽：攻击卡指向「赋予我嘲讽的人」时，消耗一层「必须攻击」的计数
-func _satisfy_taunt(pid: String, target_id: String) -> void:
-	if target_id == "":
+# 嘲讽：自己回合主动打出的攻击卡命中嘲讽来源时，消耗一层。
+# target_ids 覆盖范围攻击、自动选目标和远程拦截后的实际命中对象。
+func _satisfy_taunt(pid: String, target_id: String, target_ids: Array = []) -> void:
+	if state.current_player_id() != pid:
 		return
 	var mine: Dictionary = state.players[pid].get("statuses", {})
 	if not mine.has("taunt"):
 		return
 	var mi: Dictionary = mine["taunt"]
 	var giver := str(mi.get("source", ""))
-	if giver == "" or (giver != target_id and giver != state.players.get(target_id, {}).get("clone_owner", "")):
+	if giver == "":
+		return
+	var hit_giver := target_id == giver
+	if not hit_giver and target_id != "":
+		hit_giver = str(state.players.get(target_id, {}).get("clone_owner", "")) == giver
+	if not hit_giver:
+		for tid in target_ids:
+			var actual_target := str(tid)
+			if actual_target == giver or str(state.players.get(actual_target, {}).get("clone_owner", "")) == giver:
+				hit_giver = true
+				break
+	if not hit_giver:
 		return
 	mi["stacks"] = int(mi.get("stacks", 1)) - 1
 	if int(mi["stacks"]) <= 0:
 		mine.erase("taunt")
 	state.players[pid]["statuses"] = mine
-	state.log({"type": "TAUNT_SATISFIED", "player": pid, "target": target_id})
+	state.log({"type": "TAUNT_SATISFIED", "player": pid, "target": giver, "stacks": int(mi.get("stacks", 0))})
 
 
 # 这张卡本次结算「实际带有哪些词条」= 卡面词条 + 由词条赋予的词条。

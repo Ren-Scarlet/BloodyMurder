@@ -16,7 +16,7 @@ static func resolve(state, content, kernel, selector, ctx: Dictionary) -> Array:
 		for pid in selector:
 			if state.players.has(str(pid)) and state.is_alive(str(pid)):
 				ids.append(str(pid))
-		return ids
+		return _apply_taunt(state, content, ids, owner_id, ctx)
 	if selector is Dictionary:
 		return _resolve_dict(state, content, kernel, selector, ctx)
 	var s := str(selector)
@@ -35,7 +35,7 @@ static func resolve(state, content, kernel, selector, ctx: Dictionary) -> Array:
 		"selected", "target":
 			var tid := str(ctx.get("target_id", ""))
 			if tid != "" and state.players.has(tid) and state.is_alive(tid):
-				return [tid]
+				return _apply_taunt(state, content, [tid], owner_id, ctx)
 			return []
 		"other_ally":
 			for pid in state.allies_of(owner_id, false):
@@ -44,21 +44,21 @@ static func resolve(state, content, kernel, selector, ctx: Dictionary) -> Array:
 		"all_allies", "allies":
 			return state.allies_of(owner_id, true)
 		"all_enemies", "enemies":
-			return _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id)
+			return _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id, ctx)
 		"random_enemy":
-			var enemies := _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id)
+			var enemies := _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id, ctx)
 			if enemies.is_empty():
 				return []
 			return [str(state.rng_pick(enemies))]
 		"nearest_enemy", "any_enemy":
-			var pool := _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id)
+			var pool := _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id, ctx)
 			pool = _sort_by_distance(state, pool, owner_id)
 			return [str(pool[0])] if not pool.is_empty() else []
 		"all":
-			return _targetable(state, content, kernel, state.alive_ids(), ctx)
+			return _apply_taunt(state, content, _targetable(state, content, kernel, state.alive_ids(), ctx), owner_id, ctx)
 		_:
 			if state.players.has(s) and state.is_alive(s):
-				return [s]
+				return _apply_taunt(state, content, [s], owner_id, ctx)
 			return []
 
 # 供 UI / 脚本查询「此刻这个选择器能选谁」。
@@ -78,9 +78,9 @@ static func candidates(state, content, kernel, selector, ctx: Dictionary) -> Arr
 			for pid in state.alive_ids():
 				if str(pid) != owner_id:
 					pool.append(str(pid))
-			return _targetable(state, content, kernel, pool, ctx)
+			return _apply_taunt(state, content, _targetable(state, content, kernel, pool, ctx), owner_id, ctx)
 		"nearest_enemy", "any_enemy", "random_enemy":
-			return _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id)
+			return _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id, ctx)
 		"other_ally":
 			return _targetable(state, content, kernel, state.allies_of(owner_id, false), ctx)
 		_:
@@ -134,9 +134,8 @@ static func _resolve_dict(state, content, kernel, sel: Dictionary, ctx: Dictiona
 		pool = kept
 	# 不可选中 / 免疫等反应
 	pool = _targetable(state, content, kernel, pool, ctx)
-	# 嘲讽：有嘲讽目标时，敌方选择器只能选它（显式指定目标不受影响）
-	if explicit == "":
-		pool = _apply_taunt(state, content, pool, owner_id)
+	# 自己回合主动打出攻击卡时，只能选择对自己施加嘲讽的来源。
+	pool = _apply_taunt(state, content, pool, owner_id, ctx)
 	# 选择模式
 	var select := str(sel.get("select", "single"))
 	match select:
@@ -176,30 +175,34 @@ static func _targetable(state, content, kernel, pool: Array, ctx: Dictionary) ->
 			out.append(str(pid))
 	return out
 
-static func _apply_taunt(state, content, pool: Array, owner_id: String) -> Array:
-	if pool.is_empty() or state == null:
+# 嘲讽只限制持有者在自己回合主动打出的攻击卡；响应和其他行动不受影响。
+static func _apply_taunt(state, content, pool: Array, owner_id: String, ctx: Dictionary = {}) -> Array:
+	if pool.is_empty() or state == null or owner_id == "":
+		return pool
+	if state.current_player_id() != owner_id or bool(ctx.get("reacting", false)):
+		return pool
+	var card: Dictionary = ctx.get("card", {})
+	if card.is_empty() or not (card.get("tags", []) as Array).has("攻击"):
+		return pool
+	var owner: Dictionary = state.players.get(owner_id, {})
+	var statuses: Dictionary = owner.get("statuses", {})
+	var taunt: Dictionary = statuses.get("taunt", {})
+	if taunt.is_empty():
+		return pool
+	var taunter_id := str(taunt.get("source", ""))
+	if taunter_id == "" or not state.is_alive(taunter_id):
 		return pool
 	var owner_team: int = state.team_of(owner_id)
-	var taunts: Array = []
+	if state.team_of(taunter_id) == owner_team:
+		return pool
+	var enemy_targets: Array = []
 	for pid in pool:
-		var sid := str(pid)
-		if state.team_of(sid) == owner_team:
-			continue
-		if _has_taunt(state, content, sid):
-			taunts.append(sid)
-	return taunts if not taunts.is_empty() else pool
+		if state.team_of(str(pid)) != owner_team:
+			enemy_targets.append(str(pid))
+	if enemy_targets.is_empty():
+		return pool
+	return enemy_targets.filter(func(pid): return str(pid) == taunter_id)
 
-static func _has_taunt(state, content, pid: String) -> bool:
-	var u: Dictionary = state.players.get(pid, {})
-	if u.is_empty():
-		return false
-	for sid in (u.get("statuses", {}) as Dictionary).keys():
-		if content == null:
-			return false
-		var def: Dictionary = content.get_status(str(sid))
-		if bool(def.get("taunt", false)):
-			return true
-	return false
 
 # 远程攻击的直线与阻挡：从起点沿格子逐步推进，第一个撞到的单位就是实际目标。
 # 不在一条直线（同行/同列/同对角）上则返回空串 = 打不到。
