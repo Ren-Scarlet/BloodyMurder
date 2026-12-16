@@ -586,9 +586,11 @@ static func apply_status(kernel, pid: String, status_id: String, stacks: int, du
 			state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_hit_state"})
 			return false
 	if str(def.get("control", "")) == "skip":
+		# 状态型 ignore_stun 保留眩晕标记，只在 control_of 判定时忽略跳回合；
+		# 卡牌型霸体则在本卡结算期间直接阻止眩晕施加。
 		var card_ignores_stun := card_owns_target and bool(kernel.keyword_policy(active_card, ctx, "immune_stun", false))
-		if kernel.status_flag(pid, "ignore_stun") or card_ignores_stun:
-			state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_stun"})
+		if card_ignores_stun:
+			state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "immune_stun"})
 			return false
 	var ectx := {
 		"source_id": source_id,
