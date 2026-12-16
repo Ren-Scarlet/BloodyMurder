@@ -53,15 +53,16 @@ func enter_target_pick(main, card_id: String) -> void:
 	main._refresh_hand()
 
 
-func enter_card_move_pick(main, card_id: String) -> void:
+func enter_card_move_pick(main, card_id: String, target_id: String = "") -> void:
 	var owner: String = main._current_owner()
-	var cells: Array = RuleEngine.card_move_cells(owner, card_id)
+	var cells: Array = RuleEngine.card_move_cells(owner, card_id, target_id)
 	if cells.is_empty():
 		main._toast("当前没有合法的移动方向")
 		return
 	main._clear_highlights()
 	main._pick_mode = main.PICK_CARD_MOVE
 	main._pending_card = card_id
+	main._pending_target = target_id
 	for pos in cells:
 		main._pick_cells[int(pos)] = true
 		main._highlight_cell(int(pos), "move")
@@ -87,6 +88,7 @@ func enter_move_pick(main) -> void:
 func clear_pick(main) -> void:
 	main._pick_mode = main.PICK_NONE
 	main._pending_card = ""
+	main._pending_target = ""
 	main._clear_highlights()
 	main._phase_lbl.text = main._idle_phase_text()
 	main._refresh_hand()
@@ -102,7 +104,9 @@ func on_cell_clicked(main, idx: int) -> void:
 			var target_id := str(main._pick_cells[idx])
 			var card_id: String = main._pending_card
 			clear_pick(main)
-			if not RuleEngine.play_card(owner, card_id, target_id):
+			if RuleEngine.card_needs_move_choice(owner, card_id):
+				enter_card_move_pick(main, card_id, target_id)
+			elif not RuleEngine.play_card(owner, card_id, target_id):
 				main._toast("此卡暂时无法打出（目标或射程已变化）")
 		main.PICK_MOVE:
 			if not main._pick_cells.has(idx):
@@ -118,8 +122,9 @@ func on_cell_clicked(main, idx: int) -> void:
 				return
 			var mover: String = main._current_owner()
 			var card_id: String = main._pending_card
+			var target_id: String = main._pending_target
 			clear_pick(main)
-			if not RuleEngine.play_card(mover, card_id, "", {"move_choice": {"to": idx}}):
+			if not RuleEngine.play_card(mover, card_id, target_id, {"move_choice": {"to": idx}}):
 				main._toast("无法执行这次移动")
 		_:
 			var owner: String = main._current_owner()
