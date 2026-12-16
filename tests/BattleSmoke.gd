@@ -102,6 +102,7 @@ func _initialize() -> void:
 	_test_reaction_riposte()
 	_test_control_status()
 	_test_super_armor()
+	_test_hit_state_immunity_keywords()
 	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
@@ -321,6 +322,30 @@ func _test_super_armor() -> void:
 	_assert(k.status_flag("p2", "ignore_intercept"), "霸体提供忽视拦截标志")
 	Ops.remove_status(k, "p2", "super_armor")
 	_assert(Ops.apply_status(k, "p2", "knockback", 1, 1, "p1"), "失去霸体后可正常受到击退")
+
+
+func _test_hit_state_immunity_keywords() -> void:
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3050)
+	var still_card := {"id": "test_immobile", "keywords": ["不动"]}
+	var still_ctx := {
+		"owner_id": "p1", "source_id": "p1", "active_card_owner": "p1",
+		"card": still_card, "active_card": still_card, "state": k.state
+	}
+	_assert(not Ops.apply_status(k, "p1", "knockback", 1, 1, "p2", still_ctx), "不动免疫击退")
+	_assert(not Ops.apply_status(k, "p1", "prone", 1, 1, "p2", still_ctx), "不动免疫倒地")
+	_assert(Ops.apply_status(k, "p1", "stun", 1, 1, "p2", still_ctx), "不动不额外免疫眩晕")
+	Ops.remove_status(k, "p1", "stun")
+
+	var armor_card := {"id": "test_armor", "keywords": ["霸体"]}
+	var armor_ctx := {
+		"owner_id": "p1", "source_id": "p1", "active_card_owner": "p1",
+		"card": armor_card, "active_card": armor_card, "state": k.state
+	}
+	_assert(not Ops.apply_status(k, "p1", "knockup", 1, 1, "p2", armor_ctx), "霸体免疫击飞")
+	_assert(not Ops.apply_status(k, "p1", "stun", 1, 1, "p2", armor_ctx), "霸体免疫眩晕")
+	_assert(Ops.apply_status(k, "p1", "stun", 1, 1, "p2"), "没有霸体效果时眩晕正常生效")
+	_assert(bool(k.state.players["p1"]["statuses"].has("stun")), "未免疫的眩晕被正常记录")
+	Ops.remove_status(k, "p1", "stun")
 
 
 func _test_resolve_status() -> void:
