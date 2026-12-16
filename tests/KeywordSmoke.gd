@@ -298,13 +298,43 @@ func _test_resolve() -> void:
 	k.play_card("p1", "k_plain", "p2")
 	_ok_if(not bool(k.state.players["p2"]["alive"]), "毅力层数用尽后再受击就倒下")
 
-	# 无视毅力：直接击穿
+	# 无视毅力：直接击穿毅力，并在多段伤害中立即判死。
 	_strike("k_pierce_resolve", ["无视毅力"])
 	var k2 = _battle({"p1": ["k_pierce_resolve"], "p2": [], "p3": [], "p4": []}, 6222)
 	k2.state.players["p2"]["hp"] = 1
 	OpsScript.apply_status(k2, "p2", "resolve", 3, -1, "p2")
 	k2.play_card("p1", "k_pierce_resolve", "p2")
 	_ok_if(not bool(k2.state.players["p2"]["alive"]), "无视毅力：有 3 层毅力也直接击败")
+
+	db.cards["k_pierce_multi"] = {
+		"id": "k_pierce_multi", "name": "测试无视毅力多段攻击", "cost": 1, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": ["无视毅力", "多段/多次伤害"],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [{"op": "damage", "segments": [2, 3], "target": "selected"}]
+	}
+	var k3 = _battle({"p1": ["k_pierce_multi"], "p2": [], "p3": [], "p4": []}, 6223)
+	k3.state.players["p2"]["hp"] = 1
+	OpsScript.apply_status(k3, "p2", "resolve", 3, -1, "p2")
+	_ok_if(k3.play_card("p1", "k_pierce_multi", "p2"), "无视毅力多段攻击可以打出")
+	_ok_if(not bool(k3.state.players["p2"]["alive"]), "第一段伤害归零后立即击败目标")
+	var damage_segments := 0
+	for entry in k3.state.action_log:
+		if str(entry.get("type", "")) == "DAMAGE" and str(entry.get("target", "")) == "p2":
+			damage_segments += 1
+	_ok_if(damage_segments == 1, "目标立即死亡后，后续伤害段不再执行")
+
+	# 被无视毅力击败的响应者不能再结算已经选中的反击卡。
+	_respond = {"p2": true, "p3": false, "p4": false}
+	var k4 = _battle({"p1": ["k_pierce_resolve"], "p2": ["t_plain_riposte"], "p3": [], "p4": []}, 6224)
+	k4.state.players["p1"]["energy"] = 10
+	k4.state.players["p2"]["energy"] = 10
+	k4.state.players["p2"]["hp"] = 1
+	OpsScript.apply_status(k4, "p2", "resolve", 2, -1, "p2")
+	var attacker_hp := int(k4.state.players["p1"]["hp"])
+	_ok_if(k4.play_card("p1", "k_pierce_resolve", "p2"), "无视毅力攻击可以进入响应结算")
+	_ok_if(not bool(k4.state.players["p2"]["alive"]), "被击中的响应者立即死亡")
+	_ok_if(int(k4.state.players["p1"]["hp"]) == attacker_hp, "死亡的响应者不能再执行反击效果")
+	db.cards.erase("k_pierce_multi")
 
 
 # ---------------------------------------------------------------- 10. 多段伤害 + 幻影
