@@ -105,6 +105,7 @@ func _initialize() -> void:
 	_test_hit_state_immunity_keywords()
 	_test_dragon_ball_skill()
 	_test_grab_bypasses_armor()
+	_test_rising_dragon_response_effects()
 	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
@@ -400,6 +401,34 @@ func _test_grab_bypasses_armor() -> void:
 	_assert(intercepted, "抓取包含拦截，在本次结算中锁定目标移动")
 	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 1, "抓取包含贯穿，无视目标 damage_taken 减伤")
 	db.cards.erase("test_grab")
+
+
+func _test_rising_dragon_response_effects() -> void:
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3053)
+	var rising_card := {"id": "test_rising", "name": "测试升龙", "keywords": ["升龙"], "type": "attack"}
+	var reacting_keywords: Array = k.effective_keywords(rising_card, {"reacting": true})
+	var normal_keywords: Array = k.effective_keywords(rising_card, {})
+	_assert(reacting_keywords.has("快速"), "升龙后手打出时获得快速")
+	_assert(not normal_keywords.has("快速"), "升龙先手打出时不获得后手快速")
+
+	k.push_resolving_card(rising_card)
+	Ops.deal_damage(k, "p1", "p2", 1, {"reacting": true})
+	k.pop_resolving_card()
+	var suppressed := false
+	for entry in k.state.action_log:
+		if str(entry.get("type", "")) == "HIT_EFFECTS_SUPPRESSED" and str(entry.get("card", "")) == "test_rising":
+			suppressed = true
+	_assert(suppressed, "升龙后手命中时不触发受击方命中时效果")
+
+	var k2 = _battle("61黑暗骑士", "197断魂小丑", [], 3054)
+	k2.push_resolving_card(rising_card)
+	Ops.deal_damage(k2, "p1", "p2", 1)
+	k2.pop_resolving_card()
+	var suppressed_first := false
+	for entry in k2.state.action_log:
+		if str(entry.get("type", "")) == "HIT_EFFECTS_SUPPRESSED":
+			suppressed_first = true
+	_assert(not suppressed_first, "升龙先手命中时保留正常命中时效果")
 
 
 func _test_resolve_status() -> void:

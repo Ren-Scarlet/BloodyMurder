@@ -165,10 +165,15 @@ static func _emit_before_attack(kernel, src: String, tid: String) -> bool:
 
 # 相杀时双方伤害先落地、后统一判死：事务会在两个单元都结算完再 check_death
 static func _damage_opts(op: Dictionary, ctx: Dictionary) -> Dictionary:
-	if not bool(ctx.get("defer_death", false)) or bool(op.get("defer_death", false)):
+	var needs_defer := bool(ctx.get("defer_death", false)) and not bool(op.get("defer_death", false))
+	var needs_reacting := bool(ctx.get("reacting", false))
+	if not needs_defer and not needs_reacting:
 		return op
 	var out: Dictionary = op.duplicate()
-	out["defer_death"] = true
+	if needs_defer:
+		out["defer_death"] = true
+	if needs_reacting:
+		out["reacting"] = true
 	return out
 
 static func deal_damage(kernel, source_id: String, target_id: String, amount: int, opts: Dictionary = {}) -> int:
@@ -194,12 +199,15 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 	}
 	# 卡牌词条的「伤害策略」：全部从数据来，内核不认词条名
 	var cur: Dictionary = kernel.current_card()
+	var suppress_hit_effects := false
 	if not cur.is_empty():
 		var pctx := {
 			"source_id": source_id, "owner_id": source_id, "target_id": target_id,
 			"card": cur, "active_card": cur, "active_card_owner": source_id,
-			"candidate_id": target_id, "state": state
+			"candidate_id": target_id, "state": state,
+			"reacting": bool(opts.get("reacting", false))
 		}
+		suppress_hit_effects = bool(kernel.keyword_policy(cur, pctx, "no_hit_effects", false)) and bool(pctx.get("reacting", false))
 		ectx["ignore_block"] = bool(kernel.keyword_policy(cur, pctx, "ignore_block", false))
 		ectx["crit"] = bool(kernel.keyword_policy(cur, pctx, "crit", false))
 		ectx["crit_bonus"] = int(kernel.keyword_policy(cur, pctx, "crit_bonus", 0))
@@ -245,18 +253,22 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 	var dealt := shield_part - absorbed + pierce
 	if dealt > 0:
 		state.players[target_id]["hp"] = int(state.players[target_id].get("hp", 0)) - dealt
-		# 命中时：卡牌/词条的 on_hit 在这里结算（抽牌、连击、附加状态等）
-		kernel.emit_event("hit", {
-			"source_id": source_id,
-			"owner_id": source_id,
-			"target_id": target_id,
-			"amount": dealt,
-			"damage_type": str(ectx.get("damage_type", "normal")),
-			"card": kernel.current_card(),
-			"active_card": ectx.get("active_card", kernel.current_card()),
-			"active_card_owner": str(ectx.get("active_card_owner", source_id)),
-			"state": state
-		})
+		# 升龙后手结算时不触发受击方的命中时效果。
+		if suppress_hit_effects:
+			state.log({"type": "HIT_EFFECTS_SUPPRESSED", "source": source_id, "target": target_id, "card": str(cur.get("id", ""))})
+		else:
+			# 命中时：卡牌/词条的 on_hit 在这里结算（抽牌、连击、附加状态等）
+			kernel.emit_event("hit", {
+				"source_id": source_id,
+				"owner_id": source_id,
+				"target_id": target_id,
+				"amount": dealt,
+				"damage_type": str(ectx.get("damage_type", "normal")),
+				"card": kernel.current_card(),
+				"active_card": ectx.get("active_card", kernel.current_card()),
+				"active_card_owner": str(ectx.get("active_card_owner", source_id)),
+				"state": state
+			})
 	ectx["dealt"] = dealt
 	ectx["absorbed"] = absorbed
 	ectx["event"] = "after_damage"
