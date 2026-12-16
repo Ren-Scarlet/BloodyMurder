@@ -952,6 +952,7 @@ func _do_damage(it: Dictionary, damage_ctx: Dictionary = {}) -> void:
 		return
 	var rctx := _fork_ctx(uid)
 	rctx["target_id"] = tid
+	rctx["reacting"] = true
 	# 响应卡自身带无视毅力时，同样在其伤害段归零后立即判死。
 	rctx["defer_death"] = not bool(kernel.keyword_policy(rcard, _fork_ctx(uid), "pierce_resolve", false))
 	kernel.push_resolving_card(rcard)
