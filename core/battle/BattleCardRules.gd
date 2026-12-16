@@ -16,10 +16,6 @@ func pick_selector(card: Dictionary):
 	var selector = card.get("target", "self")
 	if selector_needs_pick(selector):
 		return selector
-	# 卡牌本身已有自动目标（最近敌人、全体敌人等）时，子效果的 selected
-	# 只是引用该目标，不应再弹出一次手动点选。
-	if card_needs_target(card):
-		return null
 	return find_pick_selector(card.get("ops", []), 0)
 
 func selector_needs_pick(selector) -> bool:
