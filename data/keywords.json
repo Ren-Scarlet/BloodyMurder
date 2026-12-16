@@ -354,7 +354,11 @@
  "龙珠技": {
   "name": "龙珠技",
   "desc": "消耗 7 颗龙珠才能打出的卡牌，使用后移除游戏。",
-  "impl": "pipe"
+  "impl": "done",
+  "policy": {
+   "dragon_ball_cost": 7,
+   "remove_from_game": true
+  }
  },
  "攻击强化/攻击降低": {
   "name": "攻击强化/攻击降低",
