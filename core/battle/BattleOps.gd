@@ -213,16 +213,20 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 	var is_following_segment := bool(opts.get("multi", false))
 	# 多段伤害的基础/最终伤害加成与暴击只作用于第一段。
 	if not is_following_segment:
-		amt = _apply_modifiers(state, source_id, "damage_dealt", amt)
+		amt = _apply_modifiers(state, source_id, "damage_dealt", amt, cur)
 	# 贯穿：无法被抵挡 → 不经过「抵挡/取消」这类 damage_taken 修正
 	if not bool(ectx.get("ignore_block", false)):
 		amt = _apply_modifiers(state, target_id, "damage_taken", amt)
-	# 暴击：D6 出 6 视为暴击，最终伤害 +1（暴击伤害提升再加）
-	if bool(ectx.get("crit", false)) and not is_following_segment:
-		if int(state.rng_range(1, 6)) == 6:
-			var bonus := 1 + int(ectx.get("crit_bonus", 0)) + _modifier_total(state, source_id, "crit_bonus")
-			amt += bonus
-			state.log({"type": "CRIT", "player": source_id, "target": target_id, "bonus": bonus})
+	# 暴击率修正：无基础暴击的攻击也可获得暴击判定；多个修正累加到同一次 D6 结果。
+	if not is_following_segment:
+		var crit_roll_bonus := _modifier_total(state, source_id, "crit_roll_bonus", cur)
+		var has_crit := bool(ectx.get("crit", false)) or crit_roll_bonus > 0
+		if has_crit:
+			var crit_result := int(state.rng_range(1, 6)) + crit_roll_bonus
+			if crit_result >= 6:
+				var bonus := 1 + int(ectx.get("crit_bonus", 0)) + _modifier_total(state, source_id, "crit_bonus", cur)
+				amt += bonus
+				state.log({"type": "CRIT", "player": source_id, "target": target_id, "roll": crit_result, "bonus": bonus})
 	amt = maxi(0, amt)
 	ectx["amount"] = amt
 	kernel.emit_event("modify_damage", ectx)
@@ -397,7 +401,7 @@ static func heal(kernel, source_id: String, target_id: String, amount: int) -> i
 	if bool(ectx.get("cancelled", false)):
 		return 0
 	var amt := maxi(0, int(ectx.get("amount", amount)))
-	amt = _apply_modifiers(state, source_id, "heal_done", amt)
+	amt = _apply_modifiers(state, source_id, "heal_done", amt, kernel.current_card())
 	ectx["amount"] = amt
 	kernel.emit_event("modify_heal", ectx)
 	amt = maxi(0, int(ectx.get("amount", amt)))
@@ -415,11 +419,13 @@ static func heal(kernel, source_id: String, target_id: String, amount: int) -> i
 
 static func _shield(kernel, op: Dictionary, ctx: Dictionary) -> void:
 	var src := _source(kernel, op, ctx)
+	var active_card: Dictionary = ctx.get("active_card", ctx.get("card", kernel.current_card()))
 	for tid in _ids(kernel, op, ctx, "self"):
 		if not kernel.state.players.has(str(tid)):
 			continue
 		var u: Dictionary = kernel.state.players[str(tid)]
 		var amt := _number(op, ctx)
+		amt = _apply_modifiers(kernel.state, str(tid), "shield_gained", amt, active_card)
 		u["shield"] = maxi(0, int(u.get("shield", 0)) + amt)
 		kernel.state.log({"type": "SHIELD", "player": src, "target": str(tid), "amount": amt})
 		kernel.emit_event("shield_gained", {"source_id": src, "owner_id": str(tid), "target_id": str(tid), "amount": amt, "state": kernel.state})
@@ -454,6 +460,7 @@ static func _gain_resource(kernel, op: Dictionary, ctx: Dictionary) -> void:
 		kernel.emit_event("resource_changed", {"source_id": str(ctx.get("source_id", "")), "owner_id": str(tid), "target_id": str(tid), "resource": res, "delta": amount, "state": kernel.state})
 
 static func _add_modifier(kernel, op: Dictionary, ctx: Dictionary) -> void:
+	var card_tags: Array = op.get("card_tags", [])
 	for tid in _ids(kernel, op, ctx, "self"):
 		add_modifier(
 			kernel,
@@ -462,22 +469,95 @@ static func _add_modifier(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			str(op.get("mode", "add")),
 			op.get("value", op.get("amount", 0)),
 			int(op.get("duration_turns", 1)),
-			str(ctx.get("source_id", ""))
+			str(ctx.get("source_id", "")),
+			int(op.get("uses", -1)),
+			card_tags,
+			str(op.get("card_type", "")),
+			bool(op.get("exclusive_only", false))
 		)
 
-static func add_modifier(kernel, pid: String, stat: String, mode: String, value, duration_turns: int, source_id: String) -> void:
+static func add_modifier(
+	kernel,
+	pid: String,
+	stat: String,
+	mode: String,
+	value,
+	duration_turns: int,
+	source_id: String,
+	uses: int = -1,
+	card_tags: Array = [],
+	card_type: String = "",
+	exclusive_only: bool = false
+) -> void:
 	var u: Dictionary = kernel.state.players.get(pid, {})
-	if u.is_empty() or stat == "":
+	if u.is_empty() or stat == "" or uses == 0:
 		return
-	(u["modifiers"] as Array).append({
+	var modifier := {
 		"stat": stat,
 		"mode": mode,
 		"value": value,
 		"duration_turns": duration_turns,
 		"source": source_id
-	})
-	kernel.state.log({"type": "MODIFIER", "player": pid, "stat": stat, "value": value, "mode": mode})
-	kernel.emit_event("modifier_added", {"source_id": source_id, "owner_id": pid, "target_id": pid, "stat": stat, "value": value, "mode": mode, "state": kernel.state})
+	}
+	if uses > 0:
+		modifier["remaining_uses"] = uses
+	if not card_tags.is_empty():
+		modifier["card_tags"] = card_tags.duplicate()
+	if card_type != "":
+		modifier["card_type"] = card_type
+	if exclusive_only:
+		modifier["exclusive_only"] = true
+	(u["modifiers"] as Array).append(modifier)
+	kernel.state.log({"type": "MODIFIER", "player": pid, "stat": stat, "value": value, "mode": mode, "uses": uses})
+	kernel.emit_event("modifier_added", {"source_id": source_id, "owner_id": pid, "target_id": pid, "stat": stat, "value": value, "mode": mode, "uses": uses, "state": kernel.state})
+
+# 在卡牌确认打出后，为该卡快照并消耗符合条件的有限次数修正。
+# 快照挂在本次卡牌副本上，确保多目标、多段伤害只消耗一次，但本卡所有对应效果都能使用。
+static func snapshot_card_modifiers(kernel, pid: String, card: Dictionary) -> void:
+	var u: Dictionary = kernel.state.players.get(pid, {})
+	if u.is_empty():
+		return
+	var snapshot: Dictionary = {}
+	var kept: Array = []
+	for entry in u.get("modifiers", []):
+		if not (entry is Dictionary):
+			continue
+		var modifier: Dictionary = entry
+		var remaining := int(modifier.get("remaining_uses", -1))
+		if remaining == 0:
+			continue
+		if remaining < 0 or not _modifier_matches_card(kernel, pid, modifier, card):
+			kept.append(modifier)
+			continue
+		var stat := str(modifier.get("stat", ""))
+		if stat == "":
+			kept.append(modifier)
+			continue
+		var bucket: Array = snapshot.get(stat, [])
+		bucket.append({"mode": str(modifier.get("mode", "add")), "value": modifier.get("value", 0)})
+		snapshot[stat] = bucket
+		modifier["remaining_uses"] = remaining - 1
+		if int(modifier["remaining_uses"]) > 0:
+			kept.append(modifier)
+		else:
+			kernel.state.log({"type": "MODIFIER_CONSUMED", "player": pid, "stat": stat})
+	u["modifiers"] = kept
+	if not snapshot.is_empty():
+		card["_modifier_snapshot"] = snapshot
+
+
+static func _modifier_matches_card(kernel, pid: String, modifier: Dictionary, card: Dictionary) -> bool:
+	var required_type := str(modifier.get("card_type", ""))
+	if required_type != "" and str(card.get("type", "")) != required_type:
+		return false
+	var required_tags: Array = modifier.get("card_tags", [])
+	var card_tags: Array = card.get("tags", [])
+	for tag in required_tags:
+		if not card_tags.has(tag):
+			return false
+	if bool(modifier.get("exclusive_only", false)) and not kernel.is_exclusive_card(pid, card):
+		return false
+	return true
 
 # ---------------------------------------------------------------- 状态
 
@@ -842,17 +922,21 @@ static func _run_script(kernel, op: Dictionary, ctx: Dictionary) -> void:
 # ---------------------------------------------------------------- 数值修正
 
 # 只累加同一个 stat 的固定值（暴击伤害提升这类）
-static func _modifier_total(state, pid: String, stat: String) -> int:
+static func _modifier_total(state, pid: String, stat: String, card: Dictionary = {}) -> int:
 	if not state.players.has(pid):
 		return 0
 	var flat := 0
 	for mod in state.players[pid].get("modifiers", []):
 		if str(mod.get("stat", "")) == stat and str(mod.get("mode", "add")) != "mul":
 			flat += int(mod.get("value", 0))
+	var snapshot: Dictionary = card.get("_modifier_snapshot", {})
+	for mod in snapshot.get(stat, []):
+		if str(mod.get("mode", "add")) != "mul":
+			flat += int(mod.get("value", 0))
 	return flat
 
 
-static func _apply_modifiers(state, pid: String, stat: String, value: int) -> int:
+static func _apply_modifiers(state, pid: String, stat: String, value: int, card: Dictionary = {}) -> int:
 	if not state.players.has(pid):
 		return value
 	var flat := 0
@@ -860,6 +944,12 @@ static func _apply_modifiers(state, pid: String, stat: String, value: int) -> in
 	for mod in state.players[pid].get("modifiers", []):
 		if str(mod.get("stat", "")) != stat:
 			continue
+		if str(mod.get("mode", "add")) == "mul":
+			pct *= float(mod.get("value", 1))
+		else:
+			flat += int(mod.get("value", 0))
+	var snapshot: Dictionary = card.get("_modifier_snapshot", {})
+	for mod in snapshot.get(stat, []):
 		if str(mod.get("mode", "add")) == "mul":
 			pct *= float(mod.get("value", 1))
 		else:
