@@ -113,6 +113,8 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 	return true
 
 func can_play_now(pid: String, card: Dictionary, ctx: Dictionary, play_ctx: Dictionary) -> bool:
+	if kernel.no_instant_effects_active() and bool(kernel.keyword_policy(card, ctx, "instant", false)):
+		return false
 	if kernel._can_act(pid):
 		return true
 	if bool(play_ctx.get("force", false)):
