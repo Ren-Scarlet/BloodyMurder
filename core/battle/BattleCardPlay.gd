@@ -59,13 +59,20 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 		ctx["move_choice"] = play_ctx["move_choice"]
 	var pick_selector = kernel.pick_selector(card)
 	var needs_manual_pick := pick_selector != null
-	if kernel._card_needs_target(card) or needs_manual_pick:
+	var needs_card_target := kernel._card_needs_target(card)
+	if needs_card_target or needs_manual_pick:
 		var selector = pick_selector if needs_manual_pick else card.get("target", "others")
 		var targets: Array = kernel.resolve_targets(selector, ctx)
 		if targets.is_empty():
 			return false
 		if needs_manual_pick and target_id == "":
-			return false
+			# 旧规则允许单一合法目标时省略 target_id；仅对卡牌自身的手动目标保留该兼容。
+			# 子效果/移动锚点的手动选择必须显式传入，不能静默朝最近目标移动。
+			if kernel._selector_needs_pick(card.get("target", "self")) and targets.size() == 1:
+				target_id = str(targets[0])
+				ctx["target_id"] = target_id
+			else:
+				return false
 		if target_id != "" and not targets.has(target_id) and not kernel._uses_line(card):
 			return false
 		ctx["targets"] = targets
