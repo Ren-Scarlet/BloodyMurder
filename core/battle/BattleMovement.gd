@@ -358,6 +358,51 @@ func preview_away(state, pid: String, target_id: String, steps: int) -> Dictiona
 	return {"ok": true, "from": from_pos, "to": best_pos, "cost": best_path.size(), "path": best_path}
 
 
+func toward_cells(state, pid: String, target_id: String, min_steps: int, max_steps: int) -> Array:
+	var out: Array = []
+	if state == null or not state.is_alive(pid) or not state.is_alive(target_id) or pid == target_id:
+		return out
+	var from_pos := int(state.players[pid].get("position", -1))
+	var target_pos := int(state.players[target_id].get("position", -1))
+	var initial_distance: int = state.distance(from_pos, target_pos)
+	if initial_distance <= 0:
+		return out
+	var paths := reachable_paths(state, pid, maxi(0, max_steps))
+	for pos_value in paths.keys():
+		var pos := int(pos_value)
+		var path: Array = paths[pos]
+		if pos == from_pos or path.size() < maxi(1, min_steps) or path.size() > max_steps:
+			continue
+		if state.distance(pos, target_pos) < initial_distance:
+			out.append(pos)
+	return out
+
+
+func preview_toward_choice(state, pid: String, target_id: String, to_pos: int, min_steps: int, max_steps: int) -> Dictionary:
+	if state == null or not state.is_alive(pid) or not state.is_alive(target_id) or pid == target_id:
+		return {"ok": false}
+	var from_pos := int(state.players[pid].get("position", -1))
+	var target_pos := int(state.players[target_id].get("position", -1))
+	if state.distance(from_pos, target_pos) <= 0:
+		return {"ok": false}
+	var paths := reachable_paths(state, pid, maxi(0, max_steps))
+	if not paths.has(to_pos):
+		return {"ok": false}
+	var path: Array = paths[to_pos]
+	if path.size() < maxi(1, min_steps) or path.size() > max_steps:
+		return {"ok": false}
+	if state.distance(to_pos, target_pos) >= state.distance(from_pos, target_pos):
+		return {"ok": false}
+	return {"ok": true, "from": from_pos, "to": to_pos, "cost": path.size(), "path": path}
+
+
+func move_toward_choice(state, pid: String, target_id: String, to_pos: int, min_steps: int, max_steps: int) -> Dictionary:
+	var result := preview_toward_choice(state, pid, target_id, to_pos, min_steps, max_steps)
+	if bool(result.get("ok", false)):
+		state.players[pid]["position"] = int(result["to"])
+	return result
+
+
 func move_toward(state, pid: String, target_id: String, steps: int) -> Dictionary:
 	var result := preview_toward(state, pid, target_id, steps)
 	if bool(result.get("ok", false)):
