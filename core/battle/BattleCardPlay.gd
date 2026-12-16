@@ -107,9 +107,35 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 		return true
 	flush_pending(pid, ctx)
 	ctx["played_card_id"] = card_id
+	var flip_page = card.get("flip_page", {})
+	var has_flip_page := bool(kernel.keyword_policy(card, ctx, "flip_page", false)) and flip_page is Dictionary and not (flip_page as Dictionary).is_empty()
+	ctx["flip_page_pending"] = has_flip_page
 	var resolution = BattleResolutionScript.new()
 	resolution.setup(kernel, pid, card, ctx)
 	resolution.run()
+	if has_flip_page and not resolution.cancelled:
+		var flip_card: Dictionary = (flip_page as Dictionary).duplicate(true)
+		flip_card["id"] = str(card.get("id", card_id)) + "::page2"
+		flip_card["name"] = str(flip_card.get("name", str(card.get("name", "演出卡")) + "（第二页）"))
+		flip_card["cost"] = 0
+		flip_card["level"] = int(flip_card.get("level", card.get("level", 1)))
+		if not flip_card.has("type"):
+			flip_card["type"] = "ability"
+		if not flip_card.has("target"):
+			flip_card["target"] = card.get("target", "self")
+		if not flip_card.has("ops"):
+			flip_card["ops"] = []
+		var flip_ctx := ctx.duplicate(true)
+		flip_ctx["card"] = flip_card
+		flip_ctx["active_card"] = flip_card
+		flip_ctx["active_card_owner"] = pid
+		flip_ctx["target_id"] = target_id
+		flip_ctx["targets"] = ctx.get("targets", [])
+		flip_ctx["flip_page_pending"] = false
+		flip_ctx["follow_up"] = false
+		var flip_resolution = BattleResolutionScript.new()
+		flip_resolution.setup(kernel, pid, flip_card, flip_ctx)
+		flip_resolution.run()
 	return true
 
 func can_play_now(pid: String, card: Dictionary, ctx: Dictionary, play_ctx: Dictionary) -> bool:

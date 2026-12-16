@@ -107,6 +107,7 @@ func _initialize() -> void:
 	_test_grab_bypasses_armor()
 	_test_rising_dragon_response_effects()
 	_test_performance_card_window()
+	_test_performance_card_flip_page()
 	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
@@ -469,6 +470,32 @@ func _test_performance_card_window() -> void:
 	k2.leave_resolution()
 	db.cards.erase("test_performance")
 	db.cards.erase("test_instant")
+
+
+func _test_performance_card_flip_page() -> void:
+	db.cards["test_performance_flip"] = {
+		"id": "test_performance_flip", "name": "测试演出卡翻页", "cost": 0, "level": 1,
+		"type": "ability", "tags": [], "keywords": ["演出卡"],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [
+			{"op": "gain_resource", "resource": "dragon_ball", "amount": 1, "target": "self"}
+		],
+		"flip_page": {
+			"name": "第二页攻击", "type": "attack", "tags": ["攻击"],
+			"target": {"side": "enemy", "range": 3, "select": "single"},
+			"ops": [
+				{"op": "damage", "amount": 1, "target": "selected"}
+			]
+		}
+	}
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3057)
+	k.state.players["p1"]["hand"] = ["test_performance_flip"]
+	k.state.players["p1"]["energy"] = 20
+	var hp0 := int(k.state.players["p2"]["hp"])
+	_assert(k.play_card("p1", "test_performance_flip", "p2"), "演出卡第一页可以正常打出")
+	_assert(int(k.state.players["p1"]["resources"].get("dragon_ball", 0)) == 1, "演出卡第一页效果正常结算")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 1, "演出卡翻页后第二页作为普通攻击结算")
+	db.cards.erase("test_performance_flip")
 
 
 func _test_resolve_status() -> void:

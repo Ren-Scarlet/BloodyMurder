@@ -157,6 +157,8 @@ func _finish() -> void:
 	kernel.leave_resolution()
 	_end_card_window(actor_id)
 	kernel.changed.emit()
+	if bool(ctx.get("flip_page_pending", false)):
+		return
 	kernel.settle_after(actor_id)
 	var others: Array = []
 	for r in reactors:

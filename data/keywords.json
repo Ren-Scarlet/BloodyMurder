@@ -332,7 +332,8 @@
   "policy": {
    "no_response": true,
    "cannot_be_defeated": true,
-   "no_instant_effects": true
+   "no_instant_effects": true,
+   "flip_page": true
   }
  },
  "跳跃": {
