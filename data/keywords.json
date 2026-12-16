@@ -232,7 +232,12 @@
  "抓取": {
   "name": "抓取",
   "desc": "无视霸体效果，并包含拦截、贯穿。",
-  "impl": "pipe"
+  "impl": "done",
+  "policy": {
+   "ignore_armor": true,
+   "intercept": true,
+   "ignore_block": true
+  }
  },
  "迅捷": {
   "name": "迅捷",
