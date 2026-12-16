@@ -377,7 +377,7 @@ func _test_grab_bypasses_armor() -> void:
 		"type": "attack", "tags": ["攻击"], "keywords": ["抓取"],
 		"target": {"side": "enemy", "range": 3, "select": "single"},
 		"ops": [
-			{"op": "status", "status": "knockup", "stacks": 1, "duration_turns": 1, "target": "selected"},
+			{"op": "status", "status": "launch", "stacks": 1, "duration_turns": 1, "target": "selected"},
 			{"op": "damage", "amount": 1, "target": "selected"}
 		]
 	}
@@ -386,9 +386,13 @@ func _test_grab_bypasses_armor() -> void:
 	k.state.players["p1"]["energy"] = 20
 	Ops.apply_status(k, "p2", "super_armor", 1, 2, "p2")
 	Ops.add_modifier(k, "p2", "damage_taken", "add", -5, -1, "p2")
+	var grab_def: Dictionary = db.get_card("test_grab")
+	_assert(bool(k.keyword_policy(grab_def, {}, "ignore_armor", false)), "抓取策略包含 ignore_armor")
+	_assert(bool(k.keyword_policy(grab_def, {}, "intercept", false)), "抓取策略包含 intercept")
+	_assert(k.status_flag("p2", "ignore_hit_state") and k.status_flag("p2", "ignore_intercept"), "测试目标确实拥有霸体免疫")
 	var hp0 := int(k.state.players["p2"]["hp"])
 	_assert(k.play_card("p1", "test_grab", "p2"), "抓取攻击可以打出")
-	_assert(bool(k.state.players["p2"]["statuses"].has("knockup")), "抓取无视霸体并成功施加击飞状态")
+	_assert(bool(k.state.players["p2"]["statuses"].has("launch")), "抓取无视霸体并成功施加击飞状态")
 	_assert(bool(k.state.players["p2"].get("flags", {}).get("move_locked", false)), "抓取包含拦截，锁定目标移动")
 	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 1, "抓取包含贯穿，无视目标 damage_taken 减伤")
 	db.cards.erase("test_grab")
