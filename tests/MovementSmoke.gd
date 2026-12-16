@@ -95,9 +95,9 @@ func _test_selected_target_and_distance_choice() -> void:
 	state.players["p4"]["position"] = state.pos_of(Vector2i(8, 3))
 	var target_id := "p4"
 	var cells: Array = kernel.forward_move_cells("p1", target_id, 1, 2)
-	var one_step := state.pos_of(Vector2i(4, 3))
-	var two_steps := state.pos_of(Vector2i(5, 3))
-	var toward_nearest_enemy := state.pos_of(Vector2i(3, 2))
+	var one_step: int = state.pos_of(Vector2i(4, 3))
+	var two_steps: int = state.pos_of(Vector2i(5, 3))
+	var toward_nearest_enemy: int = state.pos_of(Vector2i(3, 2))
 	_ok(cells.has(one_step) and cells.has(two_steps), "玩家可以选择向指定目标前进 1 格或 2 格")
 	_ok(not cells.has(toward_nearest_enemy), "移动方向按玩家选定的 p4，而不是更近的 p2")
 	var movement = MovementScript.new()
