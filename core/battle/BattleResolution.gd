@@ -732,6 +732,35 @@ func _apply_intercept(tid: String) -> void:
 	state.log({"type": "INTERCEPT", "player": actor_id, "target": tid})
 
 
+# 拖拽遇到攻击响应干预时，优先拖拽能被本卡命中的响应者。
+# 候选顺序沿用本次结算顺序（迅捷优先，其余按座位顺序）；
+# 若所有干预目标都不在本卡可命中范围内，则回退到原始选定目标。
+func _drag_target_for_move(original_target_id: String) -> String:
+	if original_target_id == "" or not state.players.has(original_target_id) or not state.is_alive(original_target_id):
+		return original_target_id
+	if not bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "drag", false)):
+		return original_target_id
+	if bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "no_interfere", false)):
+		return original_target_id
+	for item in items:
+		if not (item is Dictionary):
+			continue
+		var candidate_id := str(item.get("target_id", ""))
+		if candidate_id == "" or candidate_id == original_target_id or candidate_id == actor_id:
+			continue
+		var reactor = item.get("reactor", {})
+		if not (reactor is Dictionary) or (reactor as Dictionary).is_empty():
+			continue
+		if str((reactor as Dictionary).get("uid", "")) != candidate_id:
+			continue
+		if not state.is_alive(candidate_id):
+			continue
+		if _reachable(candidate_id):
+			state.log({"type": "DRAG_INTERFERENCE_TARGET", "player": actor_id, "original_target": original_target_id, "target": candidate_id})
+			return candidate_id
+	return original_target_id
+
+
 func _do_move(it: Dictionary) -> void:
 	var intents: Array = []
 	var reactor: Dictionary = it.get("reactor", {})
@@ -745,7 +774,7 @@ func _do_move(it: Dictionary) -> void:
 	var has_evade := reactor_id != "" and bool(kernel.keyword_policy(reactor.get("card", {}), _fork_ctx(reactor_id), "evade", false))
 	if has_evade:
 		var attacker_ctx := _fork_ctx(actor_id)
-		attacker_ctx["target_id"] = str(it.get("target_id", ""))
+		attacker_ctx["target_id"] = _drag_target_for_move(str(ctx.get("target_id", it.get("target_id", ""))))
 		attacker_ctx["defer_movement"] = true
 		attacker_ctx["movement_intents"] = intents
 		attacker_ctx["movement_participants"] = [actor_id]
@@ -767,7 +796,7 @@ func _do_move(it: Dictionary) -> void:
 	if reactor_id != "":
 		participants.append(reactor_id)
 	var mctx := _fork_ctx(actor_id)
-	mctx["target_id"] = str(it.get("target_id", ""))
+	mctx["target_id"] = _drag_target_for_move(str(ctx.get("target_id", it.get("target_id", ""))))
 	mctx["defer_movement"] = true
 	mctx["movement_intents"] = intents
 	mctx["movement_participants"] = participants

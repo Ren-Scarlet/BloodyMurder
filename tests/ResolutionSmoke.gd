@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_test_push_breaks_range()
 	_test_evade_rechecks_range()
 	_test_drag_and_jump_keywords()
+	_test_drag_interference_priority()
 	_test_ranged_drag_uses_remaining_range()
 	_test_rush_moves_in_damage_phase()
 	_test_retreat_direction()
@@ -791,6 +792,34 @@ func _test_retreat_direction() -> void:
 	_ok_if(k.play_card("p1", "t_retreat", "p2"), "后退卡打出成功")
 	var distance_after: int = k.state.distance(int(k.state.players["p1"]["position"]), int(k.state.players["p2"]["position"]))
 	_ok_if(distance_after > distance_before, "后退移动后与目标距离增加")
+
+func _test_drag_interference_priority() -> void:
+	# p3 先响应但距离过远；p4 后响应且在本卡射程内，应优先拖拽 p4。
+	_respond = {"p2": false, "p3": true, "p4": true}
+	var k = _battle({"p1": ["t_drag"], "p2": ["basic_attack"], "p3": ["t_riposte"], "p4": ["t_riposte"]}, 5116)
+	k.state.players["p4"]["team"] = 1
+	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(5, 5))
+	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(5, 3))
+	k.state.players["p3"]["position"] = k.state.pos_of(Vector2i(5, 12))
+	k.state.players["p4"]["position"] = k.state.pos_of(Vector2i(8, 5))
+	_ok_if(k.play_card("p1", "t_drag", "p2"), "拖拽遇到多个干预响应时可以正常打出")
+	_ok_if(int(k.state.players["p1"]["position"]) == k.state.pos_of(Vector2i(7, 5)), "跳过无法命中的先响应者，朝可命中的干预目标移动")
+	_ok_if(int(k.state.players["p4"]["position"]) == k.state.pos_of(Vector2i(10, 5)), "拖拽优先级落在第一个可命中的干预目标")
+	_ok_if(int(k.state.players["p2"]["position"]) == k.state.pos_of(Vector2i(5, 3)), "选择干预目标时原始目标不被拖动")
+
+	# 所有干预目标都超出本卡射程时，必须回退拖拽原始目标。
+	_respond = {"p2": false, "p3": true, "p4": true}
+	var fallback = _battle({"p1": ["t_drag"], "p2": ["basic_attack"], "p3": ["t_riposte"], "p4": ["t_riposte"]}, 5117)
+	fallback.state.players["p4"]["team"] = 1
+	fallback.state.players["p1"]["position"] = fallback.state.pos_of(Vector2i(5, 5))
+	fallback.state.players["p2"]["position"] = fallback.state.pos_of(Vector2i(5, 3))
+	fallback.state.players["p3"]["position"] = fallback.state.pos_of(Vector2i(5, 12))
+	fallback.state.players["p4"]["position"] = fallback.state.pos_of(Vector2i(5, 13))
+	_ok_if(fallback.play_card("p1", "t_drag", "p2"), "无可命中的干预目标时拖拽原目标仍可打出")
+	_ok_if(int(fallback.state.players["p1"]["position"]) == fallback.state.pos_of(Vector2i(5, 3)), "干预目标均不可命中时回退朝原目标移动")
+	_ok_if(int(fallback.state.players["p2"]["position"]) == fallback.state.pos_of(Vector2i(5, 1)), "干预目标均不可命中时原目标与施放者同步移动")
+	_ok_if(int(fallback.state.players["p3"]["position"]) == fallback.state.pos_of(Vector2i(5, 12)) and int(fallback.state.players["p4"]["position"]) == fallback.state.pos_of(Vector2i(5, 13)), "回退时不移动超出射程的干预目标")
+
 
 func _test_ranged_drag_uses_remaining_range() -> void:
 	_respond = {"p2": false, "p3": false, "p4": false}
