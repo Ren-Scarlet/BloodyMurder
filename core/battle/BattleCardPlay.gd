@@ -6,6 +6,7 @@ class_name BattleCardPlay
 # 不持有 BattleState 副本，唯一状态仍由 BattleKernel 持有。
 #
 const BattleResolutionScript = preload("res://core/battle/BattleResolution.gd")
+const BattleOpsScript = preload("res://core/battle/BattleOps.gd")
 
 var kernel = null
 
@@ -23,7 +24,7 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 	if card.is_empty():
 		kernel.warn("卡牌不存在: " + card_id)
 		return false
-	card = kernel._derived_card(pid, card)
+	card = kernel._derived_card(pid, card).duplicate(true)
 	var gate_ctx := {
 		"source_id": pid, "owner_id": pid, "target_id": target_id,
 		"card": card, "active_card": card, "active_card_owner": pid,
@@ -70,6 +71,7 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 		return false
 	if bool(play_ctx.get("special", false)):
 		kernel._consume_limit(pid, "special_play", {"per_turn": 1})
+	BattleOpsScript.snapshot_card_modifiers(kernel, pid, card)
 	pay_cost(pid, card, cost)
 	(unit["hand"] as Array).erase(card_id)
 	(unit["discard"] as Array).append(card_id)
