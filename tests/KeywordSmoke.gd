@@ -324,8 +324,14 @@ func _test_resolve() -> void:
 	_ok_if(damage_segments == 1, "目标立即死亡后，后续伤害段不再执行")
 
 	# 被无视毅力击败的响应者不能再结算已经选中的反击卡。
+	db.cards["t_noattack_riposte"] = {
+		"id": "t_noattack_riposte", "name": "测试非攻击响应", "cost": 0, "level": 1,
+		"type": "ability", "tags": ["响应"], "keywords": [], "unplayable": true,
+		"target": "caster", "ops": [{"op": "damage", "amount": 2, "target": "caster"}],
+		"reaction": {"on": ["card_played"], "for": "enemy", "cost": 0}
+	}
 	_respond = {"p2": true, "p3": false, "p4": false}
-	var k4 = _battle({"p1": ["k_pierce_resolve"], "p2": ["t_plain_riposte"], "p3": [], "p4": []}, 6224)
+	var k4 = _battle({"p1": ["k_pierce_resolve"], "p2": ["t_noattack_riposte"], "p3": [], "p4": []}, 6224)
 	k4.state.players["p1"]["energy"] = 10
 	k4.state.players["p2"]["energy"] = 10
 	k4.state.players["p2"]["hp"] = 1
@@ -335,6 +341,7 @@ func _test_resolve() -> void:
 	_ok_if(not bool(k4.state.players["p2"]["alive"]), "被击中的响应者立即死亡")
 	_ok_if(int(k4.state.players["p1"]["hp"]) == attacker_hp, "死亡的响应者不能再执行反击效果")
 	db.cards.erase("k_pierce_multi")
+	db.cards.erase("t_noattack_riposte")
 
 
 # ---------------------------------------------------------------- 10. 多段伤害 + 幻影
