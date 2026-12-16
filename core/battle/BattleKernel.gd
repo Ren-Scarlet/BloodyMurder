@@ -36,6 +36,9 @@ var _running: bool = false
 var _ended: bool = false
 var _warnings: Array = []
 var _resolving: int = 0           # 正在结算的效果层数（>0 时不自动交接回合）
+var _no_instant_effects_depth: int = 0
+var _unbeatable_depths: Dictionary = {}
+var _deferred_deaths: Dictionary = {}
 
 func setup(p_content, p_rules: BattleRules = null) -> void:
 	content = p_content
@@ -744,6 +747,47 @@ func keyword_policy(card: Dictionary, ctx: Dictionary, key: String, default_valu
 		if p is Dictionary and (p as Dictionary).has(key):
 			return (p as Dictionary)[key]
 	return default_value
+
+
+func push_no_instant_effects() -> void:
+	_no_instant_effects_depth += 1
+
+
+func pop_no_instant_effects() -> void:
+	_no_instant_effects_depth = maxi(0, _no_instant_effects_depth - 1)
+
+
+func no_instant_effects_active() -> bool:
+	return _no_instant_effects_depth > 0
+
+
+func push_undefeatable(pid: String) -> void:
+	_unbeatable_depths[pid] = int(_unbeatable_depths.get(pid, 0)) + 1
+
+
+func is_temporarily_undefeatable(pid: String) -> bool:
+	return int(_unbeatable_depths.get(pid, 0)) > 0
+
+
+func defer_death(pid: String, killer_id: String, opts: Dictionary = {}) -> void:
+	_deferred_deaths[pid] = {"killer_id": killer_id, "opts": opts.duplicate(true)}
+
+
+func pop_undefeatable(pid: String) -> void:
+	var depth := int(_unbeatable_depths.get(pid, 0))
+	if depth <= 1:
+		_unbeatable_depths.erase(pid)
+	else:
+		_unbeatable_depths[pid] = depth - 1
+	if is_temporarily_undefeatable(pid) or not _deferred_deaths.has(pid):
+		return
+	var pending: Dictionary = _deferred_deaths[pid]
+	_deferred_deaths.erase(pid)
+	if state == null or not state.players.has(pid) or not state.is_alive(pid):
+		return
+	if int(state.players[pid].get("hp", 0)) <= 0:
+		var pending_opts: Dictionary = pending.get("opts", {})
+		check_death(pid, str(pending.get("killer_id", "")), pending_opts)
 
 
 func check_death(pid: String, killer_id: String = "", opts: Dictionary = {}) -> void:
