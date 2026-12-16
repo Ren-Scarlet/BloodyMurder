@@ -199,6 +199,7 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 	}
 	# 卡牌词条的「伤害策略」：全部从数据来，内核不认词条名
 	var cur: Dictionary = kernel.current_card()
+	var suppress_hit_effects := false
 	if not cur.is_empty():
 		var pctx := {
 			"source_id": source_id, "owner_id": source_id, "target_id": target_id,
@@ -206,6 +207,7 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 			"candidate_id": target_id, "state": state,
 			"reacting": bool(opts.get("reacting", false))
 		}
+		suppress_hit_effects = bool(kernel.keyword_policy(cur, pctx, "no_hit_effects", false)) and bool(pctx.get("reacting", false))
 		ectx["ignore_block"] = bool(kernel.keyword_policy(cur, pctx, "ignore_block", false))
 		ectx["crit"] = bool(kernel.keyword_policy(cur, pctx, "crit", false))
 		ectx["crit_bonus"] = int(kernel.keyword_policy(cur, pctx, "crit_bonus", 0))
@@ -252,7 +254,6 @@ static func deal_damage(kernel, source_id: String, target_id: String, amount: in
 	if dealt > 0:
 		state.players[target_id]["hp"] = int(state.players[target_id].get("hp", 0)) - dealt
 		# 升龙后手结算时不触发受击方的命中时效果。
-		var suppress_hit_effects := not cur.is_empty() and bool(kernel.keyword_policy(cur, pctx, "no_hit_effects", false)) and bool(pctx.get("reacting", false))
 		if suppress_hit_effects:
 			state.log({"type": "HIT_EFFECTS_SUPPRESSED", "source": source_id, "target": target_id, "card": str(cur.get("id", ""))})
 		else:
