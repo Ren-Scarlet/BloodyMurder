@@ -18,6 +18,7 @@ func _initialize() -> void:
 	_test_simultaneous_movement()
 	_test_drag_and_jump()
 	_test_target_pathfinding()
+	_test_selected_target_and_distance_choice()
 	print("--------------------------------")
 	print("通过 %d / %d" % [passed, passed + failed])
 	quit(0 if failed == 0 else 1)
@@ -72,6 +73,39 @@ func _test_move_boundaries() -> void:
 		_ok(int(kernel.state.players["p1"]["position"]) == destination, "移动后角色位置正确更新")
 		_ok(not kernel.move_unit("p1", destination), "不能重复移动到当前格")
 		_ok(not kernel.move_unit("p2", from_pos), "非当前行动者不能主动移动")
+
+func _test_selected_target_and_distance_choice() -> void:
+	var db = ContentDBScript.new()
+	db.load_all()
+	var kernel = KernelScript.new()
+	kernel.setup(db, RulesScript.new())
+	var specs: Array = [
+		{"id":"p1","character_id":"61黑暗骑士","team":0,"name":"P1"},
+		{"id":"p2","character_id":"197断魂小丑","team":1,"name":"P2"},
+		{"id":"p3","character_id":"61黑暗骑士","team":0,"name":"P3"},
+		{"id":"p4","character_id":"197断魂小丑","team":1,"name":"P4"}
+	]
+	_ok(kernel.start(specs, db.all_card_ids(), 7019), "指定目标前进测试战局启动")
+	if kernel.state == null:
+		return
+	var state = kernel.state
+	state.players["p1"]["position"] = state.pos_of(Vector2i(3, 3))
+	state.players["p2"]["position"] = state.pos_of(Vector2i(3, 1))
+	state.players["p3"]["position"] = state.pos_of(Vector2i(10, 10))
+	state.players["p4"]["position"] = state.pos_of(Vector2i(8, 3))
+	var target_id := "p4"
+	var cells: Array = kernel.forward_move_cells("p1", target_id, 1, 2)
+	var one_step := state.pos_of(Vector2i(4, 3))
+	var two_steps := state.pos_of(Vector2i(5, 3))
+	var toward_nearest_enemy := state.pos_of(Vector2i(3, 2))
+	_ok(cells.has(one_step) and cells.has(two_steps), "玩家可以选择向指定目标前进 1 格或 2 格")
+	_ok(not cells.has(toward_nearest_enemy), "移动方向按玩家选定的 p4，而不是更近的 p2")
+	var movement = MovementScript.new()
+	var result: Dictionary = movement.move_toward_choice(state, "p1", target_id, two_steps, 1, 2)
+	_ok(bool(result.get("ok", false)), "选择两格落点后前进成功")
+	_ok(int(state.players["p1"]["position"]) == two_steps, "角色抵达玩家选择的两格落点")
+	_ok(state.distance(two_steps, int(state.players[target_id]["position"])) < state.distance(state.pos_of(Vector2i(3, 3)), int(state.players[target_id]["position"])), "选择的落点确实靠近指定目标")
+
 
 func _ok(condition: bool, message: String) -> void:
 	if condition:
