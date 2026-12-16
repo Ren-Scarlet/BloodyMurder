@@ -579,10 +579,13 @@ static func apply_status(kernel, pid: String, status_id: String, stacks: int, du
 	var active_card: Dictionary = ctx.get("active_card", ctx.get("card", {}))
 	var active_owner := str(ctx.get("active_card_owner", ctx.get("owner_id", "")))
 	var card_owns_target := not active_card.is_empty() and active_owner == pid
+	var source_ignores_armor := not active_card.is_empty() and bool(kernel.keyword_policy(active_card, ctx, "ignore_armor", false))
 	# 状态型霸体/不动由 status flag 提供；卡牌型霸体/不动在本卡结算期间提供同样免疫。
+	# 抓取的 ignore_armor 会越过目标的霸体/不动免疫。
 	if bool(def.get("hit_state", false)):
 		var card_ignores_hit_state := card_owns_target and bool(kernel.keyword_policy(active_card, ctx, "ignore_hit_state", false))
-		if kernel.status_flag(pid, "ignore_hit_state") or card_ignores_hit_state:
+		var target_ignores_hit_state: bool = bool(kernel.status_flag(pid, "ignore_hit_state")) or card_ignores_hit_state
+		if target_ignores_hit_state and not source_ignores_armor:
 			state.log({"type": "STATUS_BLOCKED", "player": pid, "status": status_id, "reason": "ignore_hit_state"})
 			return false
 	if str(def.get("control", "")) == "skip":

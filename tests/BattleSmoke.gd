@@ -104,6 +104,7 @@ func _initialize() -> void:
 	_test_super_armor()
 	_test_hit_state_immunity_keywords()
 	_test_dragon_ball_skill()
+	_test_grab_bypasses_armor()
 	_test_resolve_status()
 	_test_taunt()
 	_test_damage_extensions()
@@ -368,6 +369,37 @@ func _test_dragon_ball_skill() -> void:
 	_assert((k.state.players["p1"]["removed"] as Array).has("test_dragon_ball_skill"), "龙珠技使用后进入移除区")
 	_assert(not (k.state.players["p1"]["discard"] as Array).has("test_dragon_ball_skill"), "龙珠技不会进入弃牌堆")
 	db.cards.erase("test_dragon_ball_skill")
+
+
+func _test_grab_bypasses_armor() -> void:
+	db.cards["test_grab"] = {
+		"id": "test_grab", "name": "测试抓取", "cost": 0, "level": 1,
+		"type": "attack", "tags": ["攻击"], "keywords": ["抓取"],
+		"target": {"side": "enemy", "range": 3, "select": "single"},
+		"ops": [
+			{"op": "apply_status", "status": "knockup", "stacks": 1, "duration_turns": 1, "target": "selected"},
+			{"op": "damage", "amount": 1, "target": "selected"}
+		]
+	}
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3052)
+	k.state.players["p1"]["hand"] = ["test_grab"]
+	k.state.players["p1"]["energy"] = 20
+	Ops.apply_status(k, "p2", "super_armor", 1, 2, "p2")
+	Ops.add_modifier(k, "p2", "damage_taken", "add", -5, -1, "p2")
+	var grab_def: Dictionary = db.get_card("test_grab")
+	_assert(bool(k.keyword_policy(grab_def, {}, "ignore_armor", false)), "抓取策略包含 ignore_armor")
+	_assert(bool(k.keyword_policy(grab_def, {}, "intercept", false)), "抓取策略包含 intercept")
+	_assert(k.status_flag("p2", "ignore_hit_state") and k.status_flag("p2", "ignore_intercept"), "测试目标确实拥有霸体免疫")
+	var hp0 := int(k.state.players["p2"]["hp"])
+	_assert(k.play_card("p1", "test_grab", "p2"), "抓取攻击可以打出")
+	_assert(bool(k.state.players["p2"]["statuses"].has("knockup")), "抓取无视霸体并成功施加击飞状态")
+	var intercepted := false
+	for entry in k.state.action_log:
+		if str(entry.get("type", "")) == "INTERCEPT" and str(entry.get("target", "")) == "p2":
+			intercepted = true
+	_assert(intercepted, "抓取包含拦截，在本次结算中锁定目标移动")
+	_assert(int(k.state.players["p2"]["hp"]) == hp0 - 1, "抓取包含贯穿，无视目标 damage_taken 减伤")
+	db.cards.erase("test_grab")
 
 
 func _test_resolve_status() -> void:

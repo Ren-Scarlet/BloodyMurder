@@ -717,8 +717,9 @@ func _apply_intercept(tid: String) -> void:
 		return
 	if not bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "intercept", false)):
 		return
-	# 霸体目标忽视拦截；霸体攻击卡本身也不会被拦截效果锁住。
-	if kernel.status_flag(tid, "ignore_intercept") or bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "ignore_intercept", false)):
+	# 霸体目标忽视拦截；抓取可越过目标的霸体拦截免疫。
+	var ignores_armor := bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "ignore_armor", false))
+	if (kernel.status_flag(tid, "ignore_intercept") and not ignores_armor) or bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "ignore_intercept", false)):
 		return
 	# 无法干预：不被拦截影响
 	if bool(kernel.keyword_policy(card, _fork_ctx(actor_id), "no_interfere", false)):
