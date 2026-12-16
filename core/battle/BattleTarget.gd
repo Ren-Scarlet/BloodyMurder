@@ -55,7 +55,7 @@ static func resolve(state, content, kernel, selector, ctx: Dictionary) -> Array:
 			pool = _sort_by_distance(state, pool, owner_id)
 			return [str(pool[0])] if not pool.is_empty() else []
 		"all":
-			return _apply_taunt(state, content, kernel, state.alive_ids(), ctx), owner_id, ctx)
+			return _apply_taunt(state, content, _targetable(state, content, kernel, state.alive_ids(), ctx), owner_id, ctx)
 		_:
 			if state.players.has(s) and state.is_alive(s):
 				return _apply_taunt(state, content, [s], owner_id, ctx)
@@ -78,7 +78,7 @@ static func candidates(state, content, kernel, selector, ctx: Dictionary) -> Arr
 			for pid in state.alive_ids():
 				if str(pid) != owner_id:
 					pool.append(str(pid))
-			return _apply_taunt(state, content, kernel, pool, ctx), owner_id, ctx)
+			return _apply_taunt(state, content, _targetable(state, content, kernel, pool, ctx), owner_id, ctx)
 		"nearest_enemy", "any_enemy", "random_enemy":
 			return _apply_taunt(state, content, _targetable(state, content, kernel, state.enemies_of(owner_id), ctx), owner_id, ctx)
 		"other_ally":
@@ -179,7 +179,7 @@ static func _targetable(state, content, kernel, pool: Array, ctx: Dictionary) ->
 static func _apply_taunt(state, content, pool: Array, owner_id: String, ctx: Dictionary = {}) -> Array:
 	if pool.is_empty() or state == null or owner_id == "":
 		return pool
-	if state.current_player_id() != owner_id:
+	if state.current_player_id() != owner_id or bool(ctx.get("reacting", false)):
 		return pool
 	var card: Dictionary = ctx.get("card", {})
 	if card.is_empty() or not (card.get("tags", []) as Array).has("攻击"):
@@ -192,7 +192,7 @@ static func _apply_taunt(state, content, pool: Array, owner_id: String, ctx: Dic
 	var taunter_id := str(taunt.get("source", ""))
 	if taunter_id == "" or not state.is_alive(taunter_id):
 		return pool
-	var owner_team := state.team_of(owner_id)
+	var owner_team: int = state.team_of(owner_id)
 	if state.team_of(taunter_id) == owner_team:
 		return pool
 	var enemy_targets: Array = []
