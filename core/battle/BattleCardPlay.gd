@@ -133,7 +133,7 @@ func can_play_now(pid: String, card: Dictionary, ctx: Dictionary, play_ctx: Dict
 func pay_cost(pid: String, card: Dictionary, cost: int) -> void:
 	var unit: Dictionary = kernel.state.players[pid]
 	unit["energy"] = maxi(0, int(unit.get("energy", 0)) - cost)
-	var resource_cost := kernel.resource_cost_of(card)
+	var resource_cost: Dictionary = kernel.resource_cost_of(card)
 	if not resource_cost.is_empty():
 		var resources: Dictionary = unit.get("resources", {})
 		for key in resource_cost.keys():
