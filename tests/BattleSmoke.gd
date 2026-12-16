@@ -729,7 +729,7 @@ func _test_selected_forward_card_move() -> void:
 	k.state.players["p1"]["energy"] = 20
 	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(3, 3))
 	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(8, 3))
-	var destination := k.state.pos_of(Vector2i(5, 3))
+	var destination: int = k.state.pos_of(Vector2i(5, 3))
 	_assert(k.needs_pick(db.get_card("test_forward_selected")), "前进卡要求玩家先选择锚点目标")
 	_assert(not k.play_card("p1", "test_forward_selected"), "未选择前进目标时不能打出")
 	_assert(k.play_card("p1", "test_forward_selected", "p2", {"move_choice": {"to": destination}}), "选择目标与两格落点后卡牌成功结算")
