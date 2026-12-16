@@ -113,6 +113,7 @@ func _initialize() -> void:
 	_test_fuzz_reactions()
 	_test_card_level_and_derive()
 	_test_card_memory_conditions()
+	_test_selected_forward_card_move()
 	_test_pick_and_move()
 	_test_energy_and_charge()
 	_test_weather_per_round()
@@ -710,6 +711,30 @@ func _test_card_memory_conditions() -> void:
 
 	for card_id in ["memory_source", "memory_plain", "memory_derive", "memory_chain"]:
 		db.cards.erase(card_id)
+
+
+func _test_selected_forward_card_move() -> void:
+	db.cards["test_forward_selected"] = {
+		"id": "test_forward_selected", "name": "测试指定目标前进", "cost": 0, "level": 1,
+		"type": "ability", "tags": ["移动"], "keywords": [],
+		"target": "self",
+		"ops": [{
+			"op": "move", "mode": "forward", "distance_min": 1, "distance_max": 2,
+			"anchor": "selected",
+			"anchor_selector": {"side": "enemy", "range": 8, "select": "single"}
+		}]
+	}
+	var k = _battle("61黑暗骑士", "197断魂小丑", [], 3045)
+	k.state.players["p1"]["hand"] = ["test_forward_selected"]
+	k.state.players["p1"]["energy"] = 20
+	k.state.players["p1"]["position"] = k.state.pos_of(Vector2i(3, 3))
+	k.state.players["p2"]["position"] = k.state.pos_of(Vector2i(8, 3))
+	var destination: int = k.state.pos_of(Vector2i(5, 3))
+	_assert(k.needs_pick(db.get_card("test_forward_selected")), "前进卡要求玩家先选择锚点目标")
+	_assert(not k.play_card("p1", "test_forward_selected"), "未选择前进目标时不能打出")
+	_assert(k.play_card("p1", "test_forward_selected", "p2", {"move_choice": {"to": destination}}), "选择目标与两格落点后卡牌成功结算")
+	_assert(int(k.state.players["p1"]["position"]) == destination, "卡牌按玩家选定目标与落点执行前进")
+	db.cards.erase("test_forward_selected")
 
 
 func _test_pick_and_move() -> void:

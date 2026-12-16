@@ -67,6 +67,7 @@ const PICK_MOVE := 2
 const PICK_CARD_MOVE := 3
 var _pick_mode: int = PICK_NONE
 var _pending_card: String = ""
+var _pending_target: String = ""
 var _pick_cells: Dictionary = {}     # 格索引 -> true（目标模式里值为单位 id）
 
 # ================================================================ 生命周期
@@ -774,6 +775,7 @@ func _on_state_changed(data: Dictionary) -> void:
 	# 状态已变：之前高亮的目标/落点全部作废，避免点到过期位置
 	_pick_mode = PICK_NONE
 	_pending_card = ""
+	_pending_target = ""
 	_clear_highlights()
 	_phase_lbl.text = _idle_phase_text()
 	_piles_lbl.text = "牌堆 %d      弃牌堆 %d" % [

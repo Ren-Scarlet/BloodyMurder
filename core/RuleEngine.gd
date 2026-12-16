@@ -174,17 +174,35 @@ func card_needs_directional_move(player_id: String, card_id: String) -> bool:
 			return true
 	return false
 
-func card_move_cells(player_id: String, card_id: String) -> Array:
+
+func card_needs_move_choice(player_id: String, card_id: String) -> bool:
+	var card: Dictionary = card_info(player_id, card_id)
+	for op in card.get("ops", []):
+		if not (op is Dictionary) or str(op.get("op", "")) != "move":
+			continue
+		var mode := str(op.get("mode", "dash"))
+		if mode in ["forward", "toward"] and (op.has("distance_min") or op.has("distance_max") or bool(op.get("choose_distance", false))):
+			return true
+	return false
+
+
+func card_move_cells(player_id: String, card_id: String, target_id: String = "") -> Array:
 	if kernel == null:
 		return []
 	var card: Dictionary = card_info(player_id, card_id)
-	var max_steps := 0
 	for op in card.get("ops", []):
-		if op is Dictionary and str(op.get("op", "")) == "move" and str(op.get("mode", "dash")) == "dash":
-			max_steps = maxi(max_steps, int(op.get("distance", 1)))
-	if max_steps <= 0:
-		return []
-	return kernel.directional_move_cells(player_id, max_steps)
+		if not (op is Dictionary) or str(op.get("op", "")) != "move":
+			continue
+		var mode := str(op.get("mode", "dash"))
+		if mode == "dash":
+			var max_steps := maxi(0, int(op.get("distance", 1)))
+			if max_steps > 0:
+				return kernel.directional_move_cells(player_id, max_steps)
+		elif mode in ["forward", "toward"] and (op.has("distance_min") or op.has("distance_max") or bool(op.get("choose_distance", false))):
+			var min_steps := maxi(1, int(op.get("distance_min", 1)))
+			var max_steps := maxi(min_steps, int(op.get("distance_max", op.get("distance", min_steps))))
+			return kernel.forward_move_cells(player_id, target_id, min_steps, max_steps)
+	return []
 
 func move_unit(player_id: String, to_pos: int) -> bool:
 	if kernel == null:

@@ -29,6 +29,15 @@ func find_pick_selector(ops: Array, forward_distance: int):
 		if not (entry is Dictionary):
 			continue
 		var op: Dictionary = entry
+		var anchor_selector = op.get("anchor_selector", null)
+		if anchor_selector != null and selector_needs_pick(anchor_selector):
+			if anchor_selector is Dictionary and moved > 0 and anchor_selector.has("range"):
+				var adjusted_anchor: Dictionary = anchor_selector.duplicate(true)
+				var anchor_range := int(adjusted_anchor.get("range", -1))
+				if anchor_range >= 0:
+					adjusted_anchor["range"] = anchor_range + moved
+				return adjusted_anchor
+			return anchor_selector
 		var selector = op.get("target", null)
 		if selector != null and selector_needs_pick(selector):
 			if selector is Dictionary and moved > 0 and selector.has("range"):

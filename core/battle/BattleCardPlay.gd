@@ -57,7 +57,17 @@ func play_card(pid: String, card_id: String, target_id: String = "", play_ctx: D
 	}
 	if play_ctx.has("move_choice"):
 		ctx["move_choice"] = play_ctx["move_choice"]
-	if kernel._card_needs_target(card):
+	var move_anchor_selector: Variant = null
+	for op in card.get("ops", []):
+		if op is Dictionary and str(op.get("op", "")) == "move" and op.has("anchor_selector"):
+			move_anchor_selector = op.get("anchor_selector")
+			break
+	if move_anchor_selector != null:
+		var anchor_targets: Array = kernel.resolve_targets(move_anchor_selector, ctx)
+		if target_id == "" or not anchor_targets.has(target_id):
+			return false
+		ctx["targets"] = anchor_targets
+	elif kernel._card_needs_target(card):
 		var targets: Array = kernel.resolve_targets(card.get("target", "others"), ctx)
 		if targets.is_empty():
 			return false

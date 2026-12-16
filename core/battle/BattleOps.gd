@@ -703,7 +703,8 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 			mode = "forward"
 		elif bool(kernel.keyword_policy(active_card, ctx, "retreat", false)):
 			mode = "backward"
-	var steps := maxi(0, int(op.get("distance", 1)))
+	var steps := maxi(0, int(op.get("distance_max", op.get("distance", 1))))
+	var min_steps := maxi(1, int(op.get("distance_min", 1)))
 	var deferred := bool(ctx.get("defer_movement", false))
 	var participants: Array = ctx.get("movement_participants", [])
 	for tid in _ids(kernel, op, ctx, "self"):
@@ -784,6 +785,12 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 				continue
 			var jump_pos := int(kernel.state.players[jump_target].get("position", -1))
 			result = movement.preview_teleport(kernel.state, pid, jump_pos, true) if deferred else movement.teleport(kernel.state, pid, jump_pos, true)
+		elif (mode == "forward" or mode == "toward") and ctx.get("move_choice", {}) is Dictionary and (ctx.get("move_choice", {}) as Dictionary).has("to"):
+			var anchor := _move_anchor(kernel, op, ctx, pid, mode)
+			if anchor == "" or not kernel.state.players.has(anchor):
+				continue
+			var forward_choice_pos := int((ctx["move_choice"] as Dictionary)["to"])
+			result = movement.preview_toward_choice(kernel.state, pid, anchor, forward_choice_pos, min_steps, steps) if deferred else movement.move_toward_choice(kernel.state, pid, anchor, forward_choice_pos, min_steps, steps)
 		elif mode == "dash" and ctx.get("move_choice", {}) is Dictionary and (ctx.get("move_choice", {}) as Dictionary).has("to"):
 			var choice_pos := int((ctx["move_choice"] as Dictionary)["to"])
 			result = movement.preview_choice(kernel.state, pid, choice_pos, steps, participants) if deferred else movement.move_to_choice(kernel.state, pid, choice_pos, steps)
@@ -833,8 +840,15 @@ static func _move(kernel, op: Dictionary, ctx: Dictionary) -> void:
 static func _move_anchor(kernel, op: Dictionary, ctx: Dictionary, pid: String, mode: String) -> String:
 	var state = kernel.state
 	var u: Dictionary = state.players[pid]
-	if str(op.get("anchor", "")) != "":
-		return str(op["anchor"])
+	var configured_anchor := str(op.get("anchor", ""))
+	if configured_anchor in ["selected", "target"]:
+		return str(ctx.get("target_id", ""))
+	if configured_anchor in ["self", "owner"]:
+		return pid
+	if configured_anchor in ["source", "caster"]:
+		return str(ctx.get("source_id", ctx.get("caster_id", "")))
+	if configured_anchor != "":
+		return configured_anchor
 	# 击飞/推动：锚点是施放者，远离他
 	if mode == "push":
 		var pusher := str(ctx.get("source_id", ""))

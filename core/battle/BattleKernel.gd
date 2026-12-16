@@ -363,6 +363,12 @@ func reachable_cells(pid: String) -> Array:
 			out.append(pos)
 	return out
 
+
+func forward_move_cells(pid: String, target_id: String, min_steps: int, max_steps: int) -> Array:
+	if state == null:
+		return []
+	return BattleMovementScript.new().toward_cells(state, pid, target_id, min_steps, max_steps)
+
 func can_move_to(pid: String, to_pos: int) -> bool:
 	var reach := move_range_of(pid)
 	if reach <= 0 or state == null:
