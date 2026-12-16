@@ -111,7 +111,8 @@ func derived_card(pid: String, card: Dictionary) -> Dictionary:
 	return out
 
 func resource_cost_of(card: Dictionary) -> Dictionary:
-	var resource_cost: Dictionary = card.get("cost_resource", {}).duplicate(true)
+	var raw_cost = card.get("cost_resource", {})
+	var resource_cost: Dictionary = raw_cost.duplicate(true) if raw_cost is Dictionary else {}
 	var dragon_ball_cost := int(kernel.keyword_policy(card, {}, "dragon_ball_cost", 0))
 	if dragon_ball_cost > 0:
 		resource_cost["dragon_ball"] = maxi(int(resource_cost.get("dragon_ball", 0)), dragon_ball_cost)
